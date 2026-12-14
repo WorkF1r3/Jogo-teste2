@@ -1,0 +1,359 @@
+// Lógica pura da partida (Parte 2), feita do zero e testável em Node:
+// armas, mira que gruda, zona segura, loot e recompensas.
+
+export interface Vec3Like { x: number; y: number; z: number }
+
+export type WeaponId = 'pistola' | 'xm8' | 'rifle' | 'mp5' | 'mp40' | 'smg' | 'escopeta' | 'sniper';
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  icon: string;
+  damage: number; // por projétil
+  pellets: number;
+  fireInterval: number; // segundos entre tiros
+  magazine: number;
+  reloadTime: number;
+  range: number;
+  spread: number; // radianos (sem mira)
+  headshotMult: number;
+  auto: boolean;
+  zoomFov: number; // FOV ao mirar
+  color: number;
+  length: number;
+}
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  pistola: {
+    id: 'pistola', name: 'Pistola P9', icon: '🔫', damage: 16, pellets: 1,
+    fireInterval: 0.28, magazine: 12, reloadTime: 1.1, range: 90, spread: 0.02,
+    headshotMult: 1.8, auto: false, zoomFov: 44, color: 0x2b3036, length: 0.22,
+  },
+  xm8: {
+    id: 'xm8', name: 'XM8', icon: '🎯', damage: 18, pellets: 1,
+    fireInterval: 0.105, magazine: 30, reloadTime: 1.6, range: 185, spread: 0.014,
+    headshotMult: 2.0, auto: true, zoomFov: 40, color: 0x3f4448, length: 0.84,
+  },
+  rifle: {
+    id: 'rifle', name: 'Rifle Tempestade', icon: '🎯', damage: 19, pellets: 1,
+    fireInterval: 0.115, magazine: 30, reloadTime: 1.7, range: 190, spread: 0.016,
+    headshotMult: 2.0, auto: true, zoomFov: 40, color: 0x2e343a, length: 0.92,
+  },
+  smg: {
+    id: 'smg', name: 'SMG Vespa', icon: '🐝', damage: 13, pellets: 1,
+    fireInterval: 0.07, magazine: 36, reloadTime: 1.4, range: 110, spread: 0.03,
+    headshotMult: 1.7, auto: true, zoomFov: 44, color: 0x2b3036, length: 0.62,
+  },
+  mp5: {
+    id: 'mp5', name: 'MP5', icon: '🐝', damage: 14, pellets: 1,
+    fireInterval: 0.075, magazine: 32, reloadTime: 1.35, range: 120, spread: 0.026,
+    headshotMult: 1.7, auto: true, zoomFov: 44, color: 0x23272c, length: 0.68,
+  },
+  mp40: {
+    id: 'mp40', name: 'MP40', icon: '⚙️', damage: 17, pellets: 1,
+    fireInterval: 0.115, magazine: 32, reloadTime: 1.55, range: 105, spread: 0.032,
+    headshotMult: 1.75, auto: true, zoomFov: 45, color: 0x2b2f33, length: 0.83,
+  },
+  escopeta: {
+    id: 'escopeta', name: 'Escopeta Trovão', icon: '💥', damage: 11, pellets: 7,
+    fireInterval: 0.85, magazine: 6, reloadTime: 2.3, range: 42, spread: 0.055,
+    headshotMult: 1.5, auto: false, zoomFov: 46, color: 0x33383d, length: 0.92,
+  },
+  sniper: {
+    id: 'sniper', name: 'Sniper Falcão', icon: '🦅', damage: 78, pellets: 1,
+    fireInterval: 1.45, magazine: 5, reloadTime: 2.6, range: 380, spread: 0.002,
+    headshotMult: 2.2, auto: false, zoomFov: 24, color: 0x2f3a33, length: 1.18,
+  },
+};
+
+export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
+
+/** RNG determinístico (para loot/testes reproduzíveis). */
+export function makeRng(seed: number): () => number {
+  let s = (seed ^ 0x9e3779b9) >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export function rollWeapon(rng: () => number, luck = 0): WeaponId {
+  const r = rng() + luck;
+  if (r < 0.16) return 'pistola';
+  if (r < 0.34) return 'xm8';
+  if (r < 0.48) return 'rifle';
+  if (r < 0.62) return 'mp5';
+  if (r < 0.74) return 'mp40';
+  if (r < 0.84) return 'smg';
+  if (r < 0.95) return 'escopeta';
+  return 'sniper';
+}
+
+export type LootKind = 'weapon' | 'ammo' | 'medkit' | 'vest' | 'coins' | 'crate' | 'grenade' | 'wall' | 'scope2' | 'scope4' | 'scope8';
+export function rollLootKind(rng: () => number): LootKind {
+  const r = rng();
+  if (r < 0.34) return 'weapon';
+  if (r < 0.52) return 'ammo';
+  if (r < 0.66) return 'medkit';
+  if (r < 0.76) return 'vest';
+  if (r < 0.82) return 'grenade';
+  if (r < 0.88) return 'wall';
+  if (r < 0.92) return 'scope2';
+  if (r < 0.95) return 'scope4';
+  if (r < 0.965) return 'scope8';
+  return 'coins';
+}
+
+/* ---------------- Parte 3: granada e Parede Tempestade ---------------- */
+export const GRENADE_RADIUS = 7.5;
+export const GRENADE_MAX_DAMAGE = 95;
+export const WALL_HP = 240;
+export const WALL_DURATION = 18; // segundos até derreter
+export const WALL_START = 1; // começa a partida com 1 parede de gel
+export const WALL_MAX_CARRIED = 4; // máximo carregado
+export const WALL_RECHARGE_SECONDS = 28; // +1 parede automática a cada 28s
+
+/** Dano da explosão com queda por distância (0 fora do raio). */
+export function explosionDamage(distance: number): number {
+  if (distance >= GRENADE_RADIUS) return 0;
+  const t = distance / GRENADE_RADIUS;
+  return Math.round(GRENADE_MAX_DAMAGE * (1 - 0.82 * t * t));
+}
+
+/* ---------------- Sensibilidade da câmera/mira ----------------
+ * Valor das Configurações em % (padrão 100). A faixa é ampla de propósito:
+ * 10% gira bem devagar, 300% gira 30x mais rápido que 10% pelo mesmo
+ * arrastar. Mirando (ADS/zoom) a câmera gira mais devagar (45%), mas a
+ * sensibilidade escolhida continua valendo proporcionalmente.
+ */
+export const SENSITIVITY_MIN = 10;
+export const SENSITIVITY_MAX = 300;
+export const SENSITIVITY_DEFAULT = 100;
+
+export function clampSensitivity(value: number): number {
+  if (!Number.isFinite(value)) return SENSITIVITY_DEFAULT;
+  return Math.max(SENSITIVITY_MIN, Math.min(SENSITIVITY_MAX, value));
+}
+
+/** Radianos de rotação da câmera por pixel arrastado. */
+export function lookSensitivity(sensitivity: number, scoped = false): number {
+  return (clampSensitivity(sensitivity) / 100) * 0.0042 * (scoped ? 0.45 : 1);
+}
+
+/* Sensibilidade separada por modo de mira, como nos BR mobile (FF2019):
+ * câmera livre, mira de ferro/red dot (ADS) e luneta 2x/4x/8x têm
+ * slider próprio. O fator por zoom deixa a luneta mais fina sem o
+ * jogador precisar baixar a sensibilidade geral. Resposta linear:
+ * mesmo arrastar = rotação proporcional ao slider, sem aceleração. */
+export type SensitivityMode = 'free' | 'ads' | 'scope2' | 'scope4' | 'scope8';
+export interface SensitivitySettings {
+  sensitivity: number;
+  sensitivityAds?: number;
+  sensitivityScope2?: number;
+  sensitivityScope4?: number;
+  sensitivityScope8?: number;
+}
+export const SENSITIVITY_MODE_FACTOR: Record<SensitivityMode, number> = {
+  free: 1, ads: 0.72, scope2: 0.52, scope4: 0.36, scope8: 0.24,
+};
+export function sensitivityModeFor(scoped: boolean, scopeZoomValue: number): SensitivityMode {
+  if (!scoped) return 'free';
+  if (scopeZoomValue >= 8) return 'scope8';
+  if (scopeZoomValue >= 4) return 'scope4';
+  if (scopeZoomValue >= 2) return 'scope2';
+  return 'ads';
+}
+export function lookSensitivityForMode(s: SensitivitySettings, mode: SensitivityMode): number {
+  const raw = mode === 'free' ? s.sensitivity
+    : mode === 'ads' ? s.sensitivityAds ?? s.sensitivity
+    : mode === 'scope2' ? s.sensitivityScope2 ?? s.sensitivity
+    : mode === 'scope4' ? s.sensitivityScope4 ?? s.sensitivity
+    : s.sensitivityScope8 ?? s.sensitivity;
+  return (clampSensitivity(raw) / 100) * 0.0042 * SENSITIVITY_MODE_FACTOR[mode];
+}
+
+/* ---------------- Nadar / mergulhar ----------------
+ * Água funda: terreno abaixo de WATER_DEPTH_MIN sob a superfície (y=0).
+ * Na superfície o corpo flutua com a cabeça fora (pés ~1,25m abaixo);
+ * mergulhar desce, subir volta, e na margem rasa sai andando.
+ * Lógica pura: a partida chama a cada frame com terreno e entrada. */
+export const SWIM_SURFACE_Y = -1.25; // y dos pés flutuando na superfície
+export const SWIM_DEEP_TERRAIN = -0.95; // terreno abaixo disso = água funda
+export const SWIM_SPEED = 4.6;
+export const SWIM_SPRINT_SPEED = 6.4;
+export const DIVE_SPEED = 3.6;
+export const OXYGEN_MAX = 100;
+
+export interface SwimState {
+  swimming: boolean;
+  underwater: boolean;
+  vy: number;
+  oxygen: number; // 0..100
+}
+
+export function isDeepWater(terrainY: number, playerY: number): boolean {
+  return terrainY < SWIM_DEEP_TERRAIN && playerY < 0.45;
+}
+
+/**
+ * Um passo de nado. vertInput: +1 subir, -1 mergulhar, 0 flutuar.
+ * Devolve novo y/vy/oxigênio; não deixa afundar no fundo nem voar
+ * acima da superfície, e oxigênio só cai com a cabeça submersa.
+ */
+export function swimStep(
+  y: number, vy: number, oxygen: number,
+  terrainY: number, vertInput: number, dt: number,
+): { y: number; vy: number; underwater: boolean; oxygen: number; drowning: boolean } {
+  const step = Math.min(Math.max(dt, 0), 0.05);
+  const vert = Math.max(-1, Math.min(1, vertInput));
+  const targetVy = vert > 0.05 ? vert * DIVE_SPEED
+    : vert < -0.05 ? vert * DIVE_SPEED
+    : (SWIM_SURFACE_Y - y) * 2.4; // flutuação volta pra superfície
+  const nextVy = vy + (targetVy - vy) * (1 - Math.exp(-6 * step));
+  let nextY = y + nextVy * step;
+  const floorY = terrainY + 0.35;
+  if (nextY < floorY) nextY = floorY;
+  if (nextY > SWIM_SURFACE_Y && vert >= 0) nextY = Math.min(nextY, SWIM_SURFACE_Y + 0.02);
+  const underwater = nextY + 1.62 < 0; // cabeça abaixo da superfície
+  const nextOxygen = underwater
+    ? Math.max(0, oxygen - (100 / 28) * step) // ~28s de fôlego
+    : Math.min(OXYGEN_MAX, oxygen + 45 * step);
+  return {
+    y: nextY, vy: nextVy, underwater,
+    oxygen: nextOxygen, drowning: underwater && nextOxygen <= 0,
+  };
+}
+
+/* ---------------- Mira que gruda (assistência) ----------------
+ * assist: 0..100 vindo das Configurações (padrão 70).
+ * - Cone de captura: quanto maior o ajuste, maior o ângulo em que a mira
+ *   reconhece o alvo e gruda nele.
+ * - Snap do tiro: a direção do disparo é puxada em direção ao alvo dentro
+ *   do cone, proporcional ao ajuste.
+ * - Desaceleração: arrastar a câmera perto do alvo fica mais lento.
+ * Com 0% tudo desliga.
+ */
+export function aimAssistCone(assist: number): number {
+  const a = Math.max(0, Math.min(100, assist)) / 100;
+  return a * 0.16; // até ~9,2° com 100%
+}
+
+export function aimAssistSnap(assist: number): number {
+  const a = Math.max(0, Math.min(100, assist)) / 100;
+  return a * 0.88;
+}
+
+/** Fator de velocidade do arrasto da câmera (1 = normal, menor = gruda). */
+export function aimAssistSlowdown(assist: number, angleToTarget: number): number {
+  const cone = aimAssistCone(assist);
+  if (cone <= 0 || angleToTarget >= cone) return 1;
+  const a = Math.max(0, Math.min(100, assist)) / 100;
+  const proximity = 1 - angleToTarget / cone; // 0 na borda, 1 no centro
+  return 1 - 0.62 * a * (0.35 + 0.65 * proximity);
+}
+
+export function normalize(v: Vec3Like): Vec3Like {
+  const len = Math.hypot(v.x, v.y, v.z) || 1;
+  return { x: v.x / len, y: v.y / len, z: v.z / len };
+}
+export function dot(a: Vec3Like, b: Vec3Like): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+export function angleBetween(a: Vec3Like, b: Vec3Like): number {
+  const d = Math.max(-1, Math.min(1, dot(normalize(a), normalize(b))));
+  return Math.acos(d);
+}
+
+/**
+ * Puxa a direção do tiro em direção ao alvo se ele estiver dentro do cone.
+ * Retorna a nova direção (normalizada) e se houve "grude".
+ */
+export function applyAimAssist(
+  shotDir: Vec3Like,
+  dirToTarget: Vec3Like,
+  assist: number,
+): { dir: Vec3Like; stuck: boolean; angle: number } {
+  const dir = normalize(shotDir);
+  const target = normalize(dirToTarget);
+  const angle = angleBetween(dir, target);
+  const cone = aimAssistCone(assist);
+  if (cone <= 0 || angle > cone || angle < 1e-6) return { dir, stuck: false, angle };
+  // Perto da borda do cone gruda menos; perto do centro, gruda forte.
+  const edge = 1 - (angle / cone) * 0.45;
+  const snap = Math.min(1, aimAssistSnap(assist) * edge + 0.12 * (assist / 100));
+  const blended = normalize({
+    x: dir.x + (target.x - dir.x) * snap,
+    y: dir.y + (target.y - dir.y) * snap,
+    z: dir.z + (target.z - dir.z) * snap,
+  });
+  return { dir: blended, stuck: true, angle };
+}
+
+/** Dano com queda por distância (escopeta/SMG perdem força longe). */
+export function damageAtDistance(def: WeaponDef, distance: number): number {
+  if (distance <= def.range * 0.45) return def.damage;
+  const t = Math.min(1, (distance - def.range * 0.45) / Math.max(1, def.range * 0.55));
+  return def.damage * (1 - 0.55 * t);
+}
+
+/* ---------------- Zona segura ---------------- */
+export interface ZonePhase {
+  wait: number; // segundos parado antes de encolher
+  shrink: number; // segundos encolhendo
+  radius: number; // raio final da fase
+  dps: number; // dano por segundo fora da zona
+}
+/** Fases da zona: soma ~20 minutos até fechar total (pedido do Erick). */
+export const ZONE_PHASES: ZonePhase[] = [
+  { wait: 150, shrink: 110, radius: 300, dps: 2 },
+  { wait: 130, shrink: 95, radius: 200, dps: 4 },
+  { wait: 110, shrink: 85, radius: 132, dps: 7 },
+  { wait: 95, shrink: 75, radius: 82, dps: 11 },
+  { wait: 80, shrink: 65, radius: 46, dps: 16 },
+  { wait: 65, shrink: 50, radius: 24, dps: 22 },
+  { wait: 50, shrink: 40, radius: 10, dps: 30 },
+];
+export const ZONE_TOTAL_SECONDS = ZONE_PHASES.reduce((a, p) => a + p.wait + p.shrink, 0);
+export const ZONE_START_RADIUS = 440;
+
+/* ---------------- Bots e recompensas ---------------- */
+export const BOT_NAMES = [
+  'RafaTrovão', 'LunaVeloz', 'CaioFumaça', 'BiaRelâmpago', 'PedroPonte',
+  'GabiSelva', 'ThiagoVoo', 'MariMaré', 'LucasLobo', 'AnaAurora',
+  'FelipeFoco', 'JuliaJade', 'BrunoBrisa', 'CamilaCais', 'DiegoDuna',
+  'LarissaLuz', 'ViníciusVento', 'PaulaPedra', 'GustavoGelo', 'RenataRio',
+  'OtávioOnda', 'BeatrizBruma', 'HeitorHorizonte', 'SofiaSerra',
+  'EnzoEco', 'ValentinaVoo', 'MiguelMapa', 'AliceAlvo', 'DaviDrop',
+  'ManuelaMira', 'BernardoBase', 'HelenaHeli', 'ArthurArena', 'LauraLoot',
+  'GabrielGel', 'IsabelaIlha', 'RafaelRush', 'MariaMinimapa', 'LucasLuneta',
+  'JuliaJump', 'PedroParede', 'AnaAirdrop', 'FelipeFarol', 'CamilaCapa',
+  'ThiagoTorre', 'BeatrizBarco', 'GustavoGranada', 'LarissaLenda', 'CaioCírculo',
+  'BiaBooyah', 'RenanRanqueada', 'VexFãClube',
+];
+
+export interface MatchResult {
+  placement: number; // 1 = campeão
+  totalPlayers: number;
+  kills: number;
+  coinsCollected: number;
+  won: boolean;
+  quit: boolean;
+  stats?: import('./progression.ts').MatchStats;
+}
+
+/**
+ * Colocação ao cair no BR: quem ainda está vivo fica na frente.
+ * Com esquadrão, vale quando o esquadrão inteiro cai.
+ */
+export function resultPlacement(aliveAfterDeath: number, enemiesAlive: number): number {
+  void enemiesAlive;
+  return Math.min(50, Math.max(2, aliveAfterDeath + 1));
+}
+
+export function matchRewards(r: MatchResult): { coins: number; xp: number } {
+  const placementCoins = r.won ? 500 : r.placement <= 3 ? 300 : r.placement <= 5 ? 200 : r.placement <= 10 ? 100 : 40;
+  const placementXp = r.won ? 80 : r.placement <= 5 ? 45 : r.placement <= 10 ? 28 : 15;
+  return {
+    coins: placementCoins + r.kills * 40 + r.coinsCollected,
+    xp: placementXp + r.kills * 15,
+  };
+}

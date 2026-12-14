@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b131b" />
+    <title>Ilha Bermuda — Battle Royale</title>
+    <script>
+      // Guarda de abertura (script clássico, sintaxe antiga de propósito):
+      // roda mesmo em WebViews velhas, antes do módulo principal. Se o jogo
+      // nao abrir, mostra erro amigável em vez de tela preta/fechamento.
+      (function () {
+        function def(obj, name, fn) {
+          if (obj && !obj[name]) {
+            try { Object.defineProperty(obj, name, { value: fn, writable: true, configurable: true }); }
+            catch (e) { obj[name] = fn; }
+          }
+        }
+        def(Array.prototype, 'at', function (n) {
+          n = Math.trunc(n) || 0;
+          if (n < 0) n += this.length;
+          return (n < 0 || n >= this.length) ? undefined : this[n];
+        });
+        def(String.prototype, 'at', function (n) {
+          n = Math.trunc(n) || 0;
+          if (n < 0) n += this.length;
+          return (n < 0 || n >= this.length) ? undefined : this.charAt(n);
+        });
+        def(Array.prototype, 'flat', function (depth) {
+          var d = depth === undefined ? 1 : Math.floor(depth) || 0;
+          var out = [];
+          (function walk(arr, level) {
+            for (var i = 0; i < arr.length; i++) {
+              if (level > 0 && Array.isArray(arr[i])) walk(arr[i], level - 1);
+              else if (i in arr) out.push(arr[i]);
+            }
+          })(this, d);
+          return out;
+        });
+        def(Array.prototype, 'flatMap', function (fn, thisArg) {
+          var out = [];
+          for (var i = 0; i < this.length; i++) {
+            if (!(i in this)) continue;
+            var v = fn.call(thisArg, this[i], i, this);
+            if (Array.isArray(v)) { for (var j = 0; j < v.length; j++) out.push(v[j]); }
+            else out.push(v);
+          }
+          return out;
+        });
+        def(Array.prototype, 'findLast', function (fn, thisArg) {
+          for (var i = this.length - 1; i >= 0; i--) {
+            if (fn.call(thisArg, this[i], i, this)) return this[i];
+          }
+          return undefined;
+        });
+        def(Array.prototype, 'findLastIndex', function (fn, thisArg) {
+          for (var i = this.length - 1; i >= 0; i--) {
+            if (fn.call(thisArg, this[i], i, this)) return i;
+          }
+          return -1;
+        });
+        def(String.prototype, 'replaceAll', function (search, replacement) {
+          if (search instanceof RegExp) {
+            if (!search.global) throw new TypeError('replaceAll com regex precisa da flag g');
+            return this.replace(search, replacement);
+          }
+          return this.split(String(search)).join(String(replacement));
+        });
+        def(Object, 'hasOwn', function (obj, prop) {
+          return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+        });
+        def(Object, 'fromEntries', function (entries) {
+          var out = {};
+          entries.forEach(function (pair) { out[pair[0]] = pair[1]; });
+          return out;
+        });
+        if (typeof window.structuredClone !== 'function') {
+          window.structuredClone = function (value) {
+            return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+          };
+        }
+        if (window.Promise && !Promise.prototype.finally) {
+          Promise.prototype.finally = function (onFinally) {
+            var P = this.constructor;
+            return this.then(
+              function (v) { return P.resolve(onFinally && onFinally()).then(function () { return v; }); },
+              function (e) { return P.resolve(onFinally && onFinally()).then(function () { throw e; }); }
+            );
+          };
+        }
+        if (window.Promise && !Promise.allSettled) {
+          Promise.allSettled = function (promises) {
+            return Promise.all(Array.prototype.map.call(promises, function (p) {
+              return Promise.resolve(p).then(
+                function (v) { return { status: 'fulfilled', value: v }; },
+                function (e) { return { status: 'rejected', reason: e }; });
+            }));
+          };
+        }
+        var shown = false;
+        function showBootError(detail) {
+          if (shown || window.__ilhaBooted) return;
+          shown = true;
+          var box = document.createElement('div');
+          box.setAttribute('data-testid', 'boot-error');
+          box.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:999;'
+            + 'background:#0b131b;color:#fff;display:flex;flex-direction:column;'
+            + 'align-items:center;justify-content:center;text-align:center;'
+            + 'font-family:sans-serif;padding:24px;';
+          box.innerHTML = '<div style="font-size:44px">&#128549;</div>'
+            + '<h1 style="font-size:22px;margin:10px 0">Ops! O jogo não conseguiu abrir</h1>'
+            + '<p style="color:#cbd5e1;max-width:520px;line-height:1.5;margin:0 0 8px">'
+            + 'Pode ser o navegador interno do aparelho desatualizado ou um dado salvo com problema. '
+            + 'Seu progresso <b>não</b> foi apagado.</p>'
+            + '<p style="color:#94a3b8;font-size:12px;max-width:520px;word-break:break-word;margin:0 0 18px">'
+            + String(detail || '').replace(/[<>&"]/g, '') + '</p>'
+            + '<button id="boot-retry" style="background:linear-gradient(180deg,#fde047,#eab308);'
+            + 'color:#171204;border:0;border-radius:10px;padding:14px 26px;font-size:17px;'
+            + 'font-weight:800;margin-bottom:12px">Tentar de novo</button>'
+            + '<button id="boot-clear" style="background:transparent;color:#fca5a5;'
+            + 'border:1px solid #7f1d1d;border-radius:10px;padding:10px 18px;font-size:14px">'
+            + 'Limpar dados salvos e tentar</button>'
+            + '<p style="color:#64748b;font-size:12px;margin-top:14px">'
+            + 'Se continuar, tire um print desta tela e mande para o Muse.</p>';
+          document.body.appendChild(box);
+          document.getElementById('boot-retry').onclick = function () { location.reload(); };
+          document.getElementById('boot-clear').onclick = function () {
+            if (!window.confirm('Isso apaga apelido, moedas e progresso salvos neste aparelho. Continuar?')) return;
+            try {
+              var keys = [];
+              for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('ilha_bermuda') === 0) keys.push(k);
+              }
+              keys.forEach(function (k) { localStorage.removeItem(k); });
+            } catch (e) { /* sem armazenamento: so recarrega */ }
+            location.reload();
+          };
+        }
+        window.__ilhaBootError = showBootError;
+        window.addEventListener('error', function (event) {
+          if (window.__ilhaBooted) return;
+          showBootError(event && event.message ? event.message : 'Erro ao carregar o jogo.');
+        }, true);
+        window.addEventListener('unhandledrejection', function (event) {
+          if (window.__ilhaBooted) return;
+          var reason = event && event.reason;
+          showBootError(reason && reason.message ? reason.message : String(reason || 'Erro ao abrir.'));
+        });
+        window.setTimeout(function () {
+          if (!window.__ilhaBooted) showBootError('O jogo demorou demais para abrir neste aparelho.');
+        }, 20000);
+      })();
+    </script>
+  </head>
+  <body>
+    <canvas id="gl"></canvas>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
