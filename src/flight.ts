@@ -1,5 +1,5 @@
 // v33: avião de salto afilado/enflechado (visto por fora, sobre o mapa) e
-// paraquedas em formato real. Modelos originais gerados por código,
+// paraquedas ram-air retangular. Modelos originais gerados por código,
 // sem asset/nome de terceiro. Poucos meshes: estático fundido por
 // material, só hélices e luzes animam.
 import * as THREE from 'three';
@@ -450,70 +450,122 @@ export interface ParachuteRig {
 }
 
 /**
- * Paraquedas em formato real: velame redondo segmentado em gomos de
- * duas cores com borda (saia) e respiro no topo, 16 cordas até os
- * tirantes, arnês com fivelas e alças de comando. Abre suave
- * (inflando) e balança com o personagem pendurado.
+ * Paraquedas realista de verdade (ram-air): velame RETANGULAR tipo
+ * asa de avião, com células lado a lado, bordo de ataque com bocas
+ * de entrada de ar, arco (anhedral) nas pontas, linhas dianteiras e
+ * traseiras até os tirantes, arnês com fivelas e alças de comando.
+ * Abre inflando (a asa se enche e estica) e balança pendurado.
  * detail=false = versão leve dos bots distantes (LOD).
  */
 export function buildParachute(color: number, detail = true): ParachuteRig {
   const group = new THREE.Group();
-  group.name = detail ? 'ParaquedasRealista' : 'ParaquedasBotLOD';
+  group.name = detail ? 'ParaquedasRamAirRetangular' : 'ParaquedasBotLOD';
   const accent = new THREE.Color(color).offsetHSL(0.08, 0.05, 0.22).getHex();
-  const gores = detail ? 16 : 10;
+  const cells = detail ? 9 : 7;
+  const span = detail ? 5.7 : 5.3; // envergadura da asa retangular
+  const chord = 1.95; // profundidade (frente-trás) da asa
+  const wingY = 3.55;
 
-  // velame: cúpula com gomos alternados (cores por vértice)
-  const canopyGeo = new THREE.SphereGeometry(
-    2.55, gores * 2, detail ? 10 : 6, 0, Math.PI * 2, 0.16, Math.PI * 0.5,
-  );
-  const pos = canopyGeo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
+  // --- velame retangular: grade com perfil de asa (topo e fundo) ---
+  const nx = cells * 4;
+  const nz = 8;
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
   const cA = new THREE.Color(color);
   const cB = new THREE.Color(accent);
   const cWhite = new THREE.Color(0xf8fafc);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i); const z = pos.getZ(i); const y = pos.getY(i);
-    const ang = Math.atan2(z, x);
-    const gore = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * gores);
-    const c = y > 2.28 ? cWhite : gore % 2 === 0 ? cA : cB;
-    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  const cDark = new THREE.Color(0x111827);
+  const wingPoint = (ix: number, iz: number, top: boolean): [number, number, number] => {
+    const u = ix / nx; // 0..1 ao longo da envergadura
+    const v = iz / nz; // 0 bordo de ataque, 1 bordo de fuga
+    const x = (u - 0.5) * span;
+    const taper = 1 - Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.16;
+    const z = (0.5 - v) * chord * taper;
+    const arc = -Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.52; // pontas caídas
+    const airfoil = Math.sin(Math.min(1, v * 1.15) * Math.PI) * 0.17;
+    const thick = top ? airfoil : -0.035 - airfoil * 0.25;
+    return [x, wingY + arc + thick - v * 0.12, z];
+  };
+  for (const top of [true, false]) {
+    const base = positions.length / 3;
+    for (let ix = 0; ix <= nx; ix++) {
+      for (let iz = 0; iz <= nz; iz++) {
+        positions.push(...wingPoint(ix, iz, top));
+        const cell = Math.min(cells - 1, Math.floor((ix / nx) * cells));
+        const center = cell === Math.floor(cells / 2);
+        const c = !top && iz === 0 ? cDark // bocas de entrada de ar
+          : center ? cWhite : cell % 2 === 0 ? cA : cB;
+        colors.push(c.r, c.g, c.b);
+      }
+    }
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iz = 0; iz < nz; iz++) {
+        const a = base + ix * (nz + 1) + iz;
+        const b = a + nz + 1;
+        if (top) indices.push(a, b, a + 1, b, b + 1, a + 1);
+        else indices.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    }
   }
-  canopyGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // fecha as pontas da asa
+  const topBase = 0;
+  const botBase = (nx + 1) * (nz + 1);
+  for (const ix of [0, nx]) {
+    for (let iz = 0; iz < nz; iz++) {
+      const t0 = topBase + ix * (nz + 1) + iz;
+      const b0 = botBase + ix * (nz + 1) + iz;
+      indices.push(t0, b0, t0 + 1, b0, b0 + 1, t0 + 1);
+    }
+  }
+  const canopyGeo = new THREE.BufferGeometry();
+  canopyGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  canopyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  canopyGeo.setIndex(indices);
+  canopyGeo.computeVertexNormals();
   const canopy = new THREE.Mesh(canopyGeo, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.62, metalness: 0.02, side: THREE.DoubleSide,
+    vertexColors: true, roughness: 0.58, metalness: 0.02, side: THREE.DoubleSide,
   }));
-  canopy.name = 'ParaquedasVelameSegmentado';
-  canopy.scale.y = 0.62;
-  canopy.position.y = 3.35;
+  canopy.name = 'ParaquedasVelameRetangular';
   canopy.castShadow = true;
   group.add(canopy);
-  // saia/borda reforçada do velame
-  const skirt = new THREE.Mesh(
-    new THREE.TorusGeometry(2.48, 0.09, 8, gores * 2),
-    std(color, 0.6, 0.02),
-  );
-  skirt.name = 'ParaquedasSaia';
-  skirt.rotation.x = Math.PI / 2;
-  skirt.position.y = 3.32;
-  group.add(skirt);
-  // respiro do topo
-  const vent = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.08, 8, 16), std(0xf8fafc, 0.6, 0.02),
-  );
-  vent.name = 'ParaquedasRespiro';
-  vent.rotation.x = Math.PI / 2;
-  vent.position.y = 4.9;
-  group.add(vent);
+  // costuras entre as células (linhas sobre a asa)
+  const seamPts: number[] = [];
+  for (let cell = 1; cell < cells; cell++) {
+    const ix = Math.round((cell / cells) * nx);
+    for (let iz = 0; iz < nz; iz++) {
+      seamPts.push(...wingPoint(ix, iz, true), ...wingPoint(ix, iz + 1, true));
+    }
+  }
+  const seamGeo = new THREE.BufferGeometry();
+  seamGeo.setAttribute('position', new THREE.Float32BufferAttribute(seamPts, 3));
+  const seams = new THREE.LineSegments(seamGeo,
+    new THREE.LineBasicMaterial({ color: 0x111827, transparent: true, opacity: 0.35 }));
+  seams.name = 'ParaquedasCelulas';
+  group.add(seams);
+  // estabilizadores das pontas (winglets do ram-air)
+  const wingTips: THREE.Mesh[] = [];
+  for (const sx of [-1, 1]) {
+    wingTips.push(box(group, 'ParaquedasPontaAsa', 0.08, 0.42, chord * 0.72, std(color, 0.6, 0.02),
+      sx * (span / 2 - 0.03), wingY - 0.62, -0.05));
+  }
 
-  // cordas: da borda do velame até os dois tirantes do arnês
-  const lineCount = detail ? 16 : 8;
+  // --- linhas: dianteiras (bordo de ataque) e traseiras (fuga) ---
   const pts: number[] = [];
-  for (let i = 0; i < lineCount; i++) {
-    const a = (i / lineCount) * Math.PI * 2;
-    const rx = Math.cos(a) * 2.45;
-    const rz = Math.sin(a) * 2.45;
-    const side = rx >= 0 ? 0.34 : -0.34; // tirante esquerdo/direito
-    pts.push(rx, 3.3, rz, side, 1.62, 0);
+  const attach = detail ? 9 : 7;
+  for (let i = 0; i < attach; i++) {
+    const u = i / (attach - 1);
+    const ix = Math.round(u * nx);
+    const side = u < 0.5 ? -0.34 : 0.34;
+    const front = wingPoint(ix, 1, false);
+    const rear = wingPoint(ix, nz - 1, false);
+    pts.push(front[0], front[1], front[2], side, 1.66, 0.1);
+    pts.push(rear[0], rear[1], rear[2], side, 1.66, -0.12);
+  }
+  // linhas de freio das pontas até as alças de comando
+  for (const sx of [-1, 1]) {
+    const tip = wingPoint(sx < 0 ? 1 : nx - 1, nz, false);
+    pts.push(tip[0], tip[1], tip[2], sx * 0.52, 1.55, 0.12);
   }
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -522,6 +574,8 @@ export function buildParachute(color: number, detail = true): ParachuteRig {
   );
   lines.name = 'ParaquedasCordas';
   group.add(lines);
+  // slider (peça que desce pelas linhas ao abrir)
+  const slider = box(group, 'ParaquedasSlider', 0.85, 0.07, 0.5, std(0x374151, 0.75, 0.02), 0, 2.1, 0);
 
   // tirantes + arnês com fivelas + alças de comando nas mãos
   const strap = std(0x1f2937, 0.8, 0.05);
@@ -530,12 +584,10 @@ export function buildParachute(color: number, detail = true): ParachuteRig {
     box(group, 'ParaquedasFivela', 0.2, 0.16, 0.1, std(0xc0c8d2, 0.3, 0.8), sx * 0.34, 0.92, 0.05);
     box(group, 'ParaquedasAlcaComando', 0.09, 0.3, 0.09, std(color, 0.6, 0.02), sx * 0.52, 1.55, 0.12);
     if (detail) {
-      // fita do peito e da perna do arnês
       box(group, 'ParaquedasArnesPeito', 0.62, 0.12, 0.06, strap, 0, 1.02, 0.3);
       box(group, 'ParaquedasArnesPerna', 0.14, 0.5, 0.06, strap, sx * 0.24, 0.55, 0.22, 0.25);
     }
   }
-  // mochila do paraquedas nas costas (de onde o velame sai)
   box(group, 'ParaquedasMochila', 0.62, 0.78, 0.3, std(color, 0.75, 0.02), 0, 1.25, -0.34);
   group.visible = false;
 
@@ -543,17 +595,18 @@ export function buildParachute(color: number, detail = true): ParachuteRig {
     group,
     update(t: number, open01: number, sway: number): void {
       const open = clamp(open01, 0, 1);
-      // infla suave: fechado é estreito e alto, aberto é largo e baixo
-      const inflate = 0.22 + 0.78 * (1 - Math.pow(1 - open, 2));
-      canopy.scale.set(inflate, 0.62 + (1 - open) * 0.55, inflate);
-      skirt.scale.set(inflate, inflate, 1);
-      vent.scale.setScalar(0.4 + 0.6 * open);
-      lines.scale.set(inflate, 1, inflate);
-      // balanço do conjunto pendurado + respiração do velame
-      const breathe = 1 + Math.sin(t * 2.3) * 0.018 * open;
+      // infla: a asa retangular se enche e estica a envergadura
+      const inflate = 0.25 + 0.75 * (1 - Math.pow(1 - open, 2));
+      canopy.scale.set(inflate, 1, 0.55 + 0.45 * open);
+      seams.scale.copy(canopy.scale);
+      wingTips.forEach((tip, i) => { tip.position.x = (i === 0 ? -1 : 1) * (span / 2 - 0.03) * inflate; });
+      lines.scale.set(inflate, 1, 0.55 + 0.45 * open);
+      slider.position.y = 3.0 - open * 1.15; // slider desce ao abrir
+      slider.scale.setScalar(0.6 + 0.4 * open);
+      const breathe = 1 + Math.sin(t * 2.3) * 0.014 * open;
       group.scale.set(breathe, 1, breathe);
-      group.rotation.z = clamp(sway, -1, 1) * 0.16 + Math.sin(t * 1.15) * 0.035 * open;
-      group.rotation.x = Math.cos(t * 0.9) * 0.03 * open;
+      group.rotation.z = clamp(sway, -1, 1) * 0.2 + Math.sin(t * 1.15) * 0.035 * open;
+      group.rotation.x = Math.cos(t * 0.9) * 0.03 * open - 0.04 * open;
     },
     meshCount(): number {
       let n = 0;

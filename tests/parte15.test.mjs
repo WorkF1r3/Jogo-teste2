@@ -1,4 +1,5 @@
-// Parte 15: skins novas, locais novos Vale/Terra, HUD/gráfico e bug de texto.
+// Parte 15 (realidade v34): sem skins, só Ilha Bermuda (Peak/Clock Tower),
+// HUD/gráfico e bug de texto.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,42 +9,60 @@ import {
   generateWorldBlueprint, resolveWorldCollisions,
 } from '../src/map/worldData.ts';
 import {
-  OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, deleteSkinPack, downloadSkinPack,
-  isSkinDownloaded, outfitById, skinPackCatalog,
+  BACKPACKS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, backpackById, deleteSkinPack,
+  downloadSkinPack, isSkinDownloaded, outfitById, skinPackCatalog, vehicleSkinById,
+  weaponSkinById,
 } from '../src/cosmetics.ts';
+import { BR_MAPS, resolveBrMap } from '../src/modesLogic.ts';
 
-test('skins Parte 15: catálogo, gerenciador baixar/apagar e figura 3D', () => {
+test('sem skins v34: catálogo, gerenciador só mochilas e figura 3D', () => {
   for (const id of ['viking-gelo', 'medico-campo', 'gladiador-arena', 'ciborgue-2099']) {
-    const o = outfitById(id);
-    assert.equal(o.id, id);
-    assert.ok(o.style, `${id} tem peças 3D próprias`);
-    assert.ok(o.priceCoins > 0 || o.priceGems > 0);
+    assert.equal(outfitById(id).id, 'padrao', `${id} removida -> roupa padrão`);
     const hero = buildHero(0, 'vex');
-    hero.setOutfit({ color: o.color, accent: o.accent, style: o.style });
-    let meshes = 0;
-    hero.group.traverse((n) => { if (n.isMesh) meshes += 1; });
-    assert.ok(meshes >= 0, `${id}: figura detalhada (${meshes} peças)`);
+    hero.setOutfitById(id); // id antigo não veste skin nenhuma
+    hero.setBackpackById('mochila-nv2');
+    hero.setHelmet(2);
     hero.update(1.2, 1, 1); // corrida + mira duas mãos sem quebrar
     hero.update(2.4, 0, 0); // idle/respiração
   }
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'veneno-verde'));
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'ouro-negro'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'viatura-neon'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'lava-viva-carro'));
-  const lists = { disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [] };
-  for (const [kind, id] of [['outfit', 'ciborgue-2099'], ['weapon', 'ouro-negro'], ['vehicle', 'lava-viva-carro']]) {
-    assert.equal(isSkinDownloaded(lists, kind, id), true);
-    assert.equal(deleteSkinPack(lists, kind, id), true, `apagar ${id}`);
-    assert.equal(isSkinDownloaded(lists, kind, id), false);
-    assert.equal(downloadSkinPack(lists, kind, id), true, `baixar ${id} de novo`);
+  assert.deepEqual(OUTFITS.map((o) => o.id), ['padrao']);
+  assert.deepEqual(WEAPON_SKINS.map((o) => o.id), ['padrao']);
+  assert.deepEqual(VEHICLE_SKINS.map((o) => o.id), ['padrao']);
+  for (const id of ['veneno-verde', 'ouro-negro']) {
+    assert.equal(weaponSkinById(id).id, 'padrao', `${id} removida`);
   }
-  assert.ok(skinPackCatalog().length >= OUTFITS.length + WEAPON_SKINS.length + VEHICLE_SKINS.length - 3);
+  for (const id of ['viatura-neon', 'lava-viva-carro']) {
+    assert.equal(vehicleSkinById(id).id, 'padrao', `${id} removida`);
+  }
+  // gerenciador baixar/apagar: só as 3 mochilas realistas
+  assert.deepEqual(skinPackCatalog().map((i) => [i.kind, i.id]),
+    BACKPACKS.map((b) => ['backpack', b.id]), 'gerenciador só mochilas nv1/2/3');
+  const lists = {
+    disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [], disabledBackpacks: [],
+  };
+  for (const id of ['mochila-nv2', 'mochila-nv3']) {
+    assert.equal(isSkinDownloaded(lists, 'backpack', id), true);
+    assert.equal(deleteSkinPack(lists, 'backpack', id), true, `apagar ${id}`);
+    assert.equal(isSkinDownloaded(lists, 'backpack', id), false);
+    assert.equal(downloadSkinPack(lists, 'backpack', id), true, `baixar ${id} de novo`);
+    assert.equal(backpackById(id).style, 'realista', `${id} realista, sem fantasia`);
+  }
+  assert.equal(deleteSkinPack(lists, 'backpack', 'padrao'), false, 'nv1 padrão nunca apaga');
 });
 
-test('locais novos Parte 15: Usina da Lava e Estádio Aurora com colisão/veículos', () => {
+test('só Ilha Bermuda v34: Peak e Clock Tower com colisão/veículos (sem Usina/Estádio)', () => {
+  assert.deepEqual(BR_MAPS.map((m) => m.id), ['bermuda'], 'só Ilha Bermuda');
+  const bermuda = generateWorldBlueprint(2026, 'bermuda');
+  assert.ok(!bermuda.pois.some((p) => p.name === 'Usina da Lava'), 'Usina da Lava não existe mais');
+  assert.ok(!bermuda.pois.some((p) => p.name === 'Estádio Aurora'), 'Estádio Aurora não existe mais');
+  for (const pedido of ['vale', 'terra', 'aurora']) {
+    assert.equal(resolveBrMap(pedido).id, 'bermuda', `${pedido} resolve Bermuda`);
+    assert.deepEqual(generateWorldBlueprint(2026, pedido).pois.map((p) => p.name),
+      bermuda.pois.map((p) => p.name), `${pedido} gera a Ilha Bermuda`);
+  }
   for (const [mapId, poiName, prefix] of [
-    ['vale', 'Usina da Lava', 'vale-usina-'],
-    ['terra', 'Estádio Aurora', 'terra-estadio-'],
+    ['bermuda', 'Peak', 'peak-'],
+    ['bermuda', 'Clock Tower', 'clock-'],
   ]) {
     const bp = generateWorldBlueprint(2026, mapId);
     const poi = bp.pois.find((p) => p.name === poiName);
@@ -62,15 +81,15 @@ test('locais novos Parte 15: Usina da Lava e Estádio Aurora com colisão/veícu
     const wall = bp.colliders.walls.find((w) =>
       Math.abs((w.minX + w.maxX) / 2 - st.x) < 16 && Math.abs((w.minZ + w.maxZ) / 2 - st.z) < 16
       && w.maxY - w.minY > 2);
-    assert.ok(wall, 'parede alta no local novo');
+    assert.ok(wall, 'parede alta no local da Bermuda');
     const pos = { x: (wall.minX + wall.maxX) / 2, y: wall.minY + 0.1, z: (wall.minZ + wall.maxZ) / 2 };
     resolveWorldCollisions(pos, bp.colliders);
     assert.equal(pos.x > wall.minX && pos.x < wall.maxX && pos.z > wall.minZ && pos.z < wall.maxZ,
-      false, 'jogador empurrado para fora da parede do local novo');
+      false, 'jogador empurrado para fora da parede do local da Bermuda');
     assert.ok(bp.vehicles.some((v) => Math.hypot(v.x - poi.x, v.z - poi.z) < 30),
       `${poiName} tem veículo perto`);
-    assert.ok(bp.ziplines.some((z) => z.fromLabel === poiName || z.toLabel === poiName), 'tirolesa liga o local novo');
-    assert.ok(bp.launchPads.some((l) => l.fromLabel === poiName || l.toLabel === poiName), 'lançador liga o local novo');
+    assert.ok(bp.ziplines.some((z) => z.fromLabel === poiName || z.toLabel === poiName), 'tirolesa liga o local da Bermuda');
+    assert.ok(bp.launchPads.some((l) => l.fromLabel === poiName || l.toLabel === poiName), 'lançador liga o local da Bermuda');
   }
   generateWorldBlueprint(2026, 'bermuda');
 });
@@ -92,8 +111,13 @@ test('HUD/gráfico Parte 15 presentes no código (slots, soco, cores vivas)', ()
   assert.match(css, /Parte 15: HUD\/lobby\/perfil/);
   const scene = readFileSync(new URL('../src/scene.ts', import.meta.url), 'utf8');
   assert.match(scene, /toneMappingExposure = 1\.12/);
+  assert.match(main, /VIVOS/);
+  assert.match(main, /ABATES/);
   const hero = readFileSync(new URL('../src/hero.ts', import.meta.url), 'utf8') + readFileSync(new URL('../src/characters.ts', import.meta.url), 'utf8');
-  for (const style of ['viking', 'medico', 'gladiador', 'ciborgue']) {
-    assert.match(hero, new RegExp(`(style ===|case) '${style}'`));
-  }
+  // v34: sem skin/capa — roupa padrão, capacete loot e mochila realista
+  assert.match(hero, /roupa padrão/i);
+  assert.match(hero, /outfitPieces/);
+  assert.match(hero, /helmetPieces/);
+  assert.match(hero, /backpackPieces/);
+  assert.doesNotMatch(hero, /capePieces|style === '(viking|medico|gladiador|ciborgue)'/);
 });

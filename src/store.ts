@@ -16,7 +16,7 @@ import {
 export { ZOMBIE_DIFFICULTIES, ZOMBIE_SHOP, zombieDifficultyById, zombieRewards } from './zombieLogic.ts';
 export type { ZombieDifficulty, ZombieResult } from './zombieLogic.ts';
 import {
-  BACKPACKS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, applyToEvents, doubleCoinsActive,
+  BACKPACKS, LEGACY_BACKPACK_LEVEL, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, applyToEvents, backpackIdForLevel, doubleCoinsActive,
   backpackById, emptyEventsState, ensureEventPeriods, outfitById, vehicleSkinById, weaponSkinById,
   type CsMapChoice, type EquippedWeaponSkins, type EventsState,
 } from './cosmetics.ts';
@@ -77,21 +77,21 @@ export interface Profile {
   csKills: number;
   trainingBest30: number;
   trainingBest60: number;
-  // Parte 5: skins, eventos e mapa do Contra Squad
+  // v34: sem skins; campos antigos ficam só para migração do save
   unlockedWeaponSkins: string[];
   weaponSkins: EquippedWeaponSkins; // skin equipada por arma
   unlockedVehicleSkins: string[];
   vehicleSkin: string;
   unlockedOutfits: string[];
   outfit: string;
-  disabledOutfits: string[]; // skins apagadas no gerenciador (jogo mais leve)
-  disabledWeaponSkins: string[]; // Parte 11
-  disabledVehicleSkins: string[]; // Parte 11
-  unlockedBackpacks: string[]; // v24 mochilas personalizadas
+  disabledOutfits: string[];
+  disabledWeaponSkins: string[];
+  disabledVehicleSkins: string[];
+  unlockedBackpacks: string[]; // mochilas realistas nível 1/2/3
   backpack: string;
   disabledBackpacks: string[];
   csMap: CsMapChoice;
-  brMap: BrMapChoice; // Parte 10: mapa do Battle Royale
+  brMap: BrMapChoice; // mapa único: Ilha Bermuda
   events: EventsState;
   // Parte 6: Ranqueada local + Clã local
   ranked: RankedState;
@@ -128,7 +128,9 @@ export interface Settings {
   hudShowHealth: boolean;
   hudShowMatchCounter: boolean;
   hudShowControls: boolean;
-  hudLayout: HudLayout; // posição/tamanho/opacidade dos botões da partida
+  hudLayout: HudLayout; // layout ativo (espelho do preset escolhido)
+  hudPreset: 1 | 2; // HUD 1 ou HUD 2 do editor
+  hudLayouts: { 1: HudLayout; 2: HudLayout }; // dois HUDs salvos
   showFps: boolean;
   frameRate: 60 | 90 | 120; // meta de FPS (60/90/120)
   batterySaver: boolean; // economia: FPS alto com menos resolução/efeito
@@ -323,7 +325,7 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
       unlockedOutfits: ['padrao'], outfit: 'padrao', disabledOutfits: [],
       disabledWeaponSkins: [], disabledVehicleSkins: [],
       unlockedBackpacks: ['padrao'], backpack: 'padrao', disabledBackpacks: [],
-      csMap: 'vilarejo', brMap: 'bermuda', events: emptyEventsState(),
+      csMap: 'aleatorio', brMap: 'bermuda', events: emptyEventsState(),
       ranked: emptyRankedState(), rankedOn: false, clan: null,
       zombieDifficulty: 'normal', zombieMatches: 0, zombieWins: 0,
       zombieKills: 0, zombieRevives: 0,
@@ -363,14 +365,22 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
     profile.disabledVehicleSkins = sanitizeIdList(
       (saved as Partial<Profile>).disabledVehicleSkins, VEHICLE_SKINS.map((x) => x.id))
       .filter((id) => id !== 'padrao');
-    profile.unlockedBackpacks = sanitizeIdList((saved as Partial<Profile>).unlockedBackpacks, BACKPACKS.map((x) => x.id));
-    profile.backpack = profile.unlockedBackpacks.includes(String((saved as Partial<Profile>).backpack))
-      ? backpackById((saved as Partial<Profile>).backpack).id : 'padrao';
+    // v34: mochila fantasia antiga vira a realista do mesmo nível
+    const rawBackpacks = Array.isArray((saved as Partial<Profile>).unlockedBackpacks)
+      ? (saved as Partial<Profile>).unlockedBackpacks as string[] : [];
+    profile.unlockedBackpacks = [...new Set(['padrao',
+      ...rawBackpacks.map((id) => BACKPACKS.some((b) => b.id === id)
+        ? id : backpackIdForLevel(LEGACY_BACKPACK_LEVEL[id] ?? 1))])];
+    const rawEquipped = String((saved as Partial<Profile>).backpack ?? 'padrao');
+    const migratedEquipped = BACKPACKS.some((b) => b.id === rawEquipped)
+      ? rawEquipped : backpackIdForLevel(LEGACY_BACKPACK_LEVEL[rawEquipped] ?? 1);
+    profile.backpack = profile.unlockedBackpacks.includes(migratedEquipped)
+      ? backpackById(migratedEquipped).id : 'padrao';
     profile.disabledBackpacks = sanitizeIdList(
       (saved as Partial<Profile>).disabledBackpacks, BACKPACKS.map((x) => x.id))
       .filter((id) => id !== 'padrao');
-    profile.csMap = saved.csMap === 'porto' || saved.csMap === 'aleatorio' ? saved.csMap : 'vilarejo';
-    profile.brMap = saved.brMap === 'vale' || saved.brMap === 'terra' || saved.brMap === 'aurora' || saved.brMap === 'aleatorio' ? saved.brMap : 'bermuda';
+    profile.csMap = 'aleatorio'; // arenas internas da Bermuda giram sozinhas, sem seleção
+    profile.brMap = 'bermuda'; // save antigo de outro mapa cai na Bermuda
     profile.events = sanitizeEvents(saved.events);
     // Parte 6: migração sem perda
     profile.ranked = sanitizeRanked(saved.ranked);
@@ -424,7 +434,7 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
     unlockedOutfits: ['padrao'], outfit: 'padrao', disabledOutfits: [],
       disabledWeaponSkins: [], disabledVehicleSkins: [],
       unlockedBackpacks: ['padrao'], backpack: 'padrao', disabledBackpacks: [],
-    csMap: 'vilarejo', brMap: 'bermuda', events: emptyEventsState(),
+    csMap: 'aleatorio', brMap: 'bermuda', events: emptyEventsState(),
     ranked: emptyRankedState(), rankedOn: false, clan: null,
     zombieDifficulty: 'normal', zombieMatches: 0, zombieWins: 0,
     zombieKills: 0, zombieRevives: 0,
@@ -669,6 +679,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hudShowMatchCounter: true,
   hudShowControls: true,
   hudLayout: defaultHudLayout(),
+  hudPreset: 1,
+  hudLayouts: { 1: defaultHudLayout(), 2: defaultHudLayout() },
   showFps: true,
   frameRate: 120,
   batterySaver: false,
@@ -703,7 +715,13 @@ export function loadSettings(): Settings {
     hudShowHealth: s.hudShowHealth !== false,
     hudShowMatchCounter: s.hudShowMatchCounter !== false,
     hudShowControls: s.hudShowControls !== false,
-    hudLayout: sanitizeHudLayout(s.hudLayout),
+    hudPreset: s.hudPreset === 2 ? 2 : 1,
+    hudLayouts: {
+      1: sanitizeHudLayout(s.hudLayouts?.[1] ?? s.hudLayout),
+      2: sanitizeHudLayout(s.hudLayouts?.[2]),
+    },
+    hudLayout: sanitizeHudLayout(
+      (s.hudPreset === 2 ? s.hudLayouts?.[2] : s.hudLayouts?.[1]) ?? s.hudLayout),
     showFps: legacy ? true : Boolean(s.showFps),
     frameRate: s.frameRate === 60 || s.frameRate === 90 || s.frameRate === 120 ? s.frameRate : 120,
     batterySaver: Boolean(s.batterySaver),

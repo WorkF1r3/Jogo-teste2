@@ -1,5 +1,5 @@
-// v25: tela inicial, carregamento e lobby portados do repo
-// jogo-teste do Erick (layout), sem mexer na partida/personagens v24.
+// v25 (realidade v34): tela inicial, carregamento e lobby portados do
+// repo jogo-teste do Erick (layout); sem skins, gerenciador de mochilas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,10 +36,12 @@ test('nenhum botão morto: handlers do lobby ligados aos fluxos existentes', () 
     "on('rail-character', openCharacters)", "on('rail-missions', openMissions)",
     "on('rail-events', openEvents)", "on('rail-online', showOnline)",
     "on('mode-card-main', openModeSelect)", "on('start-btn', () => void startMatch())",
-    "on('lobby-settings-btn', openSettings)", "on('skins-manager-btn', openSkinsManager)",
+    "on('lobby-settings-btn', openSettings)", "on('backpacks-manager-btn', openBackpackManager)",
     "on('open-profile-btn', openProfile)", "on('lobby-logout-btn'",
     "on('sound-btn'", "on('team-cube'",
   ]) assert.ok(main.includes(handler), `handler faltando: ${handler}`);
+  assert.ok(!main.includes('openSkinsManager'), 'sem gerenciador de skins na v34');
+  assert.ok(!main.includes('skins-manager-btn'), 'botão de skins removido do lobby');
   // todos os data-testid do lobby têm handler ou listener próprio
   const lobby = main.slice(main.indexOf('function showLobby'), main.indexOf('/* ================= MODAIS'));
   const testids = [...lobby.matchAll(/data-testid="([a-z0-9-]+)"/g)].map((m) => m[1]);
@@ -51,11 +53,12 @@ test('nenhum botão morto: handlers do lobby ligados aos fluxos existentes', () 
   }
 });
 
-test('partida/personagem v24 intactos e identidade de instalação preservada', () => {
+test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /34\.0-limpeza-capacete-mochila-hud/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v33\.0 · Helicóptero e Avião/);
+  assert.match(main, /v34\.0 · Limpeza, Capacete e Mochila/);
 });

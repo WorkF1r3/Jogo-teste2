@@ -339,8 +339,9 @@ export function buildTerrainAndOcean(
   textures: ProceduralTextures,
   isSoftwareGl: boolean,
   sunDir?: THREE.Vector3,
-  theme: 'bermuda' | 'vale' | 'terra' | 'aurora' = 'bermuda',
+  theme: 'bermuda' = 'bermuda',
 ): TerrainVisuals {
+  void theme;
   const group = new THREE.Group();
   group.name = 'BermudaTerrain';
 
@@ -358,13 +359,12 @@ export function buildTerrainAndOcean(
   const cShallowSand = new THREE.Color(0xc5b283);
   const cWetSand = new THREE.Color(0xbfa472);
   const cBeachSand = new THREE.Color(0xedd9a9);
-  // Vale da Brasa: cinza, basalto e terra queimada (mesma geometria otimizada)
-  // Terra Nova: parque verde vivo + concreto claro de cidade moderna
-  const cLowGrass = new THREE.Color(theme === 'vale' ? 0x6b5a3e : (theme === 'terra' || theme === 'aurora') ? 0x3f9e4d : 0x4f8636);
-  const cHighGrass = new THREE.Color(theme === 'vale' ? 0x4c3a2c : (theme === 'terra' || theme === 'aurora') ? 0x2f7d3e : 0x3d6d2b);
-  const cPeakGrass = new THREE.Color(theme === 'vale' ? 0x8a6a44 : (theme === 'terra' || theme === 'aurora') ? 0x6fbf5a : 0x638a40);
-  const cMountainRock = new THREE.Color(theme === 'vale' ? 0x3a3330 : (theme === 'terra' || theme === 'aurora') ? 0x94a3b8 : 0x767066);
-  const cDirtTrail = new THREE.Color(theme === 'vale' ? 0x9a7a52 : (theme === 'terra' || theme === 'aurora') ? 0xd6c9a8 : 0xb89668);
+  // Ilha Bermuda: verde tropical
+  const cLowGrass = new THREE.Color(0x4f8636);
+  const cHighGrass = new THREE.Color(0x3d6d2b);
+  const cPeakGrass = new THREE.Color(0x638a40);
+  const cMountainRock = new THREE.Color(0x767066);
+  const cDirtTrail = new THREE.Color(0xb89668);
   const cAsphaltShoulder = new THREE.Color(0x484d52);
   const tmpColor = new THREE.Color();
 
@@ -467,14 +467,12 @@ export function buildTerrainAndOcean(
   const nodeDegrees = new Map<string, number>();
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt) continue;
-    if (theme !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     if (seg.from) nodeDegrees.set(seg.from, (nodeDegrees.get(seg.from) ?? 0) + 1);
     if (seg.to) nodeDegrees.set(seg.to, (nodeDegrees.get(seg.to) ?? 0) + 1);
   }
 
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt) continue;
-    if (theme !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     const rawDx = seg.x2 - seg.x1;
     const rawDz = seg.z2 - seg.z1;
     const rawLen = Math.hypot(rawDx, rawDz);
@@ -566,7 +564,6 @@ export function buildTerrainAndOcean(
   }
 
   for (const node of ROAD_NODES) {
-    if (theme !== 'bermuda' && node.id.startsWith('park')) continue;
     if ((nodeDegrees.get(node.id) ?? 0) < 2) continue;
     const hCenter = getTerrainHeight(node.x, node.z);
     if (hCenter < WATER_LEVEL + 0.6) continue;

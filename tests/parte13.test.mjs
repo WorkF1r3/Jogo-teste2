@@ -1,5 +1,6 @@
-// Parte 13: Battle Royale online (sala privada, esquadrão + bots = 50),
-// qualidade automática por FPS e otimização.
+// Parte 13 (realidade v34): Battle Royale online só na Ilha Bermuda
+// (sala privada, esquadrão + bots = 50, Mini Uzi inicial 20+100, gel
+// recarregando em 50s), qualidade automática por FPS e otimização.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,8 @@ import {
 import {
   AUTO_QUALITY_STEPS, AUTO_START_STEP, nextAutoQualityStep, qualityStepFor,
 } from '../src/perfLogic.ts';
-import { resultPlacement } from '../src/matchLogic.ts';
+import { resultPlacement, WALL_MAX_CARRIED, WALL_RECHARGE_SECONDS } from '../src/matchLogic.ts';
+import { BR_MAPS, brMapById, resolveBrMap } from '../src/modesLogic.ts';
 import {
   applyOnlineResult, loadOrCreateProfile, loadSettings, saveProfile, saveSettings,
   DEFAULT_SETTINGS,
@@ -41,10 +43,10 @@ const G1 = {
 };
 const G2 = {
   id: 'gamigadois', name: 'AmigaDois', character: 'iara', jacket: 2,
-  outfit: 'robo-tempestade', backpack: 'padrao', clanTag: 'TMP', team: 'ally', weaponSkins: {},
+  outfit: 'padrao', backpack: 'mochila-nv3', clanTag: 'TMP', team: 'ally', weaponSkins: {},
 };
 
-function makeBr({ role = 'host', selfId = 'host', seed = 777, brMap = 'vale' } = {}) {
+function makeBr({ role = 'host', selfId = 'host', seed = 777, brMap = 'bermuda' } = {}) {
   const bp = generateWorldBlueprint(2026, brMap);
   const settings = { ...DEFAULT_SETTINGS, aimAssist: 70 };
   let snapshot = null;
@@ -82,13 +84,20 @@ function input(over = {}) {
   };
 }
 
-test('protocolo BR: config com mapa, ações novas e fim de partida', () => {
+test('protocolo BR v34: só Ilha Bermuda, ações novas e fim de partida', () => {
   assert.equal(ONLINE_VERSION, 14);
   assert.equal(hostPeerId('ABC234'), 'ilha-bermuda-v14-abc234-host');
+  // v34: sem Vale/Terra/Aurora — qualquer mapa pedido resolve Bermuda
+  assert.deepEqual(BR_MAPS.map((m) => m.id), ['bermuda'], 'BR_MAPS só tem Bermuda');
+  for (const pedido of ['terra', 'vale', 'aurora', 'hack', undefined]) {
+    assert.equal(brMapById(pedido).id, 'bermuda', `brMapById(${pedido}) = Bermuda`);
+    assert.equal(resolveBrMap(pedido, () => 0.99).id, 'bermuda', 'resolve sempre Bermuda');
+    assert.equal(sanitizeConfig({ mode: 'br', brMap: pedido }).brMap, 'bermuda',
+      'online brMap sempre bermuda');
+  }
   assert.deepEqual(
     sanitizeConfig({ mode: 'br', brMap: 'terra', csMap: 'x', zombieDifficulty: 'x' }),
-    { mode: 'br', csMap: 'vilarejo', zombieDifficulty: 'normal', brMap: 'terra' });
-  assert.equal(sanitizeConfig({ mode: 'br', brMap: 'hack' }).brMap, 'bermuda');
+    { mode: 'br', csMap: 'vilarejo', zombieDifficulty: 'normal', brMap: 'bermuda' });
   assert.equal(sanitizeConfig(null).mode, 'cs');
   const msg = parseGuestMessage(JSON.stringify({
     type: 'input',
@@ -111,7 +120,16 @@ test('BR online: esquadrão de humanos + bots = 50, avião, pulo e pouso', () =>
   assert.equal(humans.length, 2, 'dois convidados ocupam vagas do esquadrão');
   assert.ok(humans.every((b) => b.team === 'ally'), 'amigos no mesmo esquadrão');
   assert.ok(humans.every((b) => b.human.wallItems === 1), 'começam com 1 parede de gel');
-  assert.ok(humans.every((b) => b.human.slots.every((s) => s === null)), 'sem arma no avião');
+  // v34: cai de Mini Uzi fraca — 20 no pente + 100 de reserva = 120
+  for (const b of humans) {
+    assert.equal(b.human.slots[0].id, 'mini-uzi', 'convidado cai de Mini Uzi');
+    assert.equal(b.human.slots[0].ammo, 20, 'pente de 20');
+    assert.equal(b.human.slots[0].reserve, 100, 'reserva de 100');
+    assert.equal(b.human.slots[0].ammo + b.human.slots[0].reserve, 120, '120 no total');
+    assert.equal(b.human.slots[1], null, 'segundo slot livre p/ loot');
+  }
+  assert.equal(match.slots[0].id, 'mini-uzi', 'anfitrião também cai de Mini Uzi');
+  assert.equal(match.slots[0].ammo + match.slots[0].reserve, 120);
   assert.equal(match.aliveCount(), 50);
   run(match, 26); // pré-jogo cabine -> avião
   assert.equal(match.phase, 'plane');
@@ -158,13 +176,20 @@ test('BR online: convidado pega loot, gel recarrega e espelho vê zona/loot', ()
   assert.ok(weaponLoot, 'há arma no loot');
   g1.pos.set(weaponLoot.pos.x, weaponLoot.pos.y, weaponLoot.pos.z);
   host.applyRemoteInput(G1.id, input({ seq: 10, actions: ['pickup'] }));
-  assert.ok(g1.human.slots.some((s) => s !== null), 'convidado pegou a arma');
+  assert.equal(g1.human.slots[1]?.id, weaponLoot.weapon, 'arma do loot vai p/ slot livre');
+  assert.equal(g1.human.slots[0].id, 'mini-uzi', 'Mini Uzi inicial continua no slot 0');
   assert.equal(weaponLoot.taken, true);
-  // parede de gel recarrega sozinha para o convidado
+  // parede de gel recarrega sozinha para o convidado (v34: 50s, máx 4)
+  assert.equal(WALL_RECHARGE_SECONDS, 50, 'recarga do gel é 50s');
+  assert.equal(WALL_MAX_CARRIED, 4, 'máximo de 4 paredes de gel');
   g1.human.wallItems = 0;
-  g1.human.wallRechargeT = 27.9;
+  g1.human.wallRechargeT = 49.9;
   run(host, 0.5);
-  assert.equal(g1.human.wallItems, 1, 'gel recarregou após 28s');
+  assert.equal(g1.human.wallItems, 1, 'gel recarregou após 50s');
+  g1.human.wallItems = WALL_MAX_CARRIED;
+  g1.human.wallRechargeT = 49.9;
+  run(host, 0.5);
+  assert.equal(g1.human.wallItems, WALL_MAX_CARRIED, 'gel não passa do máximo de 4');
   // espelho do convidado aplica snapshot: zona, loot pego e HUD
   const { match: guest } = makeBr({ role: 'guest', selfId: G1.id, seed: 31 });
   assert.equal(guest.phase, 'prep', 'convidado começa no pré-jogo da cabine');
@@ -236,10 +261,13 @@ test('qualidade automática: sobe/desce por FPS e persiste nas configurações',
   assert.equal(loaded.showFps, true, 'contador FPS persiste');
 });
 
-test('interface: BR online, mapas e qualidade automática presentes (fonte)', () => {
+test('interface v34: BR online só Bermuda (sem seleção de mapa) e qualidade automática', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   assert.match(main, /data-online-mode="br"/);
-  assert.match(main, /data-online-brmap/);
+  assert.doesNotMatch(main, /data-online-brmap/, 'sem seleção de mapa online na UI');
+  assert.match(main, /brMap: 'bermuda'/, 'config online fixa Bermuda');
+  assert.match(main, /Ilha Bermuda · esquadrão de amigos \+ bots até 50 jogadores/);
+  assert.doesNotMatch(main, /Vale da Brasa|Terra Nova|Ilha Aurora|Usina da Lava|Estádio Aurora/);
   assert.match(main, /handleOnlineBrEnd/);
   assert.match(main, /Automático/);
   assert.doesNotMatch(main, /Battle Royale online fica para a próxima parte/);

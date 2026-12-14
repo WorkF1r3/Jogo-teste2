@@ -34,7 +34,7 @@ const HOST = {
 };
 const GUEST_ENEMY = {
   id: 'gconvidado1', name: 'AmigoUm', character: 'nina', jacket: 1,
-  outfit: 'padrao', backpack: 'padrao', clanTag: 'TMP', team: 'enemy', weaponSkins: { rifle: 'neon' },
+  outfit: 'padrao', backpack: 'mochila-nv3', clanTag: 'TMP', team: 'enemy', weaponSkins: {},
 };
 const GUEST_ALLY = {
   id: 'gconvidado2', name: 'AmigaDois', character: 'iara', jacket: 2,
@@ -113,14 +113,26 @@ test('protocolo: mensagens válidas passam, inválidas são rejeitadas e limitad
   const hello = parseGuestMessage(JSON.stringify({
     type: 'hello', version: ONLINE_VERSION, token: 'gabc123def456',
     name: '<script>Amigo</script>', character: 'hacker', jacket: 99,
-    outfit: 'x'.repeat(40), clanTag: 'tmp!', weaponSkins: { rifle: 'neon', bomba: 'x' },
+    outfit: 'ninja-nevoa', backpack: 'ouro-nv3', clanTag: 'tmp!',
+    weaponSkins: { rifle: 'neon', bomba: 'x' },
   }));
   assert.equal(hello.type, 'hello');
   assert.ok(!hello.name.includes('<'), 'nome sanitizado');
   assert.equal(hello.character, 'vex', 'personagem desconhecido vira vex');
   assert.equal(hello.jacket, 4, 'jaqueta limitada');
-  assert.equal(hello.outfit, 'padrao');
-  assert.deepEqual(hello.weaponSkins, { rifle: 'neon' });
+  assert.equal(hello.outfit, 'padrao', 'skin de roupa antiga não entra no online');
+  assert.equal(hello.backpack, 'padrao', 'mochila fantasia antiga não entra no online');
+  assert.deepEqual(hello.weaponSkins, {}, 'skin de arma antiga é descartada');
+  // Mochila realista válida passa; roupa continua sempre a padrão.
+  const helloMochila = parseGuestMessage(JSON.stringify({
+    type: 'hello', version: ONLINE_VERSION, token: 'gabc123def456',
+    name: 'Amigo', character: 'nina', jacket: 1,
+    outfit: 'astronauta-orbital', backpack: 'mochila-nv3', clanTag: '',
+    weaponSkins: { pistola: 'padrao' },
+  }));
+  assert.equal(helloMochila.backpack, 'mochila-nv3');
+  assert.equal(helloMochila.outfit, 'padrao');
+  assert.deepEqual(helloMochila.weaponSkins, {});
 
   assert.equal(parseGuestMessage('não é json'), null);
   assert.equal(parseGuestMessage(JSON.stringify({ type: 'hello', token: 'x' })), null);
@@ -143,11 +155,14 @@ test('protocolo: mensagens válidas passam, inválidas são rejeitadas e limitad
 
   const welcome = parseHostMessage(JSON.stringify({
     type: 'welcome', code: 'ABC234', selfId: 'gabc123def456',
-    config: { mode: 'zombies', csMap: 'porto', zombieDifficulty: 'pesadelo' },
+    config: { mode: 'zombies', csMap: 'porto', zombieDifficulty: 'pesadelo', brMap: 'vale' },
     players: [{ id: 'host', name: 'Erick', host: true }],
     inMatch: false,
   }));
   assert.equal(welcome.config.mode, 'zombies');
+  assert.equal(welcome.config.csMap, 'porto', 'arena interna da Bermuda continua válida');
+  assert.equal(welcome.config.brMap, 'bermuda',
+    'mapa antigo vale não entra no online: sempre Ilha Bermuda');
   assert.equal(welcome.players[0].team, 'us');
   assert.equal(parseHostMessage(JSON.stringify({ type: 'snap', snap: 'x' })), null);
   assert.equal(parseHostMessage(JSON.stringify({ type: 'end', matchId: '', result: {} })), null);

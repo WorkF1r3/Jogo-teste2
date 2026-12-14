@@ -4,35 +4,30 @@ import { WEAPONS, type WeaponId } from './matchLogic.ts';
 
 export type GameModeId = 'br' | 'cs' | 'training' | 'zombies';
 
-/* ---------------- Parte 10: mapas do Battle Royale ---------------- */
-export type BrMapId = 'bermuda' | 'vale' | 'terra' | 'aurora';
-export type BrMapChoice = BrMapId | 'aleatorio';
+/* ---------------- Mapa único: Ilha Bermuda ---------------- */
+export type BrMapId = 'bermuda';
+export type BrMapChoice = 'bermuda';
 export interface BrMapDef {
   id: BrMapId; icon: string; name: string; desc: string;
   center: { x: number; z: number }; zoneRadius: number;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 export const BR_MAPS: BrMapDef[] = [
-  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'Ilha grande clássica: vilas, Peak, porto, plataforma, Sentosa e o Parque Estrela do Sul na ponta leste. 50 jogadores.',
+  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'O mapa principal: vilas, Peak, porto, plataforma, Sentosa e o Parque Estrela do Sul na ponta leste. 50 jogadores.',
     center: { x: 35, z: 80 }, zoneRadius: 490, bounds: { minX: -430, maxX: 545, minZ: -330, maxZ: 470 } },
-  { id: 'vale', icon: '🌋', name: 'Vale da Brasa', desc: 'Mapa novo compacto industrial/vulcânico: forja, mina, fundição e vila de cinzas. Luta mais rápida, 50 jogadores.',
-    center: { x: 30, z: -10 }, zoneRadius: 345, bounds: { minX: -330, maxX: 390, minZ: -280, maxZ: 250 } },
-  { id: 'terra', icon: '🏙️', name: 'Terra Nova', desc: 'Cidade moderna vertical original: centro Aurora, torres, shopping, estação e parque neon. 50 jogadores.',
-    center: { x: 20, z: -10 }, zoneRadius: 360, bounds: { minX: -340, maxX: 400, minZ: -290, maxZ: 260 } },
-  { id: 'aurora', icon: '🌅', name: 'Ilha Aurora', desc: 'Mapa novo do zero (auditoria): arquipelago sul, farol, cabo leste, vila densa e porto. 50 jogadores.',
-    center: { x: 60, z: 90 }, zoneRadius: 430, bounds: { minX: -360, maxX: 440, minZ: -300, maxZ: 460 } },
 ];
-export function brMapById(id: unknown): BrMapDef {
-  return BR_MAPS.find((m) => m.id === id) ?? BR_MAPS[0];
+export function brMapById(_id?: unknown): BrMapDef {
+  void _id;
+  return BR_MAPS[0];
 }
-export function resolveBrMap(choice: unknown, rng: () => number = Math.random): BrMapDef {
-  if (choice === 'aleatorio') return BR_MAPS[Math.floor(rng() * BR_MAPS.length)] ?? BR_MAPS[0];
-  return brMapById(choice);
+export function resolveBrMap(_choice?: unknown, _rng: () => number = Math.random): BrMapDef {
+  void _choice; void _rng;
+  return BR_MAPS[0];
 }
 
 export const GAME_MODES: Array<{ id: GameModeId; icon: string; name: string; desc: string }> = [
-  { id: 'br', icon: '👑', name: 'Battle Royale', desc: '50 sobreviventes em 4 mapas. Solo, Duo ou Esquadrão.' },
-  { id: 'cs', icon: '⚔️', name: 'Contra Squad', desc: '4x4 por rounds no Vilarejo Pochinok ou no Porto Tempestade. Primeiro a vencer 4 rounds leva!' },
+  { id: 'br', icon: '👑', name: 'Battle Royale', desc: '50 sobreviventes na Ilha Bermuda. Solo, Duo ou Esquadrão.' },
+  { id: 'cs', icon: '⚔️', name: 'Contra Squad', desc: '4x4 por rounds em arenas dentro da Ilha Bermuda. Primeiro a vencer 4 rounds leva!' },
   { id: 'training', icon: '🎯', name: 'Treino de Mira', desc: 'Alvos parados e móveis, desafios cronometrados e calibração da mira que gruda.' },
   { id: 'zombies', icon: '🧟', name: 'Noite dos Infectados', desc: 'Cooperativo offline: você + 3 aliados defendem o Porto Tempestade por 10 ondas de infectados, com chefões, barricadas e resgates.' },
 ];
@@ -96,7 +91,7 @@ export function reticleFor(weapon: WeaponId, attachments: AttachmentId[]): Retic
   const z = scopeZoom(attachments);
   if (weapon === 'sniper' || z >= 4) return 'mildot';
   if (weapon === 'escopeta') return 'circle';
-  if (weapon === 'pistola' || weapon === 'smg' || weapon === 'mp5' || weapon === 'mp40') return 'dot';
+  if (weapon === 'mini-uzi' || weapon === 'pistola' || weapon === 'smg' || weapon === 'mp5' || weapon === 'mp40') return 'dot';
   return 'cross';
 }
 /** FOV ao mirar: luneta manda no zoom; sem luneta, zoom da arma. */
@@ -135,6 +130,7 @@ export interface CsShopItem {
   kind: 'weapon' | 'item' | 'attachment';
 }
 export const CS_SHOP: CsShopItem[] = [
+  { id: 'mini-uzi', name: WEAPONS['mini-uzi'].name, icon: WEAPONS['mini-uzi'].icon, desc: 'Fraca e rápida: arma inicial do Battle Royale.', price: 500, kind: 'weapon' },
   { id: 'pistola', name: WEAPONS.pistola.name, icon: WEAPONS.pistola.icon, desc: 'Leve e precisa de perto.', price: 400, kind: 'weapon' },
   { id: 'smg', name: WEAPONS.smg.name, icon: WEAPONS.smg.icon, desc: 'Cadência altíssima no rush.', price: 1200, kind: 'weapon' },
   { id: 'escopeta', name: WEAPONS.escopeta.name, icon: WEAPONS.escopeta.icon, desc: '7 projéteis: apaga de perto.', price: 1400, kind: 'weapon' },

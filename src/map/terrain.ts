@@ -42,12 +42,10 @@ export const PARK_LAYOUT = {
   stallsZ: 70,
 } as const;
 
-/** Mapa ativo do terreno: a expansão do parque é só da Bermuda; Vale/Terra/
- *  Aurora mantêm a Sentosa original. */
-export type TerrainMapId = 'bermuda' | 'vale' | 'terra' | 'aurora';
-let activeTerrainMapId: TerrainMapId = 'bermuda';
-export function setTerrainMapId(id: TerrainMapId): void { activeTerrainMapId = id; }
-export function getTerrainMapId(): TerrainMapId { return activeTerrainMapId; }
+/** v34: mapa único — Ilha Bermuda (com a expansão do parque). */
+export type TerrainMapId = 'bermuda';
+export function setTerrainMapId(_id: TerrainMapId): void { void _id; }
+export function getTerrainMapId(): TerrainMapId { return 'bermuda'; }
 
 /**
  * Bridges across the Central Island ("Renan Village") leading all the way to the Offshore Oil Rig!
@@ -394,7 +392,6 @@ export function getRoadInfo(x: number, z: number): { onRoad: boolean; isDirt: bo
   let isDirt = false;
   for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
     const seg = ROAD_SEGMENTS[i];
-    if (activeTerrainMapId !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     const d = Math.sqrt(distToSegmentSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2));
     const ratio = d / seg.halfWidth;
     if (ratio < minRatio) {
@@ -448,9 +445,8 @@ export function getTerrainHeight(x: number, z: number): number {
 
   // 4. Broad Sentosa South Island (East-West wide including Sentosa Leste!)
   // v30: na Bermuda a ilha cresce para leste até a ponta do parque (~x 520).
-  const bermuda = activeTerrainMapId === 'bermuda';
-  const sx = bermuda ? (x - 158) / 348 : (x - 74) / 224;
-  const sz = bermuda ? (z - 346) / 88 : (z - 346) / 74;
+  const sx = (x - 158) / 348;
+  const sz = (z - 346) / 88;
   const sentosaDist = Math.sqrt(sx * sx + sz * sz) + warp * 0.004;
   const sentosaMask = 1 - smoothstep(0.7, 1.04, sentosaDist);
 
@@ -468,7 +464,6 @@ export function getTerrainHeight(x: number, z: number): number {
     // sem isto o pad era ignorado e as casas ficavam submersas (auditoria 2026-12-14).
     for (let i = 0; i < TERRAIN_PADS.length; i++) {
       const pad = TERRAIN_PADS[i];
-      if (pad.bermudaOnly && activeTerrainMapId !== 'bermuda') continue;
       const dist = Math.hypot(x - pad.x, z - pad.z);
       if (dist < pad.radius + pad.blend) {
         const w = 1 - smoothstep(pad.radius, pad.radius + pad.blend, dist);
@@ -508,7 +503,6 @@ export function getTerrainHeight(x: number, z: number): number {
   // Blend in broad flat architectural pads so villages, streets, houses & yards sit 100% level
   for (let i = 0; i < TERRAIN_PADS.length; i++) {
     const pad = TERRAIN_PADS[i];
-    if (pad.bermudaOnly && activeTerrainMapId !== 'bermuda') continue;
     const dist = Math.hypot(x - pad.x, z - pad.z);
     if (dist < pad.radius + pad.blend) {
       const w = 1 - smoothstep(pad.radius, pad.radius + pad.blend, dist);
@@ -601,7 +595,7 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
 }
 
 export function getZoneInfo(x: number, z: number): { name: string; subtitle: string } {
-  if (activeTerrainMapId === 'bermuda' && Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
+  if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
     return { name: 'PARQUE ESTRELA DO SUL', subtitle: 'Roda-Gigante, Carrossel, Montanha-Russa e Bate-Bate' };
   }
   if (Math.hypot(x - HARBOR_CENTER.x, z - HARBOR_CENTER.z) < 48) {

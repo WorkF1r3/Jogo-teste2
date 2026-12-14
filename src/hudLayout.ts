@@ -3,8 +3,9 @@
 // dx/dy são deslocamentos em % da largura/altura da tela a partir da
 // posição padrão de cada botão; scale e opacity são % (100 = padrão).
 export type HudButtonId =
-  | 'fire' | 'scope' | 'jump' | 'crouch' | 'reload' | 'joystick' | 'minimap'
-  | 'weapons' | 'punch';
+  | 'fire' | 'scope' | 'jump' | 'crouch' | 'prone' | 'sprint' | 'reload'
+  | 'joystick' | 'minimap' | 'weapons' | 'punch' | 'grenade' | 'wall'
+  | 'heal' | 'killfeed' | 'mic' | 'team' | 'counter';
 
 export interface HudButtonLayout {
   dx: number; // -45..45 (% da largura da tela)
@@ -29,6 +30,15 @@ export const HUD_BUTTONS: Array<{
   { id: 'fire', testid: 'fire-btn', label: 'Atirar', icon: '🎯', x: 91, y: 74 },
   { id: 'weapons', testid: 'weapon-stack', label: 'Armas (3 slots em cima)', icon: '🔫', x: 78, y: 14 },
   { id: 'punch', testid: 'punch-btn', label: 'Soco', icon: '👊', x: 58, y: 84 },
+  { id: 'prone', testid: 'prone-btn', label: 'Deitar', icon: '🧎', x: 62, y: 66 },
+  { id: 'sprint', testid: 'sprint-btn', label: 'Correr', icon: '🏃', x: 22, y: 58 },
+  { id: 'grenade', testid: 'grenade-btn', label: 'Granada', icon: '💣', x: 8, y: 52 },
+  { id: 'wall', testid: 'wall-btn', label: 'Parede de gel', icon: '🧊', x: 86, y: 34 },
+  { id: 'heal', testid: 'heal-btn', label: 'Kit médico', icon: '🩹', x: 70, y: 46 },
+  { id: 'killfeed', testid: 'kill-feed', label: 'Aviso de abate', icon: '💀', x: 50, y: 10 },
+  { id: 'mic', testid: 'mic-btn', label: 'Microfone', icon: '🎙️', x: 20, y: 10 },
+  { id: 'team', testid: 'allies', label: 'Equipe/amigos', icon: '👥', x: 10, y: 42 },
+  { id: 'counter', testid: 'counter-box', label: 'Vivos/abates', icon: '🏆', x: 88, y: 6 },
 ];
 
 export const HUD_BUTTON_IDS = HUD_BUTTONS.map((b) => b.id);
@@ -56,7 +66,7 @@ export function sanitizeHudLayout(raw: unknown): HudLayout {
     out[id] = {
       dx: clampNum(b.dx, -45, 45, 0),
       dy: clampNum(b.dy, -45, 45, 0),
-      scale: clampNum(b.scale, 60, 160, 100),
+      scale: clampNum(b.scale, 40, 160, 100),
       opacity: clampNum(b.opacity, 30, 100, 100),
     };
   }

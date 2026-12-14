@@ -1,67 +1,77 @@
-# Jogo Teste 2 — Ilha Bermuda (completo)
+# Ilha Bermuda — Android (v34: Limpeza, Capacete, Mochila e HUD)
 
-Jogo inteiro do jeito que está pronto na v33: helicóptero pilotável no heliponto (subir/descer, lados, girar, pular de paraquedas), avião de salto afilado/enflechado com cabine do pré-jogo, câmera externa 360° e paraquedas realista, parque,, lobby, perfil,
-configurações, personagens, armas, HUD, modos e tudo que foi feito até aqui.
-Código aberto, do Erick (ERICK STUDIOS).
+**v34 (atual):** limpeza geral — **sem skins** de personagem/arma/veículo e
+sem mochilas fantasia; personagem na roupa padrão feminina/masculina,
+**capacete loot nível 1/2/3** (reduz headshot 25/40/55%) e **mochila
+realista nível 1/2/3** (alças/bolso/fecho). **Só o mapa Ilha Bermuda**
+(Vale/Terra/Aurora removidos; CS/zumbi/treino em arenas/locais da ilha).
+Paraquedas **ram-air retangular** (células, cordas, slider). Cai com
+**Mini Uzi fraca e 120 munições** (20 + 100, recarga consome reserva).
+Parede de gel produz **1 a cada 50s** (máx. 4, HUD com contagem).
+HUD no formato do print do Erick (original): minimapa topo esquerda,
+VIVOS/ABATES topo direita, armas/itens direita, atirar grande, HP embaixo,
+editor **HUD 1/HUD 2** com todos os botões movimentáveis (gelo, granada,
+mapa, equipe, microfone, aviso de abate), Transparência/Tamanho salvos,
+resetar/salvar; **mapa grande** com marca de ponto, zoom, equipe, rota do
+avião e zona. Save antigo migra sem perder moedas/progresso.
+Próxima parte: movimentação/mobilidade e animações mais realistas
+(segurar arma com duas mãos, deitar, nadar) passo a passo.
 
-## O que tem aqui
+Projeto **novo e só Android/APK**, feito do zero: splash do estúdio
+(Erick Studios) → carregamento → login convidado → lobby/perfil/configurações
+→ **partida battle royale completa** (avião, paraquedas, loot, 19 bots,
+mira que gruda ajustável, zona segura, airdrop e tela de campeão) +
+**Parte 3**: veículos/barcos dirigíveis, tirolesas e lançadores utilizáveis,
+granada, Parede Tempestade, 3 personagens com habilidades e passe de missões.
+**Parte 4**: Contra Squad 4x4 por rounds com loja de compra, Treino de Mira
+com alvos/desafios/calibração e acessórios (mira telescópica, silenciador,
+carregador estendido). **Parte 5**: skins de arma/veículo/personagem na
+Loja/Cofre (só visual), eventos temporários (desafio do dia, moedas em dobro
+no fim de semana, Festival Contra Squad com skin exclusiva), login diário de
+7 dias, roleta gratuita diária e o **Porto Tempestade**, segundo mapa
+original do Contra Squad (cais com contêineres). **Parte 6**: Ranqueada
+local com ligas Bronze→Lenda da Ilha, temporada de 30 dias e bots mais
+fortes por liga; clã local offline com missões semanais, nível e moldura;
+e **Iara Sonda**, 4º personagem com habilidade ativa (Pulso Sonda revela
+rivais no minimapa). Ranqueada/clã são locais contra bots. **Parte 7**
+(offline): **Noite dos Infectados** 🧟, modo zumbi cooperativo — você + 3
+aliados bots defendendo o Porto Tempestade à noite por 10 ondas (Fácil/
+Normal/Pesadelo), com barricadas reparáveis, estações de compra com pontos,
+Caixa Surpresa, derrubado/resgate, 5 tipos de infectado (comum, corredor,
+tanque, cuspidor ácido e o Chefão do Cais nas ondas 5 e 10), extração ao
+vencer e modo infinito opcional. Ranqueada não vale neste modo; online é
+etapa futura.
 
-- **Código-fonte completo**: `src/`, `index.html`, `tests/`, `android/`
-  (manifest, MainActivity, ícones e `build-apk.sh`), `package.json`.
-- **Jogo compilado web**: pasta `dist/` (build de produção pronto).
-- **APK compilado**: `Ilha-Bermuda-v33-Helicoptero-Aviao.apk`
-  (instala no Android, landscape).
-- **Modelos e artes**: `public/models/` (personagens .glb) e
-  `public/art/` (fundos de carregamento, login, lobby e armas).
-- `CREDITOS-ASSETS.md` (licenças), `ROADMAP.md` (histórico).
+Do projeto antigo foi reaproveitado **somente o mapa** (`src/map/`): terreno,
+texturas procedurais, dados do mundo e builders. Todo o resto — telas, lobby,
+personagem, armas, bots, áudio e o app Android — é código novo, com marca e
+arte originais (sem nome/logo/assets de terceiros).
 
-## Atenção: arquivos .b64 (binários no GitHub)
+## Estrutura
+- `src/main.ts` — telas, lobby e HUD da partida
+- `src/match.ts` — motor da partida (avião, bots, loot, combate, zona)
+- `src/matchLogic.ts` — lógica pura testável (armas, mira, zona, recompensas)
+- `src/modesLogic.ts` — lógica pura da Parte 4 (loja do CS, acessórios, treino)
+- `src/cosmetics.ts` — equipamentos v34 (mochilas realistas, eventos, login diário, roleta, arenas CS)
+- `src/meta.ts` — lógica pura da Parte 6 (ligas/pontos/temporada + clã local)
+- `src/zombieLogic.ts` — lógica pura da Parte 7 (dificuldades, infectados, ondas, loja, recompensas)
+- `src/scene.ts` — palco 3D do lobby + mapa
+- `src/hero.ts` — personagens originais (Vex, Nina Névoa, Rafa Rocha, Iara Sonda)
+- `src/progression.ts` — personagens/habilidades + passe de missões (lógica pura)
+- `src/store.ts` — perfil convidado + configurações (salvos no aparelho)
+- `src/map/` — **o mapa reaproveitado** (única parte do projeto antigo)
+- `tests/` — testes automatizados da partida (Node)
+- `android/` — app Android nativo (WebView tela cheia landscape, sem Gradle)
 
-A ferramenta que postou este repositório só aceita arquivos de texto.
-Por isso cada binário (APK, .glb, .jpg, .png) também está aqui como
-arquivo `.b64` (o mesmo arquivo em formato texto). Para restaurar os
-binários de verdade depois de baixar/clonar:
-
-- Linux/Mac/Git Bash: `bash restaurar-binarios.sh`
-- Windows PowerShell: `powershell -ExecutionPolicy Bypass -File restaurar-binarios.ps1`
-
-O script recria o APK, os modelos, as artes e completa a pasta `dist/`.
-Se você baixou o **zip completo**, os binários já vêm de verdade dentro
-e o script nem é necessário.
-
-## Rodar e compilar
+## Testar e gerar o APK
+Requer Node, JDK 21 e Android SDK (platform 35 + build-tools 35):
 
 ```bash
 npm install
-npm run dev     # jogar no navegador (desenvolvimento)
-npm test        # testes automatizados
-npm run build   # gera a pasta dist/ (jogo compilado web)
-npm run apk     # compila o APK (precisa Android SDK + Java)
+npm test
+bash android/build-apk.sh caminho/Ilha-Bermuda-Parte7-Zumbis.apk
 ```
 
-Aviso: a chave de assinatura (keystore) não vai no código. Quem compilar
-gera uma chave nova, e esse APK não instala por cima das versões do Erick
-(o progresso salvo continua só no aparelho dele).
-
-## Para outra IA / editor modificar este jogo
-
-Estrutura padrão de repositório, igual ao jogo-teste: tudo na raiz
-(`package.json`, `index.html`, `src/`, `public/`, `android/`, `tests/`).
-Para baixar o jogo inteiro e editar:
-
-```bash
-git clone https://github.com/WorkF1r3/Jogo-teste2.git
-cd Jogo-teste2
-bash restaurar-binarios.sh   # recria APK, modelos .glb e artes a partir dos .b64
-npm install
-npm run dev                  # rodar no navegador
-npm test                     # 217 testes automatizados
-npm run build                # compilar web -> dist/
-npm run apk                  # compilar APK Android (SDK + Java)
-```
-
-Mapa do código: `src/main.ts` (telas/lobby/perfil/configurações),
-`src/match.ts` (partida/HUD), `src/map/` (mapas), `src/characters.ts` e
-`src/hero.ts` (personagens), `src/weapons.ts` (armas), `src/online.ts`
-(online por código), `src/store.ts` (progresso salvo no aparelho).
-Licença do código: MIT (arquivo `LICENSE`) — pode modificar tudo.
+O script compila o jogo, empacota com aapt2/javac/d8, alinha e assina
+(chave debug local em `android/debug.keystore`). Mesmo pacote e assinatura das
+Partes 1-6: instala por cima sem apagar apelido/moedas/progresso.

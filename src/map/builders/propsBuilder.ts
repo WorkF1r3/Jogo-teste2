@@ -191,7 +191,7 @@ export function buildEnvironmentProps(
       return false;
     }
     // v30: dentro do parque não nasce árvore/pedra no meio dos brinquedos
-    if (getTerrainMapId() === 'bermuda' && Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 8) {
+    if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 8) {
       return false;
     }
     for (const node of ROAD_NODES) {

@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "33.0.0-helicoptero-aviao",
+  "version": "34.0.0-limpeza-capacete-mochila-hud",
   "type": "module",
   "scripts": {
     "dev": "vite",

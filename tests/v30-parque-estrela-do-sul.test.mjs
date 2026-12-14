@@ -1,12 +1,13 @@
 // v30: mapa Bermuda maior + Parque Estrela do Sul na ponta leste.
-// Só mapa/parque: resto v29/FPS/personagens/lobby/perfil intactos.
+// Atualizado p/ v34: parque continua na Bermuda, que é o mapa único
+// (sem Vale/Terra/Aurora nem seleção de mapa).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('ilha maior: parque em terra firme, costa nova e outros mapas intactos', async () => {
+test('ilha maior: parque em terra firme, costa nova e só Ilha Bermuda (v34)', async () => {
   const { generateWorldBlueprint, BERMUDA_POIS } = await import('../src/map/worldData.ts');
   const terrain = await import('../src/map/terrain.ts');
   const bp = generateWorldBlueprint(undefined, 'bermuda');
@@ -24,10 +25,20 @@ test('ilha maior: parque em terra firme, costa nova e outros mapas intactos', as
     assert.ok(getTerrainHeight(poi.x, poi.z) > 0.4, `${poi.name} em terra`);
   }
   assert.ok(bp.structures.length >= 60, 'estruturas antigas mantidas');
-  // outros mapas NÃO ganham a península do parque
-  generateWorldBlueprint(undefined, 'vale');
-  assert.ok(getTerrainHeight(PARK_CENTER.x, PARK_CENTER.z) < WATER_LEVEL,
-    'Vale da Brasa sem península do parque');
+  assert.equal(bp.mapId, 'bermuda');
+  // v34: só Ilha Bermuda — sem Vale/Terra/Aurora nem seleção de mapa;
+  // qualquer mapa antigo (save/chamada) cai na Bermuda, parque incluído
+  const { BR_MAPS, resolveBrMap, brMapById } = await import('../src/modesLogic.ts');
+  assert.equal(BR_MAPS.length, 1, 'catálogo com um mapa só');
+  assert.equal(BR_MAPS[0].id, 'bermuda');
+  for (const old of ['vale', 'terra', 'aurora', 'aleatorio', undefined]) {
+    assert.equal(resolveBrMap(old).id, 'bermuda', `resolveBrMap(${old}) cai na Bermuda`);
+    assert.equal(brMapById(old).id, 'bermuda', `brMapById(${old}) cai na Bermuda`);
+    const bpOld = generateWorldBlueprint(undefined, old);
+    assert.equal(bpOld.mapId, 'bermuda', `blueprint de ${old} é o da Bermuda`);
+    assert.ok(getTerrainHeight(PARK_CENTER.x, PARK_CENTER.z) > 3.5,
+      'parque continua em terra firme na Bermuda');
+  }
   generateWorldBlueprint(undefined, 'bermuda');
 });
 
@@ -50,7 +61,15 @@ test('parque ligado no jogo: local nomeado, loot, veículos, tirolesa, lançador
   assert.match(main, /PARQUE/, 'nome no minimapa');
   assert.match(main, /maxX: 545/, 'minimapa com a ilha maior');
   const match = read('src/match.ts');
-  assert.match(match, /clamp\(z\.x \+ Math\.cos\(a\) \* r, -330, 440\)/, 'zona pode fechar no parque');
+  // v34: zona fecha dentro dos bounds do mapa único (Bermuda), parque incluído
+  assert.equal(BR_MAPS.length, 1, 'sem seleção de mapa: só Bermuda');
+  assert.match(match, /const b = this\.brMap\.bounds;/, 'zona usa os bounds da Bermuda');
+  assert.match(match, /clamp\(z\.x \+ Math\.cos\(a\) \* r, b\.minX \+ 60, b\.maxX - 60\)/);
+  assert.match(match, /clamp\(z\.z \+ Math\.sin\(a\) \* r, b\.minZ \+ 60, b\.maxZ - 60\)/);
+  assert.ok(bermuda.bounds.minX + 60 <= 408 && 408 <= bermuda.bounds.maxX - 60,
+    'zona pode fechar no parque (x=408 dentro do clamp)');
+  assert.ok(bermuda.bounds.minZ + 60 <= 346 && 346 <= bermuda.bounds.maxZ - 60,
+    'zona pode fechar no parque (z=346 dentro do clamp)');
 });
 
 test('colisão do parque: cerca, entrada aberta, brinquedos sólidos e rampas', async () => {
@@ -123,12 +142,15 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
   assert.ok(cabin && Math.abs(cabin.rotation.x + wheel.rotation.x) < 1e-6, 'cabine em pé');
 });
 
-test('identidade v30 instala por cima preservando progresso', () => {
+test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
-  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
+  assert.match(read('src/main.ts'), /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(read('package.json'), /34\.0\.0-limpeza-capacete-mochila-hud/);
+  const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
+  assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');
 });

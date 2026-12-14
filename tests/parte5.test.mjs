@@ -1,13 +1,15 @@
-// Testes da Parte 5: skins de arma/veículo/personagem, eventos temporários
-// (desafio do dia, moedas em dobro, Festival CS), login diário, roleta e
-// o novo mapa Porto Tempestade do Contra Squad.
+// Testes da Parte 5 (v34): sem skins de arma/veículo/personagem — só padrão
+// e mochilas realistas; eventos temporários (desafio do dia, moedas em
+// dobro, Festival CS) pagando moedas/gemas, login diário, roleta e as
+// arenas do Contra Squad dentro da Ilha Bermuda (ex.: Porto Tempestade).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  CS_MAPS, LOGIN_REWARDS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, WHEEL_PRIZES,
-  applyToEvents, claimDailyLogin, claimEvent, csSpawnXZ, doubleCoinsActive,
-  emptyEventsState, eventDefs, loginDayAvailable, resolveCsMap, spinWheel,
+  BACKPACKS, CS_MAPS, LOGIN_REWARDS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS,
+  WHEEL_PRIZES, applyToEvents, backpackById, claimDailyLogin, claimEvent,
+  cosmeticPrice, csSpawnXZ, doubleCoinsActive, emptyEventsState, eventDefs,
+  loginDayAvailable, resolveCsMap, skinRarity, spinWheel,
   outfitById, vehicleSkinById, weaponSkinById, wheelAvailable,
 } from '../src/cosmetics.ts';
 import { WEAPONS, damageAtDistance } from '../src/matchLogic.ts';
@@ -71,16 +73,31 @@ const ALL_METRICS = {
   matches: 5, kills: 9, headshots: 20, csRoundsWon: 8, csWins: 3, rides: 6, wins: 2,
 };
 
-test('catálogo: 6+ skins de arma, 4+ pinturas, visuais e preços', () => {
-  assert.ok(WEAPON_SKINS.length >= 7, 'padrão + pelo menos 6 skins');
-  for (const id of ['dourada', 'neon', 'camo', 'magma', 'gelo', 'galaxia']) {
-    assert.ok(weaponSkinById(id).id === id, `skin ${id} existe`);
+test('catálogo sem skins: só padrão + 3 mochilas realistas e preços', () => {
+  assert.deepEqual(WEAPON_SKINS.map((s) => s.id), ['padrao'], 'arma só tem a original');
+  for (const id of ['dourada', 'neon', 'camo', 'magma', 'gelo', 'galaxia', 'aurora']) {
+    assert.equal(weaponSkinById(id).id, 'padrao', `skin antiga ${id} vira padrão`);
+    assert.ok(!weaponSkinById(id).eventOnly, 'nenhuma skin exclusiva de evento');
   }
-  assert.equal(weaponSkinById('aurora').eventOnly, true, 'aurora é exclusiva de evento');
-  assert.ok(VEHICLE_SKINS.length >= 5, 'padrão + pelo menos 4 pinturas');
-  assert.ok(OUTFITS.length >= 3, 'padrão + pelo menos 2 visuais');
+  assert.deepEqual(VEHICLE_SKINS.map((s) => s.id), ['padrao'], 'veículo só tem a pintura original');
+  assert.deepEqual(OUTFITS.map((s) => s.id), ['padrao'], 'personagem só tem a roupa padrão');
   assert.equal(vehicleSkinById('inexistente').id, 'padrao');
+  assert.equal(outfitById('capitao-porto').id, 'padrao');
+  // Colecionável que sobrou: mochila realista nv1 grátis, nv2/nv3 em moedas.
+  assert.deepEqual(BACKPACKS.map((b) => [b.id, b.level, b.style]), [
+    ['padrao', 1, 'realista'], ['mochila-nv2', 2, 'realista'], ['mochila-nv3', 3, 'realista'],
+  ]);
+  assert.equal(cosmeticPrice(BACKPACKS[0]), 'Grátis');
+  assert.match(cosmeticPrice(BACKPACKS[1]), /1\.200 🪙/);
+  assert.match(cosmeticPrice(BACKPACKS[2]), /2\.600 🪙/);
+  assert.equal(skinRarity(BACKPACKS[0]), 'comum');
+  assert.equal(skinRarity(BACKPACKS[1]), 'raro');
+  assert.equal(skinRarity(BACKPACKS[2]), 'epico');
+  assert.equal(backpackById('mochila-nv2').level, 2);
+  // CS: 3 arenas em locais da própria Bermuda, sem mapa separado.
   assert.equal(CS_MAPS.length, 3);
+  assert.deepEqual(CS_MAPS.map((m) => m.name),
+    ['Vilarejo Pochinok', 'Torre do Relógio', 'Porto Tempestade']);
   assert.equal(resolveCsMap('porto', () => 0).id, 'porto');
   assert.equal(resolveCsMap('aleatorio', () => 0.99).id, 'porto');
   assert.equal(resolveCsMap('aleatorio', () => 0.01).id, 'vilarejo');
@@ -131,18 +148,25 @@ test('eventos: moedas em dobro só no fim de semana, bônus uma vez por fim de s
   assert.ok(claimEvent(state, 'moedas-dobro', proxSabado), 'novo fim de semana paga');
 });
 
-test('eventos: Festival CS entrega a skin Aurora uma vez por semana', () => {
+test('eventos: Festival CS paga moedas/gemas uma vez por semana, sem skin', () => {
   const state = emptyEventsState(new Date(2026, 11, 11, 12));
   applyToEvents(state, { ...ALL_METRICS, csWins: 1 }, new Date(2026, 11, 11, 12));
   assert.equal(claimEvent(state, 'festival-cs', new Date(2026, 11, 11, 13)), null,
     '1 vitória ainda não completa');
   applyToEvents(state, { ...ALL_METRICS, csWins: 1 }, new Date(2026, 11, 11, 14));
   const claim = claimEvent(state, 'festival-cs', new Date(2026, 11, 11, 15));
-  assert.equal(claim.weaponSkin, 'aurora', 'skin exclusiva do evento');
+  assert.deepEqual(claim, { coins: 900, gems: 60 },
+    'Festival paga moedas/gemas, não a skin Aurora');
   assert.equal(claimEvent(state, 'festival-cs', new Date(2026, 11, 12, 9)), null,
     'não paga duas vezes na semana');
   const defs = eventDefs(new Date(2026, 11, 11, 12));
-  assert.equal(defs.length, 6, 'seis eventos na tela (Parte 11: Semana das Skins)');
+  assert.equal(defs.length, 6, 'seis eventos na tela');
+  assert.ok(defs.some((d) => d.id === 'semana-bermuda'), 'Semana da Bermuda no lugar da de skins');
+  assert.ok(!defs.some((d) => d.id === 'semana-skins'), 'Semana das Skins saiu');
+  for (const def of defs) {
+    assert.ok(!('rewardWeaponSkin' in def) && !('rewardOutfit' in def),
+      `${def.id} sem recompensa de skin`);
+  }
 });
 
 test('login diário: 7 dias seguidos, sem repetir no mesmo dia, quebra reseta', () => {
@@ -184,39 +208,59 @@ test('perfil: migração da Parte 4 sem perda + campos da Parte 5', () => {
     friends: ['Amigo'], createdAt: 1, character: 'nina',
     unlockedCharacters: ['vex', 'nina'], gameMode: 'cs',
     csMatches: 3, csWins: 1, csKills: 9, trainingBest30: 500, trainingBest60: 700,
+    // save antigo com skins, mochila fantasia e mapas removidos
+    unlockedWeaponSkins: ['padrao', 'neon', 'galaxia'],
+    weaponSkins: { rifle: 'neon', pistola: 'galaxia' },
+    unlockedVehicleSkins: ['padrao', 'chamas'], vehicleSkin: 'chamas',
+    unlockedOutfits: ['padrao', 'ninja-nevoa'], outfit: 'ninja-nevoa',
+    unlockedBackpacks: ['padrao', 'militar-nv2', 'ouro-nv3'], backpack: 'ouro-nv3',
+    brMap: 'vale', csMap: 'porto',
   }));
   const p = loadOrCreateProfile('ErickAntigo');
   assert.equal(p.coins, 4321, 'moedas preservadas');
   assert.equal(p.character, 'nina');
   assert.equal(p.csWins, 1);
+  // Skins antigas somem: tudo volta ao padrão, sem perder o resto do save.
   assert.deepEqual(p.unlockedWeaponSkins, ['padrao']);
+  assert.deepEqual(p.weaponSkins, {});
+  assert.deepEqual(p.unlockedVehicleSkins, ['padrao']);
   assert.equal(p.vehicleSkin, 'padrao');
+  assert.deepEqual(p.unlockedOutfits, ['padrao']);
   assert.equal(p.outfit, 'padrao');
-  assert.equal(p.csMap, 'vilarejo');
+  // Mochila fantasia vira a realista do mesmo nível (nv2 e nv3 preservados).
+  assert.deepEqual([...p.unlockedBackpacks].sort(),
+    ['mochila-nv2', 'mochila-nv3', 'padrao']);
+  assert.equal(p.backpack, 'mochila-nv3', 'ouro-nv3 equipada vira mochila nv3');
+  // Mapa único: BR volta para Bermuda e CS gira nas arenas internas.
+  assert.equal(p.brMap, 'bermuda');
+  assert.equal(p.csMap, 'aleatorio');
   assert.ok(p.events && p.events.progress, 'estado de eventos criado');
 });
 
-test('skin de arma: aparece na arma equipada e não muda o dano', () => {
+test('arma sem skin: id antigo não pinta a arma equipada nem muda o dano', () => {
   const neon = makeMatch({ weaponSkins: { pistola: 'neon' } });
   const snap = neon.getSnapshot();
-  assert.equal(snap.slots[0].skin, 'neon');
-  assert.equal(snap.slots[0].skinName, 'Neon Tempestade');
-  // material do corpo da arma usa a cor da skin
+  assert.equal(snap.slots[0].skinName, 'Arma Original',
+    'skin neon antiga resolve para a arma original');
+  // material do corpo da arma usa a cor original, não a da skin removida
   const colors = [];
   neon.match.playerWeapon?.traverse?.((o) => {
     if (o.isMesh && o.material?.color) colors.push(o.material.color.getHex());
   });
-  assert.ok(colors.includes(weaponSkinById('neon').body), 'corpo da arma pintado de neon');
-  // dano idêntico com e sem skin (cosmético)
+  assert.ok(colors.includes(WEAPONS.pistola.color), 'corpo da arma na cor original da pistola');
+  assert.ok(colors.includes(weaponSkinById('padrao').accent), 'detalhe na cor padrão');
+  // dano é o da arma, sem bônus cosmético
+  assert.ok(damageAtDistance(WEAPONS.rifle, 30) > 0);
   assert.equal(damageAtDistance(WEAPONS.rifle, 30), damageAtDistance(WEAPONS.rifle, 30));
   const padrao = makeMatch({});
   assert.equal(padrao.getSnapshot().slots[0].skin, 'padrao');
-  // bots usam skins variadas
+  assert.equal(padrao.getSnapshot().slots[0].skinName, 'Arma Original');
+  // bots também só usam a arma original, sem skin variada
   const botSkins = new Set(neon.match.bots.map((b) => b.weaponSkin));
-  assert.ok(botSkins.size >= 2, `bots com skins variadas (${[...botSkins].join(',')})`);
+  assert.deepEqual([...botSkins], ['padrao'], 'bots sem skin de arma');
 });
 
-test('skin de veículo: pintura aplicada ao dirigir e restaurada ao sair', () => {
+test('veículo sem skin: pintura antiga não aplica, cor de fábrica ao dirigir e ao sair', () => {
   const { match, paints, getSnapshot } = makeMatch({
     gameMode: 'br', vehicleSkin: 'chamas',
   });
@@ -224,17 +268,18 @@ test('skin de veículo: pintura aplicada ao dirigir e restaurada ao sair', () =>
   match.phase = 'ground';
   match.playerPos.set(vehicle.x, vehicle.y, vehicle.z);
   match.enterVehicle(vehicle);
-  assert.equal(getSnapshot().driving.skin, 'chamas');
-  assert.equal(getSnapshot().driving.skinName, 'Chamas da Ilha');
+  assert.equal(getSnapshot().driving.skin, 'padrao',
+    'skin chamas antiga resolve para a pintura original');
+  assert.equal(getSnapshot().driving.skinName, 'Pintura Original');
+  assert.equal(vehicleSkinById('chamas').id, 'padrao');
+  assert.equal(paints.length, 0, 'nenhuma pintura aplicada ao entrar');
+  match.exitVehicle();
   assert.equal(paints.length, 1);
   assert.equal(paints[0].id, vehicle.def.id);
-  assert.equal(paints[0].paint.body, vehicleSkinById('chamas').body);
-  match.exitVehicle();
-  assert.equal(paints.length, 2);
-  assert.equal(paints[1].paint, null, 'cor original restaurada ao sair');
+  assert.equal(paints[0].paint, null, 'cor original restaurada ao sair');
 });
 
-test('visual de personagem: roupa troca as cores e volta à jaqueta', async () => {
+test('visual de personagem: roupa padrão fixa, mochila/capacete por cima', async () => {
   const { parseHumanTemplate, createHumanFigure } = await import('../src/characters.ts');
   const { readFileSync } = await import('node:fs');
   const buf = readFileSync(new URL('../public/models/atlas.glb', import.meta.url));
@@ -253,11 +298,25 @@ test('visual de personagem: roupa troca as cores e volta à jaqueta', async () =
     });
     return found;
   };
+  // Roupa padrão: top/camiseta branca, shorts bege e tênis preto.
+  assert.ok(hasColor(0xf8fafc), 'top/camiseta branca da roupa padrão');
+  assert.ok(hasColor(0xc9b18c), 'shorts bege da roupa padrão');
+  assert.ok(hasColor(0x15181d), 'tênis preto da roupa padrão');
+  // Skin antiga não troca a roupa: Capitão do Porto resolve para o padrão.
   fig.setOutfit(outfitById('capitao-porto'));
-  assert.ok(hasColor(0x1e3a5f), 'casaco do Capitão do Porto aplicado');
-  assert.ok(hasColor(0xf97316), 'detalhe laranja aplicado');
+  assert.ok(!hasColor(0x1e3a5f), 'casaco do Capitão do Porto não existe mais');
+  assert.ok(!hasColor(0xf97316), 'detalhe laranja da skin não aplicado');
+  assert.ok(hasColor(0xf8fafc) && hasColor(0xc9b18c), 'continua na roupa padrão');
+  // O que muda o visual é equipamento: mochila realista e capacete loot.
+  fig.setBackpack(backpackById('mochila-nv3'));
+  assert.ok(hasColor(backpackById('mochila-nv3').color), 'mochila nv3 nas costas');
+  const meshesSemCapacete = fig.meshCount();
+  fig.setHelmet(3);
+  assert.ok(fig.meshCount() > meshesSemCapacete, 'capacete nv3 montado');
+  fig.setHelmet(0);
+  fig.setBackpack(null);
   fig.setOutfit(null);
-  assert.ok(!hasColor(0x1e3a5f), 'voltou à roupa padrão');
+  assert.ok(hasColor(0xf8fafc), 'voltou só à roupa padrão');
 });
 
 test('Contra Squad no Porto Tempestade: spawns, contêineres, rounds e vitória', () => {
@@ -340,12 +399,20 @@ test('recompensas: fim de semana dobra moedas e alimenta eventos', () => {
   }
 });
 
-test('regressão: Treino com skin equipada e Battle Royale com 50 jogadores', () => {
+test('regressão: Treino sem skin e Battle Royale com 50 jogadores de Mini Uzi', () => {
   const training = makeMatch({ gameMode: 'training', weaponSkins: { rifle: 'galaxia' } });
-  assert.equal(training.getSnapshot().slots[0].skin, 'galaxia');
+  assert.equal(training.getSnapshot().slots[0].skinName, 'Arma Original',
+    'skin galaxia antiga não equipa no treino');
   training.match.trainingGiveWeapon('sniper');
   assert.equal(training.getSnapshot().slots[0].name, WEAPONS.sniper.name);
   const br = makeMatch({ gameMode: 'br', seed: 11, weaponSkins: { rifle: 'magma' } });
   assert.equal(br.match.aliveCount(), 50);
   assert.equal(br.match.phase, 'prep');
+  assert.equal(br.match.brMap.id, 'bermuda', 'BR sempre na Ilha Bermuda');
+  assert.deepEqual(
+    { id: br.match.slots[0].id, ammo: br.match.slots[0].ammo, reserve: br.match.slots[0].reserve },
+    { id: 'mini-uzi', ammo: 20, reserve: 100 },
+    'cai com a Mini Uzi e 120 munições');
+  assert.ok(br.match.bots.every((b) => b.weapon?.id === 'mini-uzi'),
+    'bots também caem com a Mini Uzi');
 });

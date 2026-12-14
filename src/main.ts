@@ -1,6 +1,6 @@
 // Ilha Bermuda — Android/APK, código novo do zero:
 // splash → carregamento → login convidado → lobby → Battle Royale, Contra Squad,
-// Treino de Mira (Parte 4), skins/eventos/Porto (Parte 5),
+// Treino de Mira, eventos, equipamentos (capacete/mochila) e Porto,
 // Ranqueada/clã/Iara (Parte 6), Noite dos Infectados (Parte 7)
 // e online com amigos por código de sala (Parte 8).
 // Só o mapa (src/map) veio do projeto antigo.
@@ -9,7 +9,7 @@ import { GameScene } from './scene';
 import { Match, type MatchEvent, type MatchHost, type MatchSnapshot } from './match';
 import { WEAPON_IDS, WEAPONS, matchRewards, type MatchResult } from './matchLogic';
 import {
-  ATTACHMENTS, ATTACHMENT_IDS, BR_MAPS, CS_SHOP, GAME_MODES, brMapById, resolveBrMap,
+  ATTACHMENTS, ATTACHMENT_IDS, CS_SHOP, GAME_MODES, brMapById, resolveBrMap,
   csRewards, type CsResult, type GameModeId, type TrainingResult,
 } from './modesLogic';
 import { POIS } from './map/worldData';
@@ -25,25 +25,25 @@ import {
 } from './hudLayout';
 import {
   CHARACTERS, ZOMBIE_DIFFICULTIES, ZOMBIE_SHOP, applyZombieResult,
-  zombieDifficultyById, zombieRewards, type ZombieResult, CLAN_MAX_LEVEL, CLAN_MISSIONS, CLAN_PRESETS, CS_MAPS, JACKETS, LEAGUES,
-  BACKPACKS, LOGIN_REWARDS, MISSIONS, OUTFITS, PASS_LEVEL_XP,
-  PASS_REWARDS, VEHICLE_SKINS, WEAPON_SKINS, WHEEL_PRIZES,
+  zombieDifficultyById, zombieRewards, type ZombieResult, CLAN_MAX_LEVEL, CLAN_MISSIONS, CLAN_PRESETS, JACKETS, LEAGUES,
+  BACKPACKS, LOGIN_REWARDS, MISSIONS, PASS_LEVEL_XP,
+  PASS_REWARDS, WHEEL_PRIZES,
   applyCsResult, applyMatchResult, applyOnlineResult, applyTrainingResult, botDifficultyForPoints,
   characterById, claimClanMission, claimDailyLogin, clanChatMessages, clanLevel,
   clanMembers, createClanState, ensureClanWeek, ensureSeason, joinPresetClan,
   leagueForPoints, seasonDaysLeft,
-  claimEvent, cosmeticPrice, csMapById, doubleCoinsActive, ensureEventPeriods,
+  claimEvent, cosmeticPrice, doubleCoinsActive, ensureEventPeriods,
   ensurePassPeriods, eventActive, eventClaimId, eventDeadlineLabel, eventDefs,
-  backpackById, loginDayAvailable, outfitById, spinWheel, vehicleSkinById, weaponSkinById,
-  wheelAvailable, RARITY_LABEL, deleteSkinPack, downloadSkinPack, downloadedSkinKb,
-  isSkinDownloaded, skinPackCatalog, skinRarity, totalSkinKb, type SkinPackKind,
+  backpackById, loginDayAvailable, spinWheel,
+  wheelAvailable, deleteSkinPack, downloadSkinPack, downloadedSkinKb,
+  isSkinDownloaded, skinPackCatalog, totalSkinKb,
   loadOrCreateProfile, loadSettings, DEFAULT_SETTINGS,
   missionClaimId, passLevel, peekNickname, sanitizeNickname,
   saveProfile, saveSettings, setTermsAccepted, termsAccepted,
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v33.0 · Helicóptero e Avião';
+const VERSION = 'v34.0 · Limpeza, Capacete e Mochila';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -127,9 +127,10 @@ const TIPS = [
   'Dica: a 🧊 Parede Tempestade bloqueia tiros — coloque antes de curar!',
   'Dica: no Contra Squad, quem sobrevive ao round mantém a arma comprada!',
   'Dica: calibre a mira que gruda no Treino de Mira e sinta a diferença.',
-  'Dica: skins são só visual — compre e equipe na Loja e no Cofre, sem dano extra.',
+  'Dica: você cai com a Mini Uzi e 120 munições — ache capacete e arma melhor no loot! 🪖',
+  'Dica: a parede de gel 🧊 produz 1 a cada 50 segundos, até o limite de 4.',
   'Dica: no fim de semana as moedas das partidas vêm em dobro! 🪙🪙',
-  'Dica: o Porto Tempestade é o novo mapa do Contra Squad — contêineres são cobertura!',
+  'Dica: Contra Squad, zumbis e treino acontecem em locais da própria Ilha Bermuda!',
   'Dica: ligue a Ranqueada 🏆 no card do modo e suba de Bronze até Lenda da Ilha!',
   'Dica: a Iara Sonda 📡 revela rivais no minimapa — botão novo no HUD!',
   'Dica: entre num clã 🛡️ e complete as missões semanais com os membros.',
@@ -243,42 +244,21 @@ function showLogin(): void {
 
 function applyOutfit(): void {
   if (!profile) return;
-  const outfit = (profile.disabledOutfits ?? []).includes(profile.outfit)
-    ? outfitById('padrao') : outfitById(profile.outfit);
-  scene.hero.setOutfitById(outfit.id);
+  // v34: roupa padrão feminina/masculina sempre; só a mochila realista muda.
+  scene.hero.setOutfitById('padrao');
   scene.hero.setBackpackById(activeBackpackId());
   scene.hero.setJacket(profile.jacket);
 }
 
-function skinLists() {
+function backpackLists() {
   const p = profile!;
-  p.disabledOutfits = p.disabledOutfits ?? [];
-  p.disabledWeaponSkins = p.disabledWeaponSkins ?? [];
-  p.disabledVehicleSkins = p.disabledVehicleSkins ?? [];
   p.disabledBackpacks = p.disabledBackpacks ?? [];
   p.unlockedBackpacks = p.unlockedBackpacks ?? ['padrao'];
   p.backpack = p.backpack ?? 'padrao';
   return p;
 }
-/** Skins equipadas mas apagadas no gerenciador voltam ao padrão na partida. */
-function activeWeaponSkins() {
-  const p = skinLists();
-  const out: typeof p.weaponSkins = {};
-  for (const [w, id] of Object.entries(p.weaponSkins)) {
-    out[w as keyof typeof out] = isSkinDownloaded(p, 'weapon', id ?? 'padrao') ? id : 'padrao';
-  }
-  return out;
-}
-function activeVehicleSkin(): string {
-  const p = skinLists();
-  return isSkinDownloaded(p, 'vehicle', p.vehicleSkin) ? p.vehicleSkin : 'padrao';
-}
-function activeOutfitId(): string {
-  const p = skinLists();
-  return isSkinDownloaded(p, 'outfit', p.outfit) ? p.outfit : 'padrao';
-}
 function activeBackpackId(): string {
-  const p = skinLists();
+  const p = backpackLists();
   return isSkinDownloaded(p, 'backpack', p.backpack) ? p.backpack : 'padrao';
 }
 
@@ -296,15 +276,15 @@ function enterLobby(nickname: string): void {
 
 /* ================= LOBBY ================= */
 let chatMsgs: string[] = [
-  '<b>Sistema:</b> Ilha Bermuda Completo no ar: ✨ 3 mapas, 50 jogadores, skins, Contra Squad, zumbis e online com amigos!',
-  '<b>Vex:</b> Escolhe o mapa no modo de jogo: Ilha Bermuda, Vale da Brasa, Terra Nova ou aleatório 🎧',
+  '<b>Sistema:</b> Ilha Bermuda no ar: 🏝️ mapa único, 50 jogadores, Mini Uzi inicial, capacetes, Contra Squad, zumbis e online!',
+  '<b>Vex:</b> Cai de Mini Uzi com 120 balas, pega capacete no loot e acha uma arma melhor 🎧',
 ];
 
 let lobbyBannerIndex = 0;
 let lobbyBannerTimer: number | undefined;
 let lobbyRosterCollapsed = false;
 const LOBBY_SLIDES = [
-  { kicker: 'NOVA', title: 'SKINS E MOCHILAS', icon: '🎒', action: 'shop' },
+  { kicker: 'NOVO', title: 'MOCHILAS REAIS', icon: '🎒', action: 'shop' },
   { kicker: 'BÔNUS', title: 'MOEDAS EM DOBRO', icon: '🪙', action: 'events' },
   { kicker: 'TEMPORADA', title: 'PASSE DA ILHA', icon: '🎟️', action: 'missions' },
   { kicker: 'BERMUDA', title: 'DROP MISTERIOSO', icon: '🎁', action: 'events' },
@@ -324,9 +304,9 @@ function showLobby(): void {
   const rankedTag = p.rankedOn && p.gameMode !== 'training' && p.gameMode !== 'zombies' ? ` · 🏆 Ranqueada ${league.label}` : '';
   const modeTitle = p.gameMode === 'br' ? (p.rankedOn ? 'BR RANQUEADO' : 'BATTLE ROYALE') : gameModeDef.name.toUpperCase();
   const modeSub = p.gameMode === 'br'
-    ? `★ ${p.brMap === 'aleatorio' ? 'Mapa aleatório 🎲' : `${brMapById(p.brMap).icon} ${brMapById(p.brMap).name}`} · ${modeLabel} · 50 jogadores${rankedTag}`
+    ? `★ 🏝️ Ilha Bermuda · ${modeLabel} · 50 jogadores${rankedTag}`
     : p.gameMode === 'cs'
-      ? `★ ${p.csMap === 'aleatorio' ? 'Mapa aleatório' : csMapById(p.csMap).name} · 4x4 por rounds${rankedTag}`
+      ? `★ Arenas dentro da Ilha Bermuda · 4x4 por rounds${rankedTag}`
       : p.gameMode === 'zombies'
         ? `★ Porto Tempestade à noite · ${zombieDifficultyById(p.zombieDifficulty).icon} ${zombieDifficultyById(p.zombieDifficulty).name} · 10 ondas · recorde ${p.zombieBestWave[p.zombieDifficulty]}`
         : '★ Ilha Sentosa · alvos e desafios';
@@ -366,11 +346,11 @@ function showLobby(): void {
             <span class="repo-coin" data-testid="coins" title="Moedas"><i class="coin-b">B</i>${fmt(p.coins)}<button class="plus" data-testid="coins-plus" aria-label="Ganhar moedas">+</button></span>
             <span class="repo-coin" data-testid="gems" title="Gemas"><i class="gem-i">💎</i>${fmt(p.gems)}<button class="plus" data-testid="gems-plus" aria-label="Ganhar gemas">+</button></span>
             <button class="crest" data-testid="ranked-btn" title="Ranqueada ${league.label}" aria-label="Ranqueada"><span>${Math.max(1, Math.min(9, Math.floor(p.level / 20) + 1))}</span>${p.ranked.pendingSeasonReward ? '<em class="dot"></em>' : ''}</button>
-            <button class="card-btn" data-testid="skins-manager-btn" title="Download de skins" aria-label="Download de skins">⬇️</button>
+            <button class="card-btn" data-testid="backpacks-manager-btn" title="Mochilas realistas" aria-label="Mochilas realistas">🎒</button>
           </div>
         </div>
         <div class="repo-top-right">
-          <button class="bermuda-max" data-testid="mode-card" title="Modo e mapa">
+          <button class="bermuda-max" data-testid="mode-card" title="Modo de jogo">
             <b>BERMUDA</b><span>— MAX —</span>
           </button>
           <button class="icon-btn" data-testid="clan-btn-top" aria-label="Guilda/clã">🛡️</button>
@@ -496,7 +476,7 @@ function showLobby(): void {
   on('open-profile-btn', openProfile);
   on('open-profile-name', openProfile);
   on('lobby-settings-btn', openSettings);
-  on('skins-manager-btn', openSkinsManager);
+  on('backpacks-manager-btn', openBackpackManager);
   on('ranked-btn', openRanked);
   on('clan-btn', openClan);
   on('clan-btn-top', openClan);
@@ -674,7 +654,7 @@ const PROFILE_BANNERS = [
   { id: 'ouro', label: 'Ouro Real', gradient: 'linear-gradient(125deg,#271506 0%,#78350f 45%,#d97706 85%,#facc15 100%)' },
   { id: 'oceano', label: 'Oceano', gradient: 'linear-gradient(125deg,#06283d 0%,#0e7490 48%,#14b8a6 82%,#fde047 100%)' },
   { id: 'rubi', label: 'Rubi', gradient: 'linear-gradient(125deg,#090d16 0%,#31102f 48%,#9f1239 88%,#fb7185 100%)' },
-  { id: 'ceu', label: 'Céu Aurora', gradient: 'linear-gradient(125deg,#0b192c 0%,#1d4ed8 52%,#38bdf8 86%,#e0f2fe 100%)' },
+  { id: 'ceu', label: 'Céu da Ilha', gradient: 'linear-gradient(125deg,#0b192c 0%,#1d4ed8 52%,#38bdf8 86%,#e0f2fe 100%)' },
 ];
 const PROFILE_THEMES = [
   { id: 'tatico', label: 'Tático', panelBg: 'rgba(14,22,32,.96)', border: 'rgba(250,204,21,.45)', accent: '#facc15' },
@@ -702,7 +682,7 @@ const PROFILE_WEAPON_ART: Record<string, string> = {
 
 function openProfile(): void {
   if (!profile) return;
-  const p = skinLists();
+  const p = backpackLists();
   const store = {
     get(k: string, d: string): string {
       try { return localStorage.getItem(`bermuda_profile_${k}_${p.playerId}`) ?? d; } catch { return d; }
@@ -724,7 +704,6 @@ function openProfile(): void {
   let hideOverlays = false;
 
   const char = characterById(p.character);
-  const outfit = outfitById(activeOutfitId());
   const league = leagueForPoints(p.ranked.points);
   const totalKills = p.kills + p.csKills + p.zombieKills;
   const totalWins = p.wins + p.csWins;
@@ -860,8 +839,8 @@ function openProfile(): void {
           ${PROFILE_WEAPON_ART[id] ? `<img src="${PROFILE_WEAPON_ART[id]}" alt="${esc(w.name)}" />` : `<span class="pf-weapon-icon">${w.icon}</span>`}
           <b>${esc(w.name)}</b><small>Dano ${w.damage} · pente ${w.magazine}</small>
         </button>`; }).join('')}</div>
-      <p class="pf-hint">Skin de arma equipada: ${weaponSkinById(activeWeaponSkins().rifle).icon} ${esc(weaponSkinById(activeWeaponSkins().rifle).name)}</p>
-      <div class="pf-actions"><button class="btn" data-testid="profile-vault">🎒 Cofre de armas e skins</button></div>`;
+      <p class="pf-hint">Você cai no Battle Royale com a Mini Uzi (120 munições) e troca pelo loot da ilha.</p>
+      <div class="pf-actions"><button class="btn" data-testid="profile-vault">🎒 Cofre de armas e equipamentos</button></div>`;
     if (tab === 'album') return `
       <span class="pf-label">Banner do perfil</span>
       <div class="pf-grid2">${PROFILE_BANNERS.map((b) => `
@@ -869,37 +848,35 @@ function openProfile(): void {
       <span class="pf-label">Tema do cartão</span>
       <div class="pf-grid2">${PROFILE_THEMES.map((t) => `
         <button class="pf-theme-pick ${themeId === t.id ? 'on' : ''}" data-pf-theme="${t.id}"><i style="background:${t.accent}"></i>${t.label}</button>`).join('')}</div>
-      <span class="pf-label">Avatar — cor da jaqueta</span>
+      <span class="pf-label">Avatar — cor do cartão</span>
       <div class="pf-swatches">${JACKETS.map((j, i) => `
-        <button class="swatch ${p.jacket === i ? 'on' : ''}" data-jacket="${i}" style="background:linear-gradient(145deg,${j.css},#111827)" title="${esc(j.name)}">${p.unlockedJackets.includes(i) ? '🧥' : '🔒'}</button>`).join('')}</div>
+        <button class="swatch ${p.jacket === i ? 'on' : ''}" data-jacket="${i}" style="background:linear-gradient(145deg,${j.css},#111827)" title="${esc(j.name)}">🎨</button>`).join('')}</div>
       <div class="pf-box" data-testid="profile-guild-card"><small>GUILDA</small>
         <b>${p.clan ? `${esc(p.clan.name)} [${esc(p.clan.tag)}]` : 'Sem guilda'}</b>
         <button class="btn" data-testid="profile-clan">${p.clan ? 'Abrir clã' : 'Entrar num clã'}</button></div>
-      <span class="pf-label">Traje em destaque — toque para equipar</span>
-      <div class="skin-showcase">${OUTFITS.filter((o) => p.unlockedOutfits.includes(o.id)).map((o) => `
-        <button class="skin-card ${p.outfit === o.id ? 'on' : ''}" data-profile-outfit="${o.id}" style="background:${o.css}">
-          <span class="skin-card-icon">${o.icon}</span><b>${esc(o.name)}</b><small>${RARITY_LABEL[skinRarity(o)]}${p.outfit === o.id ? ' · em uso ✓' : ''}</small>
-        </button>`).join('')}</div>
-      <span class="pf-label">Mochilas — toque para equipar</span>
+      <span class="pf-label">Roupa do personagem</span>
+      <div class="pf-box">Roupa padrão atual: top/camiseta branca, shorts bege, cinto preto e tênis preto. Capacete nível 1/2/3 é loot da partida. 🪖</div>
+      <span class="pf-label">Mochilas realistas — toque para equipar</span>
       <div class="skin-showcase">${BACKPACKS.filter((b) => p.unlockedBackpacks.includes(b.id)).map((b) => `
         <button class="skin-card ${p.backpack === b.id ? 'on' : ''}" data-profile-backpack="${b.id}" style="background:${b.css}">
           <span class="skin-card-icon">${b.icon}</span><b>${esc(b.name)}</b><small>Nível ${b.level}${p.backpack === b.id ? ' · em uso ✓' : ''}</small>
         </button>`).join('')}</div>
       <div class="pf-actions">
         <button class="btn primary" data-testid="profile-characters">🧍 Personagens</button>
-        <button class="btn" data-testid="profile-shop">🛒 Loja de skins</button>
-        <button class="btn" data-testid="profile-skins">⬇️ Download de skins</button>
+        <button class="btn" data-testid="profile-shop">🛒 Loja de mochilas</button>
+        <button class="btn" data-testid="profile-backpacks">🎒 Gerenciar mochilas</button>
       </div>`;
     if (tab === 'credibilidade') return `
       <div class="pf-honor"><span><small>PONTUAÇÃO DE HONRA</small><b>100 / 100</b><small>Conta em ótimo estado · Elegível para ranqueadas</small></span><b>🛡️</b></div>
       <div class="pf-box pf-row"><span><b>CONTA CONVIDADO</b><small>Progresso salvo neste aparelho · UID ${esc(p.playerId)}</small></span>
         <button class="btn" data-pf="settings">Perfil local</button></div>
       <div class="pf-actions"><button class="btn danger" data-testid="logout-btn">Sair para o login</button></div>`;
-    if (tab === 'desejos') return `<p class="pf-hint">Itens da sua coleção e lista de desejos:</p>` +
-      OUTFITS.slice(0, 10).map((o) => { const owned = p.unlockedOutfits.includes(o.id); return `
-      <div class="pf-box pf-row"><span><b>${o.icon} ${esc(o.name)}</b><small>${RARITY_LABEL[skinRarity(o)]}</small></span>
-      <b class="${owned ? 'pf-owned' : 'pf-wish'}">${owned ? '✓ Obtido' : `♥ ${cosmeticPrice(o)}`}</b></div>`; }).join('') +
-      `<div class="pf-actions"><button class="btn" data-testid="profile-shop">🛒 Abrir loja</button></div>`;
+    if (tab === 'desejos') return `<p class="pf-hint">Equipamentos realistas da sua coleção:</p>` +
+      BACKPACKS.map((b) => { const owned = p.unlockedBackpacks.includes(b.id); return `
+      <div class="pf-box pf-row"><span><b>${b.icon} ${esc(b.name)}</b><small>Nível ${b.level} · ${esc(b.desc)}</small></span>
+      <b class="${owned ? 'pf-owned' : 'pf-wish'}">${owned ? '✓ Obtida' : `♥ ${cosmeticPrice(b)}`}</b></div>`; }).join('') +
+      `<div class="pf-box pf-row"><span><b>🪖 Capacete Nível 1/2/3</b><small>Loot da partida: reduz o dano de headshot em 25% / 40% / 55%.</small></span><b>🎁</b></div>
+      <div class="pf-actions"><button class="btn" data-testid="profile-shop">🛒 Abrir loja</button></div>`;
     return '';
   };
 
@@ -966,7 +943,7 @@ function openProfile(): void {
               </form>
               <button class="pf-like ${liked ? 'on' : ''}" data-pf="like">👍 ${fmt(likes)}</button>
             </div>
-            <small>Português · BR · ${esc(char.name)} · ${esc(outfit.name)}</small>
+            <small>Português · BR · ${esc(char.name)} · roupa padrão · ${esc(backpackById(activeBackpackId()).name)}</small>
             <div class="pf-id-row pf-uid-row">
               <span>📅 🌙 🎯</span>
               <button data-testid="profile-character-id" data-pf="copy">UID: ${esc(p.playerId)} ⧉</button>
@@ -1056,15 +1033,8 @@ function openProfile(): void {
     back.querySelectorAll('[data-jacket]').forEach((el) =>
       el.addEventListener('click', () => {
         const i = Number((el as HTMLElement).dataset.jacket);
-        if (!p.unlockedJackets.includes(i)) { go(openShop); return; }
         p.jacket = i; saveProfile(p); scene.hero.setJacket(i);
         toast(`Avatar equipado: ${JACKETS[i].name}`); render();
-      }));
-    back.querySelectorAll('[data-profile-outfit]').forEach((el) =>
-      el.addEventListener('click', () => {
-        const o = outfitById((el as HTMLElement).dataset.profileOutfit);
-        downloadSkinPack(p, 'outfit', o.id); p.outfit = o.id; saveProfile(p); applyOutfit();
-        toast(`${o.icon} ${o.name} equipado!`); render();
       }));
     back.querySelectorAll('[data-profile-backpack]').forEach((el) =>
       el.addEventListener('click', () => {
@@ -1075,7 +1045,7 @@ function openProfile(): void {
     const flows: Array<[string, () => void]> = [
       ['profile-ranked', openRanked], ['profile-clan', openClan],
       ['profile-characters', openCharacters], ['profile-shop', openShop],
-      ['profile-skins', openSkinsManager], ['profile-vault', openVault],
+      ['profile-backpacks', openBackpackManager], ['profile-vault', openVault],
     ];
     for (const [testid, fn] of flows) {
       back.querySelectorAll(`[data-testid="${testid}"]`).forEach((el) =>
@@ -1102,31 +1072,46 @@ function slider(label: string, key: keyof Settings, min: number, max: number, un
 
 /* ---------- Personalizar HUD (arrastar botões da partida) ---------- */
 function openHudEditor(): void {
-  const layout = sanitizeHudLayout(settings.hudLayout);
+  // Editor no formato do print do Erick (original): HUD 1 / HUD 2 no topo,
+  // selecionar botão, Transparência %, Tamanho %, arrastar para onde quiser,
+  // salvar/aplicar e resetar. Tudo salvo no aparelho, por preset.
+  let preset: 1 | 2 = settings.hudPreset === 2 ? 2 : 1;
+  let layout = sanitizeHudLayout(settings.hudLayouts?.[preset] ?? settings.hudLayout);
   let selected: HudButtonId = 'fire';
   const back = openModal(modalShell('Controles', 'Personalizar HUD', `
-    <p style="margin:0 0 8px;font-size:12.5px;color:#cbd5e1;line-height:1.5">
-      <b>Arraste</b> cada botão para a posição que quiser. Toque num botão para ajustar
-      tamanho e opacidade. Salva no aparelho e vale na partida, sem reiniciar.</p>
+    <div class="hud-preset-tabs" role="tablist" aria-label="Escolher HUD">
+      <button data-hud-preset="1" class="${preset === 1 ? 'on' : ''}">HUD 1</button>
+      <button data-hud-preset="2" class="${preset === 2 ? 'on' : ''}">HUD 2</button>
+    </div>
+    <p style="margin:8px 0;font-size:12.5px;color:#cbd5e1;line-height:1.5">
+      <b>Arraste</b> qualquer botão para onde quiser: atirar, gelo, granada, mapa,
+      equipe, microfone, aviso de abate, vivos/abates e todos os outros.
+      Toque num botão e ajuste <b>Transparência</b> e <b>Tamanho</b>. Salva por HUD.</p>
     <div class="hud-stage" data-testid="hud-stage">
+      <span class="hud-stage-deco minimap-deco">🗺️<small>BERMUDA</small></span>
+      <span class="hud-stage-deco counter-deco">VIVOS 50 · ABATES 0</span>
+      <span class="hud-stage-deco weapons-deco">🔫 20/100 · Item · Item</span>
+      <span class="hud-stage-deco hp-deco">HP 200/200</span>
       <span class="hud-stage-cross">＋</span>
       ${HUD_BUTTONS.map((b) => `
         <button class="hud-stage-btn ${b.id === 'fire' ? 'fire' : ''}" data-hud-btn="${b.id}"
           aria-label="${b.label}" title="${b.label}">${b.icon}<small>${b.label}</small></button>`).join('')}
     </div>
-    <div class="hud-editor-controls">
+    <div class="hud-editor-panel">
       <b data-testid="hud-selected-label">🎯 Atirar</b>
+      <label>Transparência <span data-hud-val="opacity">100%</span>
+        <input type="range" min="30" max="100" step="1" value="100" data-hud-range="opacity" aria-label="Transparência do botão" /></label>
       <label>Tamanho <span data-hud-val="scale">100%</span>
-        <input type="range" min="60" max="160" step="1" value="100" data-hud-range="scale" aria-label="Tamanho do botão" /></label>
-      <label>Opacidade <span data-hud-val="opacity">100%</span>
-        <input type="range" min="30" max="100" step="1" value="100" data-hud-range="opacity" aria-label="Opacidade do botão" /></label>
+        <input type="range" min="40" max="160" step="1" value="100" data-hud-range="scale" aria-label="Tamanho do botão" /></label>
     </div>`,
-    `<button class="btn" data-testid="hud-reset">Restaurar padrão</button>
+    `<button class="btn" data-testid="hud-reset">↺ Resetar</button>
      <button class="btn" data-testid="hud-back">Voltar</button>
-     <button class="btn primary" data-testid="hud-save">Salvar HUD</button>`), 'hud-editor-modal');
+     <button class="btn primary" data-testid="hud-save">Salvar e aplicar</button>`), 'hud-editor-modal');
 
   const stage = back.querySelector('[data-testid="hud-stage"]') as HTMLDivElement;
   const paint = (): void => {
+    back.querySelectorAll('[data-hud-preset]').forEach((el) =>
+      el.classList.toggle('on', Number((el as HTMLElement).dataset.hudPreset) === preset));
     for (const btn of HUD_BUTTONS) {
       const el = back.querySelector(`[data-hud-btn="${btn.id}"]`) as HTMLButtonElement;
       const b = layout[btn.id];
@@ -1148,11 +1133,24 @@ function openHudEditor(): void {
     });
   };
   const persist = (): void => {
+    settings.hudPreset = preset;
+    settings.hudLayouts = {
+      1: sanitizeHudLayout(preset === 1 ? layout : settings.hudLayouts?.[1]),
+      2: sanitizeHudLayout(preset === 2 ? layout : settings.hudLayouts?.[2]),
+    };
     settings.hudLayout = sanitizeHudLayout(layout);
     saveSettings(settings);
     applyHudLayout(); // se estiver em partida (pausa), já muda atrás do menu
   };
-
+  back.querySelectorAll('[data-hud-preset]').forEach((el) =>
+    el.addEventListener('click', () => {
+      persist();
+      preset = Number((el as HTMLElement).dataset.hudPreset) === 2 ? 2 : 1;
+      layout = sanitizeHudLayout(settings.hudLayouts[preset]);
+      persist();
+      paint();
+      toast(`HUD ${preset} aplicado — arraste os botões do seu jeito.`);
+    }));
   back.querySelectorAll('[data-hud-btn]').forEach((el) => {
     const btnEl = el as HTMLButtonElement;
     const id = btnEl.dataset.hudBtn as HudButtonId;
@@ -1194,99 +1192,75 @@ function openHudEditor(): void {
     }
   });
   back.querySelector('[data-testid="hud-reset"]')?.addEventListener('click', () => {
-    const fresh = defaultHudLayout();
-    for (const b of HUD_BUTTONS) layout[b.id] = fresh[b.id];
+    layout = defaultHudLayout();
     persist();
     paint();
-    toast('HUD restaurado para o padrão.');
+    toast(`HUD ${preset} resetado para o padrão.`);
   });
   back.querySelector('[data-testid="hud-back"]')?.addEventListener('click', () => {
+    persist();
     audio.click();
     openSettings();
   });
   back.querySelector('[data-testid="hud-save"]')?.addEventListener('click', () => {
     persist();
     audio.click();
-    toast('🎛️ HUD salvo! Vale já na próxima partida.');
+    toast(`🎛️ HUD ${preset} salvo e aplicado!`);
     openSettings();
   });
   paint();
 }
 
-/** Gerenciador de skins (estilo FF): baixar/ativar ou apagar p/ jogo leve. */
-function openSkinsManager(): void {
+/** Gerenciador de mochilas realistas: baixar/ativar ou apagar p/ jogo leve. */
+function openBackpackManager(): void {
   if (!profile) return;
-  const p = skinLists();
-  const kindLabel: Record<SkinPackKind, string> = {
-    outfit: '🧥 Personagem', weapon: '🔫 Arma', vehicle: '🚗 Veículo', backpack: '🎒 Mochila',
-  };
-  const owned = (kind: SkinPackKind, id: string): boolean =>
-    kind === 'outfit' ? p.unlockedOutfits.includes(id)
-      : kind === 'weapon' ? p.unlockedWeaponSkins.includes(id)
-        : kind === 'backpack' ? p.unlockedBackpacks.includes(id)
-          : p.unlockedVehicleSkins.includes(id);
-  const sections = (['outfit', 'backpack', 'weapon', 'vehicle'] as SkinPackKind[]).map((kind) => {
-    const rows = skinPackCatalog().filter((i) => i.kind === kind).map((i) => {
-      const downloaded = isSkinDownloaded(p, kind, i.id);
-      return `<div class="shop-row">
-        <span class="shop-icon">${i.icon}</span>
-        <div class="shop-info"><b>${esc(i.name)}</b> <small>· ${RARITY_LABEL[i.rarity]}</small>
-        <small>${i.id === 'padrao' ? 'Sempre no jogo' : `~${i.sizeKb} KB${owned(kind, i.id) ? '' : ' · desbloqueie na Loja/Eventos'}${downloaded ? ' · baixada ✓' : ' · apagada (jogo leve)'}`}</small></div>
-        ${i.id === 'padrao'
-          ? '<span class="shop-owned">Padrão</span>'
-          : downloaded
-            ? `<button class="btn" data-skin-delete="${kind}:${i.id}">🗑️ Apagar</button>`
-            : `<button class="btn btn-primary" data-skin-download="${kind}:${i.id}">⬇️ Baixar</button>`}
-      </div>`;
-    }).join('');
-    return `<h3 style="margin:14px 0 4px;font-size:14px;letter-spacing:.08em">${kindLabel[kind]}</h3>${rows}`;
+  const p = backpackLists();
+  const rows = skinPackCatalog().map((i) => {
+    const bp = backpackById(i.id);
+    const downloaded = isSkinDownloaded(p, 'backpack', i.id);
+    const owned = p.unlockedBackpacks.includes(i.id);
+    return `<div class="shop-row">
+      <span class="shop-icon">${i.icon}</span>
+      <div class="shop-info"><b>${esc(bp.name)}</b> <small>· Nível ${bp.level}</small>
+      <small>${esc(bp.desc)}${i.id === 'padrao' ? ' · sempre no jogo' : ` · ~${i.sizeKb} KB${owned ? '' : ' · desbloqueie na Loja'}${downloaded ? ' · baixada ✓' : ' · apagada (jogo leve)'}`}</small></div>
+      ${i.id === 'padrao'
+        ? '<span class="shop-owned">Padrão</span>'
+        : downloaded
+          ? `<button class="btn" data-backpack-delete="${i.id}">🗑️ Apagar</button>`
+          : `<button class="btn btn-primary" data-backpack-download="${i.id}">⬇️ Baixar</button>`}
+    </div>`;
   }).join('');
-  openModal(modalShell('Ilha Bermuda', '⬇️ Download de Skins', `
-    <p class="muted">Baixadas: <b>~${downloadedSkinKb(p)} KB</b> de ~${totalSkinKb()} KB de skins.
-    Apague skins para jogar sem skin e deixar o jogo mais leve — o personagem, a arma
-    e o veículo voltam ao padrão na hora, sem perder o desbloqueio.
+  openModal(modalShell('Ilha Bermuda', '🎒 Mochilas Realistas', `
+    <p class="muted">Só mochilas de verdade: nível 1 pequena, nível 2 média e nível 3 grande,
+    com alças, bolso e fecho. Baixadas: <b>~${downloadedSkinKb(p)} KB</b> de ~${totalSkinKb()} KB.
+    Apagar volta para a mochila nível 1 sem perder o desbloqueio.
     Sendo honesto: sem servidor de pacotes, as peças 3D leves já vêm no APK;
     baixar ativa o pacote local e apagar desativa no aparelho.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary" data-testid="skins-download-all">⬇️ Baixar todas</button>
-      <button class="btn" data-testid="skins-delete-all">🗑️ Apagar todas (jogo leve)</button>
+      <button class="btn btn-primary" data-testid="backpacks-download-all">⬇️ Baixar todas</button>
+      <button class="btn" data-testid="backpacks-delete-all">🗑️ Apagar extras (jogo leve)</button>
     </div>
-    ${sections}`), 'skins-manager');
-  const parse = (v: string): [SkinPackKind, string] => {
-    const [kind, id] = v.split(':');
-    return [kind as SkinPackKind, id];
-  };
-  const fallbackEquipped = (kind: SkinPackKind, id: string): void => {
-    if (kind === 'outfit' && p.outfit === id) p.outfit = 'padrao';
-    if (kind === 'vehicle' && p.vehicleSkin === id) p.vehicleSkin = 'padrao';
-    if (kind === 'backpack' && p.backpack === id) p.backpack = 'padrao';
-    if (kind === 'weapon') {
-      for (const w of Object.keys(p.weaponSkins) as Array<keyof typeof p.weaponSkins>) {
-        if (p.weaponSkins[w] === id) p.weaponSkins[w] = 'padrao';
-      }
-    }
-  };
-  app.querySelectorAll('[data-skin-delete]').forEach((b) => b.addEventListener('click', () => {
-    const [kind, id] = parse((b as HTMLElement).dataset.skinDelete!);
-    if (deleteSkinPack(p, kind, id)) fallbackEquipped(kind, id);
-    saveProfile(p); applyOutfit(); openSkinsManager();
+    <h3 style="margin:14px 0 4px;font-size:14px;letter-spacing:.08em">🎒 MOCHILAS NÍVEL 1 / 2 / 3</h3>${rows}`), 'backpacks-manager');
+  app.querySelectorAll('[data-backpack-delete]').forEach((b) => b.addEventListener('click', () => {
+    const id = (b as HTMLElement).dataset.backpackDelete!;
+    if (deleteSkinPack(p, 'backpack', id) && p.backpack === id) p.backpack = 'padrao';
+    saveProfile(p); applyOutfit(); openBackpackManager();
   }));
-  app.querySelectorAll('[data-skin-download]').forEach((b) => b.addEventListener('click', () => {
-    const [kind, id] = parse((b as HTMLElement).dataset.skinDownload!);
-    downloadSkinPack(p, kind, id);
-    saveProfile(p); applyOutfit(); openSkinsManager();
+  app.querySelectorAll('[data-backpack-download]').forEach((b) => b.addEventListener('click', () => {
+    downloadSkinPack(p, 'backpack', (b as HTMLElement).dataset.backpackDownload!);
+    saveProfile(p); applyOutfit(); openBackpackManager();
   }));
-  app.querySelector('[data-testid="skins-download-all"]')?.addEventListener('click', () => {
-    for (const i of skinPackCatalog()) downloadSkinPack(p, i.kind, i.id);
-    saveProfile(p); applyOutfit(); openSkinsManager();
-    toast('⬇️ Todas as skins baixadas/ativadas!');
+  app.querySelector('[data-testid="backpacks-download-all"]')?.addEventListener('click', () => {
+    for (const i of skinPackCatalog()) downloadSkinPack(p, 'backpack', i.id);
+    saveProfile(p); applyOutfit(); openBackpackManager();
+    toast('⬇️ Mochilas baixadas/ativadas!');
   });
-  app.querySelector('[data-testid="skins-delete-all"]')?.addEventListener('click', () => {
+  app.querySelector('[data-testid="backpacks-delete-all"]')?.addEventListener('click', () => {
     for (const i of skinPackCatalog()) {
-      if (deleteSkinPack(p, i.kind, i.id)) fallbackEquipped(i.kind, i.id);
+      if (deleteSkinPack(p, 'backpack', i.id) && p.backpack === i.id) p.backpack = 'padrao';
     }
-    saveProfile(p); applyOutfit(); openSkinsManager();
-    toast('🗑️ Skins apagadas — jogo leve, tudo no padrão.');
+    saveProfile(p); applyOutfit(); openBackpackManager();
+    toast('🗑️ Mochilas extras apagadas — nível 1 no padrão.');
   });
 }
 
@@ -1363,7 +1337,7 @@ function openSettings(): void {
           </div>
         </div>
         <button class="btn primary" data-testid="hud-editor-btn" style="width:100%">🎛️ Personalizar HUD — arrastar botões</button>
-        <p class="cfg-note">Arraste atirar, mirar, pular, agachar, recarregar, joystick e minimapa para onde quiser, ajuste tamanho e opacidade. Fica salvo no aparelho e vale na partida.</p>
+        <p class="cfg-note">HUD 1 e HUD 2: arraste atirar, gelo, granada, mapa, equipe, microfone, aviso de abate e todos os botões para onde quiser, com transparência e tamanho salvos.</p>
       </section>
 
       <section>
@@ -1538,7 +1512,7 @@ function openSettings(): void {
       audio.click();
     }));
   back.querySelector('[data-testid="settings-reset"]')?.addEventListener('click', () => {
-    settings = { ...DEFAULT_SETTINGS, hudLayout: defaultHudLayout() };
+    settings = { ...DEFAULT_SETTINGS, hudLayout: defaultHudLayout(), hudPreset: 1, hudLayouts: { 1: defaultHudLayout(), 2: defaultHudLayout() } };
     apply();
     closeModal();
     openSettings();
@@ -1574,66 +1548,31 @@ function applyHudPrefs(root: ParentNode = app): void {
 }
 
 /* ---------- Loja / Missões / Correio / Amigos / Eventos / Cofre / Modo ---------- */
-function skinPreview(css: string, icon: string): string {
+function itemPreview(css: string, icon: string): string {
   return `<span style="width:52px;height:52px;flex:0 0 auto;border-radius:14px;display:grid;place-items:center;font-size:26px;background:${css};border:1px solid rgba(255,255,255,.25)">${icon}</span>`;
 }
 
 function openShop(): void {
   if (!profile) return;
-  const p = profile;
+  const p = backpackLists();
   ensureEventPeriods(p.events);
-  const golden = JACKETS.length - 1;
-  const ownedGolden = p.unlockedJackets.includes(golden);
-  const equippedAll = (skinId: string): boolean =>
-    WEAPON_IDS.every((w) => (p.weaponSkins[w] ?? 'padrao') === skinId);
   const back = openModal(modalShell('Loja da Ilha', 'Loja', `
     <p style="margin:0 0 12px;font-size:13px;color:#cbd5e1">Saldo: 🪙 <b>${fmt(p.coins)}</b> · 💎 <b>${fmt(p.gems)}</b>
-    — moedas e gemas são só do jogo, sem dinheiro real. <b>Skins são só visual: nenhum dano extra.</b></p>
-    <h3 style="margin:4px 0 2px;font-size:14px;letter-spacing:.08em">🔫 SKINS DE ARMA</h3>
-    ${WEAPON_SKINS.map((skin) => {
-      const owned = p.unlockedWeaponSkins.includes(skin.id);
-      const equipped = equippedAll(skin.id);
-      return `<div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-        ${skinPreview(skin.css, skin.icon)}
-        <div><b>${skin.icon} ${esc(skin.name)}</b> <small>· ${RARITY_LABEL[skinRarity(skin)]}</small>
-        <p>${esc(skin.desc)}${skin.eventOnly && !owned ? ' Complete o Festival Contra Squad nos Eventos!' : ''}</p></div></div>
-        <button class="btn ${equipped ? '' : 'primary'}" data-shop-weapon-skin="${skin.id}" ${equipped ? 'disabled' : ''}>
-        ${equipped ? 'Equipada ✓' : owned ? 'Equipar em todas' : skin.eventOnly ? '🎆 Evento' : cosmeticPrice(skin)}</button></div>`;
-    }).join('')}
-    <p style="font-size:12px;color:#94a3b8;margin:6px 0 0">Quer uma skin diferente em cada arma? Ajuste no <b>Cofre</b> 🎒.</p>
-    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🚗 PINTURAS DE VEÍCULO</h3>
-    ${VEHICLE_SKINS.map((skin) => {
-      const owned = p.unlockedVehicleSkins.includes(skin.id);
-      const equipped = p.vehicleSkin === skin.id;
-      return `<div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-        ${skinPreview(skin.css, skin.icon)}
-        <div><b>${skin.icon} ${esc(skin.name)}</b> <small>· ${RARITY_LABEL[skinRarity(skin)]}</small><p>${esc(skin.desc)} Vale para carro, moto e barco ao dirigir.</p></div></div>
-        <button class="btn ${equipped ? '' : 'primary'}" data-shop-vehicle-skin="${skin.id}" ${equipped ? 'disabled' : ''}>
-        ${equipped ? 'Equipada ✓' : owned ? 'Equipar' : cosmeticPrice(skin)}</button></div>`;
-    }).join('')}
-    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🧥 VISUAIS DE PERSONAGEM</h3>
-    ${OUTFITS.map((outfit) => {
-      const owned = p.unlockedOutfits.includes(outfit.id);
-      const equipped = p.outfit === outfit.id;
-      return `<div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-        ${skinPreview(outfit.css, outfit.icon)}
-        <div><b>${outfit.icon} ${esc(outfit.name)}</b> <small>· ${RARITY_LABEL[skinRarity(outfit)]}</small><p>${esc(outfit.desc)}</p></div></div>
-        <button class="btn ${equipped ? '' : 'primary'}" data-shop-outfit="${outfit.id}" ${equipped ? 'disabled' : ''}>
-        ${equipped ? 'Em uso ✓' : owned ? 'Usar' : cosmeticPrice(outfit)}</button></div>`;
-    }).join('')}
-    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🎒 MOCHILAS PERSONALIZADAS</h3>
+    — moedas e gemas são só do jogo, sem dinheiro real. <b>Sem skins: só equipamento realista.</b></p>
+    <div class="list-row"><div><b>🪖 Capacete Nível 1 / 2 / 3</b>
+      <p>Não vende aqui: é loot da partida, encaixado na cabeça feminina/masculina.
+      Reduz o dano de headshot em 25% / 40% / 55%. Pegue um melhor e o antigo cai no chão.</p></div><span>🎁</span></div>
+    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🎒 MOCHILAS REALISTAS</h3>
     ${BACKPACKS.map((bp) => {
       const owned = p.unlockedBackpacks.includes(bp.id);
       const equipped = p.backpack === bp.id;
       return `<div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-        ${skinPreview(bp.css, bp.icon)}
-        <div><b>${bp.icon} ${esc(bp.name)}</b> <small>· Nível ${bp.level} · ${RARITY_LABEL[skinRarity(bp)]}</small><p>${esc(bp.desc)}</p></div></div>
+        ${itemPreview(bp.css, bp.icon)}
+        <div><b>${bp.icon} ${esc(bp.name)}</b> <small>· Nível ${bp.level}</small><p>${esc(bp.desc)}</p></div></div>
         <button class="btn ${equipped ? '' : 'primary'}" data-shop-backpack="${bp.id}" ${equipped ? 'disabled' : ''}>
         ${equipped ? 'Em uso ✓' : owned ? 'Usar' : cosmeticPrice(bp)}</button></div>`;
     }).join('')}
     <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🧍 PERSONAGENS E PACOTES</h3>
-    <div class="list-row"><div><b>🧥 Jaqueta ${esc(JACKETS[golden].name)}</b><p>Visual lendário para o seu personagem</p></div>
-      <button class="btn ${ownedGolden ? '' : 'primary'}" data-testid="buy-golden" ${ownedGolden ? 'disabled' : ''}>${ownedGolden ? 'Comprada ✓' : '800 🪙'}</button></div>
     ${CHARACTERS.filter((c) => c.priceCoins > 0).map((c) => `
     <div class="list-row"><div><b>${c.icon} ${esc(c.name)} · ${esc(c.title)}</b>
       <p>${esc(c.abilityName)} — ${esc(c.abilityDesc)}</p></div>
@@ -1656,41 +1595,6 @@ function openShop(): void {
     }
     return true;
   };
-  back.querySelectorAll('[data-shop-weapon-skin]').forEach((el) =>
-    el.addEventListener('click', () => {
-      const skin = weaponSkinById((el as HTMLElement).dataset.shopWeaponSkin);
-      if (!p.unlockedWeaponSkins.includes(skin.id)) {
-        if (skin.eventOnly) { closeModal(); openEvents(); return; }
-        if (!pay(skin)) return;
-        p.unlockedWeaponSkins.push(skin.id);
-      }
-      downloadSkinPack(skinLists(), 'weapon', skin.id);
-      for (const w of WEAPON_IDS) p.weaponSkins[w] = skin.id;
-      reopen(`${skin.icon} Skin ${skin.name} equipada em todas as armas! (só visual)`);
-    }));
-  back.querySelectorAll('[data-shop-vehicle-skin]').forEach((el) =>
-    el.addEventListener('click', () => {
-      const skin = vehicleSkinById((el as HTMLElement).dataset.shopVehicleSkin);
-      if (!p.unlockedVehicleSkins.includes(skin.id)) {
-        if (!pay(skin)) return;
-        p.unlockedVehicleSkins.push(skin.id);
-      }
-      downloadSkinPack(skinLists(), 'vehicle', skin.id);
-      p.vehicleSkin = skin.id;
-      reopen(`${skin.icon} Pintura ${skin.name} equipada — entre num veículo para ver!`);
-    }));
-  back.querySelectorAll('[data-shop-outfit]').forEach((el) =>
-    el.addEventListener('click', () => {
-      const outfit = outfitById((el as HTMLElement).dataset.shopOutfit);
-      if (!p.unlockedOutfits.includes(outfit.id)) {
-        if (!pay(outfit)) return;
-        p.unlockedOutfits.push(outfit.id);
-      }
-      downloadSkinPack(skinLists(), 'outfit', outfit.id);
-      p.outfit = outfit.id;
-      applyOutfit();
-      reopen(`${outfit.icon} Visual ${outfit.name} em uso!`);
-    }));
   back.querySelectorAll('[data-shop-backpack]').forEach((el) =>
     el.addEventListener('click', () => {
       const bp = backpackById((el as HTMLElement).dataset.shopBackpack);
@@ -1698,16 +1602,11 @@ function openShop(): void {
         if (!pay(bp)) return;
         p.unlockedBackpacks.push(bp.id);
       }
-      downloadSkinPack(skinLists(), 'backpack', bp.id);
+      downloadSkinPack(p, 'backpack', bp.id);
       p.backpack = bp.id;
       applyOutfit();
-      reopen(`${bp.icon} Mochila ${bp.name} nas costas!`);
+      reopen(`${bp.icon} ${bp.name} nas costas!`);
     }));
-  back.querySelector('[data-testid="buy-golden"]')?.addEventListener('click', () => {
-    if (p.coins < 800) { toast('Moedas insuficientes — faça missões!'); return; }
-    p.coins -= 800; p.unlockedJackets.push(golden); p.jacket = golden; applyOutfit();
-    rerender('Jaqueta Dourado Lendário equipada! 🧥');
-  });
   back.querySelectorAll('[data-shop-character]').forEach((el) =>
     el.addEventListener('click', () => {
       const def = characterById((el as HTMLElement).dataset.shopCharacter);
@@ -1859,7 +1758,7 @@ function openMail(): void {
       <button class="btn ${p.claimedMail ? '' : 'primary'}" data-testid="claim-mail" ${p.claimedMail ? 'disabled' : ''}>
       ${p.claimedMail ? 'Resgatado ✓' : 'Resgatar'}</button></div>
     <div class="list-row"><div><b>📢 Parte 8 no ar: ONLINE COM AMIGOS! 🌐</b>
-      <p>Toque em 🌐 no lobby, crie uma sala e mande o código de 6 letras para um amigo com o mesmo APK. Battle Royale (esquadrão de amigos + bots até 50, nos 3 mapas), Contra Squad (humanos nos dois times + bots) e Zumbi Cooperativo (todo mundo junto + bots) jogáveis online de verdade, direto entre os celulares, sem conta e sem servidor pago. Precisa de internet nos aparelhos e o anfitrião precisa ficar na partida.</p></div></div>
+      <p>Toque em 🌐 no lobby, crie uma sala e mande o código de 6 letras para um amigo com o mesmo APK. Battle Royale na Ilha Bermuda (esquadrão de amigos + bots até 50, caindo de Mini Uzi), Contra Squad (humanos nos dois times + bots) e Zumbi Cooperativo (todo mundo junto + bots) jogáveis online de verdade, direto entre os celulares, sem conta e sem servidor pago. Precisa de internet nos aparelhos e o anfitrião precisa ficar na partida.</p></div></div>
     <div class="list-row"><div><b>📢 Parte 7: Noite dos Infectados 🧟</b>
       <p>Modo zumbi cooperativo offline: você + 3 aliados defendendo o Porto Tempestade à noite por 10 ondas (e modo infinito depois!). Barricadas reparáveis, estações de compra com pontos, Caixa Surpresa, resgate de aliados caídos e o Chefão do Cais 👹 nas ondas 5 e 10. Escolha Fácil, Normal ou Pesadelo no card do modo — Ranqueada não vale aqui. Sobreviva até a extração! 🚁</p></div></div>
     <div class="list-row"><div><b>📢 Parte 6</b>
@@ -1919,7 +1818,6 @@ function openEvents(): void {
     const reward = [
       def.rewardCoins ? `${fmt(def.rewardCoins)} 🪙` : '',
       def.rewardGems ? `${def.rewardGems} 💎` : '',
-      def.rewardWeaponSkin ? `skin ${weaponSkinById(def.rewardWeaponSkin).icon} ${weaponSkinById(def.rewardWeaponSkin).name}` : '',
     ].filter(Boolean).join(' · ');
     return `<div class="list-row"><div style="flex:1;min-width:0">
       <b>${def.icon} ${esc(def.name)}</b>
@@ -1965,7 +1863,7 @@ function openEvents(): void {
     ${eventDefs().map(eventRow).join('')}
     <div class="list-row"><div><b>🎟️ Passe da Ilha</b><p>Missões diárias e semanais pagando moedas, gemas e XP do passe.</p></div>
       <button class="btn primary" data-testid="events-missions">Abrir Passe</button></div>
-    <div class="list-row"><div><b>⚓ Porto Tempestade</b><p>Novo mapa do Contra Squad: cais com contêineres e cobertura. Escolha o mapa no card de modo do lobby!</p></div></div>`,
+    <div class="list-row"><div><b>🏝️ Só Ilha Bermuda</b><p>Battle Royale, Contra Squad, zumbis e treino acontecem em locais da mesma ilha, incluindo o Parque Estrela do Sul 🎡.</p></div></div>`,
     `<button class="btn primary" data-close>Voltar</button>`), 'events-modal');
   back.querySelector('[data-testid="events-missions"]')
     ?.addEventListener('click', () => { closeModal(); openMissions(); });
@@ -1999,79 +1897,43 @@ function openEvents(): void {
       if (!res) { toast('Evento ainda não concluído.'); return; }
       p.coins += res.coins;
       p.gems += res.gems;
-      let skinNote = '';
-      if (res.weaponSkin && !p.unlockedWeaponSkins.includes(res.weaponSkin)) {
-        p.unlockedWeaponSkins.push(res.weaponSkin);
-        skinNote = ` + skin ${weaponSkinById(res.weaponSkin).name}! Equipe na Loja/Cofre.`;
-      } else if (res.weaponSkin) {
-        skinNote = ' (skin do evento você já tinha)';
-      }
-      if (res.outfit && !p.unlockedOutfits.includes(res.outfit)) {
-        p.unlockedOutfits.push(res.outfit);
-        downloadSkinPack(skinLists(), 'outfit', res.outfit);
-        skinNote += ` + visual ${outfitById(res.outfit).name}! Equipe na Loja.`;
-      } else if (res.outfit) {
-        p.coins += 500;
-        skinNote += ' (visual do evento você já tinha: +500 🪙 no lugar)';
-      }
       saveProfile(p);
       closeModal();
       showLobby();
-      toast(`🎉 Evento resgatado: +${fmt(res.coins)} 🪙 +${res.gems} 💎${skinNote}`);
+      toast(`🎉 Evento resgatado: +${fmt(res.coins)} 🪙 +${res.gems} 💎`);
     }));
 }
 
 function openVault(): void {
   if (!profile) return;
-  const p = profile;
-  const ownedWeaponSkins = WEAPON_SKINS.filter((x) => p.unlockedWeaponSkins.includes(x.id) && isSkinDownloaded(skinLists(), 'weapon', x.id));
+  const p = backpackLists();
+  const bp = backpackById(activeBackpackId());
   const back = openModal(modalShell('Cofre', 'Cofre', `
-    <p style="margin:0 0 10px;font-size:13px;color:#cbd5e1">Seus itens salvos neste aparelho. Skins são só visual — nenhum dano extra.</p>
-    <h3 style="margin:4px 0 2px;font-size:14px;letter-spacing:.08em">🔫 SKIN POR ARMA (toque para trocar)</h3>
-    ${WEAPON_IDS.map((w) => {
-      const skin = weaponSkinById(p.weaponSkins[w]);
-      return `<div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-        ${skinPreview(skin.css, skin.icon)}
-        <div><b>${WEAPONS[w].icon} ${esc(WEAPONS[w].name)}</b><p>Skin atual: ${skin.icon} ${esc(skin.name)}</p></div></div>
-        <button class="btn primary" data-vault-weapon="${w}">Trocar skin</button></div>`;
-    }).join('')}
-    <p style="font-size:12px;color:#94a3b8;margin:6px 0 0">Você tem ${ownedWeaponSkins.length} skin(s) de arma: ${ownedWeaponSkins.map((x) => `${x.icon} ${esc(x.name)}`).join(' · ')}. Novas na Loja e nos Eventos.</p>
-    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🚗 PINTURA DE VEÍCULO</h3>
+    <p style="margin:0 0 10px;font-size:13px;color:#cbd5e1">Seus equipamentos salvos neste aparelho. Sem skins: armas originais, roupa padrão, mochila realista e capacete de loot.</p>
+    <h3 style="margin:4px 0 2px;font-size:14px;letter-spacing:.08em">🔫 ARMAS</h3>
+    ${WEAPON_IDS.map((w) => `<div class="list-row"><div>
+      <b>${WEAPONS[w].icon} ${esc(WEAPONS[w].name)}</b>
+      <p>${w === 'mini-uzi' ? 'Arma inicial do Battle Royale: cai com 20 no pente + 100 de reserva = 120 munições.' : `Dano ${WEAPONS[w].damage} · pente ${WEAPONS[w].magazine} · ache no loot, no Contra Squad ou no treino.`}</p></div>
+      <span>${WEAPONS[w].icon}</span></div>`).join('')}
+    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🎒 MOCHILA EQUIPADA</h3>
     <div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-      ${skinPreview(vehicleSkinById(p.vehicleSkin).css, vehicleSkinById(p.vehicleSkin).icon)}
-      <div><b>${vehicleSkinById(p.vehicleSkin).icon} ${esc(vehicleSkinById(p.vehicleSkin).name)}</b>
-      <p>Aplicada ao dirigir carro, moto ou barco. Troque na Loja.</p></div></div>
+      ${itemPreview(bp.css, bp.icon)}
+      <div><b>${bp.icon} ${esc(bp.name)}</b><p>${esc(bp.desc)} Troque na Loja ou no gerenciador de mochilas.</p></div></div>
       <button class="btn primary" data-testid="vault-shop">Loja</button></div>
-    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🧥 VISUAL DE PERSONAGEM</h3>
-    <div class="list-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">
-      ${skinPreview(outfitById(p.outfit).css, outfitById(p.outfit).icon)}
-      <div><b>${outfitById(p.outfit).icon} ${esc(outfitById(p.outfit).name)}</b>
-      <p>${esc(outfitById(p.outfit).desc)}</p></div></div>
-      <button class="btn primary" data-testid="vault-shop-2">Loja</button></div>
-    ${JACKETS.map((j, i) => `<div class="list-row"><div><b>🧥 ${esc(j.name)}</b>
-      <p>${p.unlockedJackets.includes(i) ? (p.jacket === i ? 'Equipada agora' : 'Desbloqueada') : 'Bloqueada — veja na Loja'}</p></div>
-      <span style="width:26px;height:26px;border-radius:7px;background:${j.css};display:inline-block"></span></div>`).join('')}
-    <div class="list-row"><div><b>💣 Granada e 🧊 Parede Tempestade</b><p>Itens de loot: explosão em área e parede de gelo que bloqueia tiros.</p></div><span>🧊</span></div>
+    <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🪖 CAPACETE DE LOOT</h3>
+    <div class="list-row"><div><b>Capacete Nível 1 / 2 / 3</b>
+      <p>Encaixa na cabeça feminina/masculina e reduz o dano de headshot em 25% / 40% / 55%. É loot da partida, não item da loja.</p></div><span>🪖</span></div>
+    <div class="list-row"><div><b>🧍 Roupa do personagem</b>
+      <p>Top/camiseta branca, shorts bege, cinto preto e tênis preto — formato atual feminino/masculino.</p></div><span>👕</span></div>
+    <div class="list-row"><div><b>💣 Granada e 🧊 Parede de Gel</b><p>Explosão em área e parede que bloqueia tiros. O gelo produz 1 a cada 50 segundos, até 4.</p></div><span>🧊</span></div>
     <div class="list-row"><div><b>🔭 Acessórios</b><p>Mira telescópica, silenciador e carregador estendido — compre no Contra Squad e teste grátis no Treino de Mira.</p></div><span>🔭</span></div>
-    <div class="list-row"><div><b>⚔️ Contra Squad</b><p>${fmt(p.csMatches)} partidas · ${fmt(p.csWins)} vitórias · ${fmt(p.csKills)} abates. Mapa escolhido: ${p.csMap === 'aleatorio' ? '🎲 Aleatório' : `${csMapById(p.csMap).icon} ${csMapById(p.csMap).name}`}. Recorde do treino: ${fmt(Math.max(p.trainingBest30, p.trainingBest60))} pontos.</p></div><span>🏆</span></div>
+    <div class="list-row"><div><b>⚔️ Contra Squad</b><p>${fmt(p.csMatches)} partidas · ${fmt(p.csWins)} vitórias · ${fmt(p.csKills)} abates, em arenas dentro da Ilha Bermuda. Recorde do treino: ${fmt(Math.max(p.trainingBest30, p.trainingBest60))} pontos.</p></div><span>🏆</span></div>
     ${CHARACTERS.map((c) => `<div class="list-row"><div><b>${c.icon} ${esc(c.name)}</b>
       <p>${p.unlockedCharacters.includes(c.id) ? (p.character === c.id ? 'Em uso agora' : 'Desbloqueado') : `Bloqueado — ${fmt(c.priceCoins)} 🪙 na Loja`} · ${esc(c.abilityName)}</p></div>
       <span style="width:26px;height:26px;border-radius:7px;background:${c.css};display:inline-block"></span></div>`).join('')}`,
     `<button class="btn primary" data-close>Voltar</button>`), 'vault-modal');
-  back.querySelectorAll('[data-vault-weapon]').forEach((el) =>
-    el.addEventListener('click', () => {
-      const weapon = (el as HTMLElement).dataset.vaultWeapon as (typeof WEAPON_IDS)[number];
-      const current = p.weaponSkins[weapon] ?? 'padrao';
-      const idx = ownedWeaponSkins.findIndex((x) => x.id === current);
-      const next = ownedWeaponSkins[(idx + 1) % ownedWeaponSkins.length];
-      p.weaponSkins[weapon] = next.id;
-      saveProfile(p);
-      closeModal();
-      openVault();
-      toast(`${WEAPONS[weapon].name}: skin ${next.icon} ${next.name}`);
-    }));
-  back.querySelectorAll('[data-testid="vault-shop"], [data-testid="vault-shop-2"]').forEach((el) =>
-    el.addEventListener('click', () => { closeModal(); openShop(); }));
+  back.querySelector('[data-testid="vault-shop"]')
+    ?.addEventListener('click', () => { closeModal(); openShop(); });
 }
 
 /* ================= PARTE 6: RANQUEADA + CLÃ ================= */
@@ -2262,16 +2124,9 @@ function openModeSelect(): void {
     ZOMBIE_DIFFICULTIES.map((d) => `<div class="list-row"><div><b>${d.icon} ${d.name}</b><p>${d.desc} Recorde: onda ${p.zombieBestWave[d.id]}.</p></div>
       <button class="btn ${p.gameMode === 'zombies' && p.zombieDifficulty === d.id ? 'primary' : ''}" data-zombiediff="${d.id}">${p.gameMode === 'zombies' && p.zombieDifficulty === d.id ? 'Selecionado ✓' : 'Jogar'}</button></div>`).join('') +
     '<p style="font-size:12px;color:#94a3b8;margin:2px 0 0">Cooperativo offline: você + 3 aliados bots, 10 ondas no Porto Tempestade à noite, barricadas, compras com pontos e extração. Ranqueada não se aplica a este modo.</p>' +
-    '<h3 style="margin:14px 0 4px;font-size:13px;color:#f5b82e;letter-spacing:.1em">CONTRA SQUAD — MAPA</h3>' +
-    CS_MAPS.map((m) => `<div class="list-row"><div><b>${m.icon} ${m.name}</b><p>${m.desc}</p></div>
-      <button class="btn ${p.csMap === m.id ? 'primary' : ''}" data-csmap="${m.id}">${p.csMap === m.id ? 'Selecionado ✓' : 'Escolher'}</button></div>`).join('') +
-    `<div class="list-row"><div><b>🎲 Aleatório</b><p>Sorteia entre Vilarejo Pochinok e Porto Tempestade a cada partida.</p></div>
-      <button class="btn ${p.csMap === 'aleatorio' ? 'primary' : ''}" data-csmap="aleatorio">${p.csMap === 'aleatorio' ? 'Selecionado ✓' : 'Escolher'}</button></div>` +
-    '<h3 style="margin:14px 0 4px;font-size:13px;color:#f5b82e;letter-spacing:.1em">🗺️ BATTLE ROYALE — MAPA</h3>' +
-    BR_MAPS.map((m) => `<div class="list-row"><div><b>${m.icon} ${m.name}</b><p>${m.desc}</p></div>
-      <button class="btn ${p.brMap === m.id ? 'primary' : ''}" data-brmap="${m.id}">${p.brMap === m.id ? 'Selecionado ✓' : 'Escolher'}</button></div>`).join('') +
-    `<div class="list-row"><div><b>🎲 Aleatório</b><p>Sorteia entre Ilha Bermuda, Vale da Brasa e Terra Nova a cada partida.</p></div>
-      <button class="btn ${p.brMap === 'aleatorio' ? 'primary' : ''}" data-brmap="aleatorio">${p.brMap === 'aleatorio' ? 'Selecionado ✓' : 'Escolher'}</button></div>` +
+    '<h3 style="margin:14px 0 4px;font-size:13px;color:#f5b82e;letter-spacing:.1em">🏝️ MAPA ÚNICO: ILHA BERMUDA</h3>' +
+    `<div class="list-row"><div><b>🏝️ Ilha Bermuda</b><p>Battle Royale no mapa principal, com Parque Estrela do Sul 🎡. Contra Squad, zumbis e treino usam locais e arenas dentro da própria ilha — sem mapa separado para escolher.</p></div>
+      <span>✓</span></div>` +
     '<h3 style="margin:14px 0 4px;font-size:13px;color:#f5b82e;letter-spacing:.1em">BATTLE ROYALE — EQUIPE</h3>' +
     brModes.map(([id, label, desc]) => `<div class="list-row"><div><b>${label}</b><p>${desc}</p></div>
       <button class="btn ${p.mode === id ? 'primary' : ''}" data-mode="${id}">${p.mode === id ? 'Selecionado ✓' : 'Escolher'}</button></div>`).join('') +
@@ -2300,24 +2155,6 @@ function openModeSelect(): void {
       const d = zombieDifficultyById(p.zombieDifficulty);
       toast(`🧟 Noite dos Infectados: ${d.icon} ${d.name}`);
     }));
-  back.querySelectorAll('[data-csmap]').forEach((el) =>
-    el.addEventListener('click', () => {
-      p.csMap = (el as HTMLElement).dataset.csmap as Profile['csMap'];
-      p.gameMode = 'cs';
-      saveProfile(p); closeModal(); showLobby();
-      toast(p.csMap === 'aleatorio'
-        ? 'Contra Squad: mapa aleatório 🎲'
-        : `Contra Squad: ${csMapById(p.csMap).icon} ${csMapById(p.csMap).name}`);
-    }));
-  back.querySelectorAll('[data-brmap]').forEach((el) =>
-    el.addEventListener('click', () => {
-      p.brMap = (el as HTMLElement).dataset.brmap as Profile['brMap'];
-      p.gameMode = 'br';
-      saveProfile(p); closeModal(); showLobby();
-      toast(p.brMap === 'aleatorio'
-        ? 'Battle Royale: mapa aleatório 🎲'
-        : `Battle Royale: ${brMapById(p.brMap).icon} ${brMapById(p.brMap).name}`);
-    }));
   back.querySelectorAll('[data-mode]').forEach((el) =>
     el.addEventListener('click', () => {
       p.mode = (el as HTMLElement).dataset.mode as Profile['mode'];
@@ -2330,6 +2167,10 @@ function openModeSelect(): void {
 /* ================= PARTIDA COMPLETA (INICIAR) ================= */
 let currentMatch: Match | null = null;
 let lastSnapshot: MatchSnapshot | null = null;
+// Mapa grande (v34): marcação do jogador, zoom e centro de arrastar.
+let mapMarker: { x: number; z: number } | null = null;
+let bigMapZoom = 1;
+let bigMapCenter = { x: 57, z: 70 };
 let matchRewardApplied = false;
 let settingsReturnToPause = false;
 
@@ -2397,7 +2238,7 @@ async function startMatch(): Promise<void> {
   const brMap = gm === 'br' ? resolveBrMap(profile.brMap) : brMapById('bermuda');
   const rankedNow = profile.rankedOn && gm !== 'training' && gm !== 'zombies';
   const region = gm === 'cs'
-    ? `Contra Squad${rankedNow ? ' Ranqueado 🏆' : ''} · ${profile.csMap === 'aleatorio' ? 'Mapa aleatório 🎲' : csMapById(profile.csMap).name} · 4x4`
+    ? `Contra Squad${rankedNow ? ' Ranqueado 🏆' : ''} · arenas da Ilha Bermuda · 4x4`
     : gm === 'training' ? 'Treino de Mira · Ilha Sentosa'
     : gm === 'zombies'
       ? `🧟 Noite dos Infectados · ${zombieDifficultyById(profile.zombieDifficulty).icon} ${zombieDifficultyById(profile.zombieDifficulty).name} · cooperativo`
@@ -2434,9 +2275,7 @@ async function startMatch(): Promise<void> {
     nickname: profile.nickname, mode: profile.mode, character: profile.character,
     gameMode: profile.gameMode, brMap: brMap.id,
     trainingBest30: profile.trainingBest30, trainingBest60: profile.trainingBest60,
-    weaponSkins: activeWeaponSkins(),
-    vehicleSkin: activeVehicleSkin(),
-    csMap: profile.csMap,
+    csMap: 'aleatorio',
     rankedPoints: rankedNow ? profile.ranked.points : null,
     clanTag: profile.clan?.tag ?? '',
     zombieDifficulty: profile.zombieDifficulty,
@@ -2478,10 +2317,10 @@ function onlineIdentity(): OnlineIdentity {
     name: p.nickname,
     character: p.character,
     jacket: p.jacket,
-    outfit: activeOutfitId(),
+    outfit: 'padrao',
     backpack: activeBackpackId(),
     clanTag: p.clan?.tag ?? '',
-    weaponSkins: { ...p.weaponSkins },
+    weaponSkins: {},
   };
 }
 
@@ -2623,7 +2462,7 @@ function showOnline(): void {
               <li>📶 Precisa de <b>internet</b> nos dois aparelhos.</li>
               <li>📱 Todos com o <b>mesmo APK</b> (Parte 8).</li>
               <li>🏠 O <b>anfitrião</b> roda a partida e precisa ficar até o fim — se ele sair, a partida encerra.</li>
-              <li>🔒 Compartilhe o código <b>só com amigos</b>. Só apelido, personagem e skins trafegam — nenhuma senha.</li>
+              <li>🔒 Compartilhe o código <b>só com amigos</b>. Só apelido, personagem e mochila trafegam — nenhuma senha.</li>
               <li>👑 Online agora: <b>Battle Royale</b> (esquadrão + bots até 50), <b>Contra Squad</b> e <b>Zumbi Cooperativo</b>.</li>
               <li>📡 Algumas redes (escola, empresa, certas operadoras) podem bloquear a conexão direta entre celulares.</li>
             </ul>
@@ -2695,9 +2534,9 @@ function defaultOnlineConfig(): OnlineConfig {
   const p = profile!;
   return {
     mode: p.gameMode === 'zombies' ? 'zombies' : p.gameMode === 'cs' ? 'cs' : 'br',
-    csMap: p.csMap === 'porto' ? 'porto' : 'vilarejo',
+    csMap: 'vilarejo',
     zombieDifficulty: p.zombieDifficulty,
-    brMap: p.brMap === 'vale' || p.brMap === 'terra' || p.brMap === 'aurora' ? p.brMap : 'bermuda',
+    brMap: 'bermuda',
   };
 }
 
@@ -2817,9 +2656,9 @@ function renderOnlineDynamic(): void {
   const modeName = cfg.mode === 'br' ? '👑 Battle Royale online'
     : cfg.mode === 'cs' ? '⚔️ Contra Squad 4x4' : '🧟 Zumbi Cooperativo';
   const detail = cfg.mode === 'br'
-    ? `Mapa: ${brMapById(cfg.brMap).icon} ${brMapById(cfg.brMap).name} · esquadrão de amigos + bots até 50 jogadores`
+    ? '🏝️ Ilha Bermuda · esquadrão de amigos + bots até 50 jogadores · todos caem de Mini Uzi'
     : cfg.mode === 'cs'
-      ? `Mapa: ${cfg.csMap === 'porto' ? '⚓ Porto Tempestade' : '🏘️ Vilarejo Pochinok'} · humanos nos dois times + bots`
+      ? 'Arenas dentro da Ilha Bermuda · humanos nos dois times + bots'
       : `Porto Tempestade à noite · ${zombieDifficultyById(cfg.zombieDifficulty).icon} ${zombieDifficultyById(cfg.zombieDifficulty).name} · todos juntos + bots`;
   configEl.innerHTML = isHost ? `
     <h3>Modo da sala (você escolhe)</h3>
@@ -2828,14 +2667,9 @@ function renderOnlineDynamic(): void {
       <button class="chip-btn ${cfg.mode === 'cs' ? 'on' : ''}" data-online-mode="cs">⚔️ Contra Squad</button>
       <button class="chip-btn ${cfg.mode === 'zombies' ? 'on' : ''}" data-online-mode="zombies">🧟 Zumbi Cooperativo</button>
     </div>
-    ${cfg.mode === 'br' ? `<div class="chip-row">
-      ${BR_MAPS.map((m) => `<button class="chip-btn ${cfg.brMap === m.id ? 'on' : ''}" data-online-brmap="${m.id}">${m.icon} ${m.name}</button>`).join('')}
-    </div>` : cfg.mode === 'cs' ? `<div class="chip-row">
-      <button class="chip-btn ${cfg.csMap === 'vilarejo' ? 'on' : ''}" data-online-map="vilarejo">🏘️ Vilarejo</button>
-      <button class="chip-btn ${cfg.csMap === 'porto' ? 'on' : ''}" data-online-map="porto">⚓ Porto</button>
-    </div>` : `<div class="chip-row">
+    ${cfg.mode === 'zombies' ? `<div class="chip-row">
       ${ZOMBIE_DIFFICULTIES.map((d) => `<button class="chip-btn ${cfg.zombieDifficulty === d.id ? 'on' : ''}" data-online-diff="${d.id}">${d.icon} ${d.name}</button>`).join('')}
-    </div>`}
+    </div>` : ''}
     <p class="online-note">${detail}.</p>`
     : `<h3>Modo da sala</h3>
        <p class="online-note"><b>${modeName}</b><br>${detail}<br>O anfitrião escolhe o modo e começa a partida.</p>`;
@@ -2846,25 +2680,11 @@ function renderOnlineDynamic(): void {
         mode: (el as HTMLElement).dataset.onlineMode as OnlineConfig['mode'],
       });
     }));
-  configEl.querySelectorAll('[data-online-map]').forEach((el) =>
-    el.addEventListener('click', () => {
-      session.setConfig({
-        ...session.config,
-        csMap: (el as HTMLElement).dataset.onlineMap as OnlineConfig['csMap'],
-      });
-    }));
   configEl.querySelectorAll('[data-online-diff]').forEach((el) =>
     el.addEventListener('click', () => {
       session.setConfig({
         ...session.config,
         zombieDifficulty: (el as HTMLElement).dataset.onlineDiff as OnlineConfig['zombieDifficulty'],
-      });
-    }));
-  configEl.querySelectorAll('[data-online-brmap]').forEach((el) =>
-    el.addEventListener('click', () => {
-      session.setConfig({
-        ...session.config,
-        brMap: (el as HTMLElement).dataset.onlineBrmap as OnlineConfig['brMap'],
       });
     }));
 
@@ -2963,9 +2783,9 @@ async function startOnlineMatch(
   }
   scene.exitMatch();
   const modeLabel = config.mode === 'br'
-    ? `👑 Battle Royale online · ${brMapById(config.brMap).icon} ${brMapById(config.brMap).name} · 50 jogadores`
+    ? '👑 Battle Royale online · 🏝️ Ilha Bermuda · 50 jogadores'
     : config.mode === 'cs'
-      ? `⚔️ Contra Squad online · ${config.csMap === 'porto' ? 'Porto Tempestade' : 'Vilarejo Pochinok'}`
+      ? '⚔️ Contra Squad online · arenas da Ilha Bermuda'
       : `🧟 Zumbi Cooperativo online · ${zombieDifficultyById(config.zombieDifficulty).name}`;
   app.innerHTML = `${keyart()}
   <div class="loading" data-testid="map-loading">
@@ -3005,8 +2825,6 @@ async function startOnlineMatch(
     character: profile.character,
     gameMode: config.mode,
     brMap: config.brMap,
-    weaponSkins: activeWeaponSkins(),
-    vehicleSkin: activeVehicleSkin(),
     csMap: config.csMap,
     rankedPoints: null, // online não conta na Ranqueada local
     clanTag: profile.clan?.tag ?? '',
@@ -3637,12 +3455,9 @@ function showMatchHud(): void {
     <div class="match-banner" data-testid="match-banner"></div>
 
     <div class="hud-top-left">
-      <canvas class="minimap" data-testid="minimap" width="264" height="264"></canvas>
-      <div class="hud-chips">
-        <span class="hud-chip" data-testid="alive-chip">👥 50 vivos</span>
-        <span class="hud-chip" data-testid="kills-chip">💀 0</span>
-        <span class="hud-chip" data-testid="online-chip" style="display:none">🌐</span>
-      </div>
+      <canvas class="minimap" data-testid="minimap" width="264" height="264" title="Toque para abrir o mapa grande"></canvas>
+      <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
+      <div class="marker-chip" data-testid="marker-chip" style="display:none"></div>
       <div class="zone-label" data-testid="zone-label">Zona em breve</div>
       <div class="allies" data-testid="allies"></div>
     </div>
@@ -3688,12 +3503,31 @@ function showMatchHud(): void {
     </div>` : ''}
 
     <div class="hud-top-right">
+      <div class="counter-box" data-testid="counter-box">
+        <span data-testid="alive-chip">VIVOS <b>50</b></span>
+        <span class="kills" data-testid="kills-chip">ABATES <b>0</b></span>
+        <span data-testid="online-chip" style="display:none">🌐</span>
+      </div>
       ${settings.showFps ? '<span class="hud-chip" data-testid="fps">-- FPS</span>' : ''}
       ${profile.gameMode === 'training' ? '<button class="icon-btn" data-testid="training-toggle" aria-label="Painel do treino">🎯</button>' : ''}
       <button class="icon-btn" data-testid="pause-btn" aria-label="Pausar">⏸</button>
     </div>
 
     <div class="kill-feed" data-testid="kill-feed"></div>
+    <div class="big-map" data-testid="big-map" style="display:none">
+      <div class="big-map-head">
+        <b>🗺️ ILHA BERMUDA</b>
+        <span>Toque no mapa para marcar · arraste para mover · zoom nos botões</span>
+        <div class="big-map-actions">
+          <button data-testid="big-map-zoom-out" aria-label="Diminuir zoom">−</button>
+          <button data-testid="big-map-zoom-in" aria-label="Aumentar zoom">＋</button>
+          <button data-testid="big-map-clear">Remover marca</button>
+          <button data-testid="big-map-close">Fechar ✕</button>
+        </div>
+      </div>
+      <canvas data-testid="big-map-canvas" width="960" height="640"></canvas>
+      <div class="big-map-foot" data-testid="big-map-foot">Equipe verde · zona azul/amarela · rota do avião tracejada · sua marca amarela</div>
+    </div>
 
     <div class="phase-overlay" data-testid="phase-overlay">
       <div class="phase-card">
@@ -3716,6 +3550,7 @@ function showMatchHud(): void {
 
     <div class="hud-bottom-left">
       <div class="vitals">
+        <div class="helmet-chip" data-testid="helmet-chip">🪖 Sem capacete</div>
         <div class="shield-bar"><div data-testid="shield-fill"></div></div>
         <div class="hp-bar"><div data-testid="hp-fill"></div><span data-testid="hp-text">200</span></div>
       </div>
@@ -3776,6 +3611,72 @@ function showMatchHud(): void {
     }
   };
   bindPress('pause-btn', () => { audio.click(); openPause(); });
+  // Mapa grande: toque no minimapa abre; toque marca; arrastar move; zoom +/-
+  const bigMap = app.querySelector('[data-testid="big-map"]') as HTMLDivElement | null;
+  const bigCanvas = app.querySelector('[data-testid="big-map-canvas"]') as HTMLCanvasElement | null;
+  const openBigMap = (): void => {
+    if (!bigMap) return;
+    bigMap.style.display = 'flex';
+    if (lastSnapshot) drawBigMap(lastSnapshot);
+  };
+  app.querySelector('[data-testid="minimap"]')?.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); audio.unlock(); audio.click(); openBigMap();
+  });
+  bindPress('big-map-close', () => { if (bigMap) bigMap.style.display = 'none'; });
+  bindPress('big-map-zoom-in', () => {
+    bigMapZoom = Math.min(4, bigMapZoom * 1.4);
+    if (lastSnapshot) drawBigMap(lastSnapshot);
+  });
+  bindPress('big-map-zoom-out', () => {
+    bigMapZoom = Math.max(1, bigMapZoom / 1.4);
+    if (lastSnapshot) drawBigMap(lastSnapshot);
+  });
+  bindPress('big-map-clear', () => {
+    mapMarker = null;
+    toast('📍 Marca removida do mapa.');
+    if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
+  });
+  if (bigCanvas) {
+    let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
+    bigCanvas.addEventListener('pointerdown', (e) => {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      try { bigCanvas.setPointerCapture(e.pointerId); } catch { /* WebView antiga */ }
+    });
+    bigCanvas.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 7) drag.moved = true;
+      if (drag.moved) {
+        const r = bigCanvas.getBoundingClientRect();
+        const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+        bigMapCenter.x -= (dx / r.width) * viewW;
+        bigMapCenter.z -= (dy / r.height) * viewH;
+        drag.x = e.clientX; drag.y = e.clientY;
+        if (lastSnapshot) drawBigMap(lastSnapshot);
+      }
+    });
+    bigCanvas.addEventListener('pointerup', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const wasDrag = drag.moved;
+      drag = null;
+      if (wasDrag) return;
+      const r = bigCanvas.getBoundingClientRect();
+      const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+      const x = bigMapCenter.x + (((e.clientX - r.left) / r.width) - 0.5) * viewW;
+      const z = bigMapCenter.z + (((e.clientY - r.top) / r.height) - 0.5) * viewH;
+      mapMarker = { x: Math.round(x), z: Math.round(z) };
+      toast('📍 Ponto marcado no mapa!');
+      if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
+    });
+  }
+  // Microfone: botão movimentável no editor; voz online ainda não existe,
+  // então ele só alterna o estado visual e avisa com honestidade.
+  bindPress('mic-btn', () => {
+    const el = app.querySelector('[data-testid="mic-btn"]') as HTMLButtonElement | null;
+    const on = el?.classList.toggle('on');
+    if (el) el.textContent = on ? '🎙️' : '🔇';
+    toast(on ? '🎙️ Microfone ligado (voz online ainda não implementada)' : '🔇 Microfone desligado');
+  });
   bindPress('ready-prep-btn', () => match.markReady());
   bindPress('jump-plane-btn', () => match.jumpFromPlane());
   bindPress('chute-btn', () => match.deployChute());
@@ -4009,8 +3910,8 @@ function updateMatchHud(s: MatchSnapshot): void {
       ? `⏱️ Desafio: ${Math.ceil(s.training.challengeLeft)}s`
       : '🎯 Treino livre — painel à direita');
   } else {
-    setText('alive-chip', `👥 ${s.alive} vivos`);
-    setText('kills-chip', `💀 ${s.kills}`);
+    setText('alive-chip', `VIVOS ${s.alive}`);
+    setText('kills-chip', `ABATES ${s.kills}`);
     setText('zone-label', s.zone.outside ? '⚠️ FORA DA ZONA!' : s.zone.label);
   }
   updateModePanels(s, hud);
@@ -4037,7 +3938,7 @@ function updateMatchHud(s: MatchSnapshot): void {
     }
   }
   setText('grenade-count', String(s.grenades));
-  setText('wall-count', String(s.walls));
+  setText('wall-count', `${s.walls}/4`);
   const swimControls = hud.querySelector('[data-testid="swim-controls"]') as HTMLDivElement | null;
   if (swimControls) swimControls.style.display = s.swimming ? 'flex' : 'none';
   const oxygenFill = hud.querySelector('[data-testid="oxygen-fill"]') as HTMLDivElement | null;
@@ -4045,7 +3946,8 @@ function updateMatchHud(s: MatchSnapshot): void {
     oxygenFill.style.width = `${s.oxygen}%`;
     oxygenFill.style.background = s.oxygen > 35 ? '#38bdf8' : '#ef4444';
   }
-  setText('wall-timer', s.wallRechargeLeft > 0 ? `+1 em ${s.wallRechargeLeft}s` : 'cheia');
+  setText('wall-timer', s.wallRechargeLeft > 0 ? `🧊 +1 em ${s.wallRechargeLeft}s` : '🧊 cheio');
+  setText('helmet-chip', s.helmetLevel > 0 ? `🪖 Capacete Nv.${s.helmetLevel}` : '🪖 Sem capacete');
   setText('scope-chip', s.scopeLabel);
   const scopeOverlay = hud.querySelector('[data-testid="scope-overlay"]') as HTMLDivElement | null;
   if (scopeOverlay) {
@@ -4072,7 +3974,7 @@ function updateMatchHud(s: MatchSnapshot): void {
     if (!slotEl) continue;
     const slot = s.slots[i];
     setHudHtml(slotEl, slot
-      ? `<span class="slot-icon">${slot.icon}</span><span class="slot-info"><b>${esc(slot.name)}</b><small>${slot.ammo} / ${slot.reserve}${slot.skinName && slot.skin !== 'padrao' ? ` · ${esc(slot.skinName)}` : ''}</small></span>`
+      ? `<span class="slot-icon">${slot.icon}</span><span class="slot-info"><b>${esc(slot.name)}</b><small>${slot.ammo} / ${slot.reserve}</small></span>`
       : `<span class="slot-icon">▢</span><span class="slot-info"><b>${i === 0 ? 'Primária' : 'Secundária'}</b><small class="empty">vazio</small></span>`);
     slotEl.classList.toggle('on', s.activeSlot === i && Boolean(slot));
   }
@@ -4228,6 +4130,16 @@ function updateMatchHud(s: MatchSnapshot): void {
   setText('compass-text', `${cardinals[Math.round(heading / 45) % 8]} · ${Math.round(heading)}°`);
 
   drawMinimap(s);
+  const bigMapEl = hud.querySelector('[data-testid="big-map"]') as HTMLDivElement | null;
+  if (bigMapEl && bigMapEl.style.display !== 'none') drawBigMap(s);
+  const markerChip = hud.querySelector('[data-testid="marker-chip"]') as HTMLDivElement | null;
+  if (markerChip) {
+    if (mapMarker) {
+      const dist = Math.round(Math.hypot(mapMarker.x - s.player.x, mapMarker.z - s.player.z));
+      markerChip.style.display = '';
+      markerChip.textContent = `📍 Marca a ${dist}m`;
+    } else markerChip.style.display = 'none';
+  }
 }
 
 let buyPanelSignature = '';
@@ -4359,6 +4271,88 @@ function updateModePanels(s: MatchSnapshot, hud: Element): void {
   }
 }
 
+function drawBigMap(s: MatchSnapshot): void {
+  const canvas = app.querySelector('[data-testid="big-map-canvas"]') as HTMLCanvasElement | null;
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return;
+  const W = canvas.width; const H = canvas.height;
+  const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+  const minX = bigMapCenter.x - viewW / 2; const maxX = bigMapCenter.x + viewW / 2;
+  const minZ = bigMapCenter.z - viewH / 2; const maxZ = bigMapCenter.z + viewH / 2;
+  const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
+  const pz = (z: number): number => ((z - minZ) / (maxZ - minZ)) * H;
+  const scaleX = W / (maxX - minX);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#155e86'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#3f7d3a';
+  ctx.beginPath(); ctx.ellipse(px(10), pz(80), 330 * scaleX, 300 * scaleX, 0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#4c8a44';
+  ctx.beginPath(); ctx.ellipse(px(48), pz(330), 95 * scaleX, 80 * scaleX, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(px(330), pz(346), 190 * scaleX, 82 * scaleX, 0, 0, Math.PI * 2); ctx.fill();
+  // locais nomeados
+  ctx.textAlign = 'center';
+  for (const poi of s.brMap.pois) {
+    ctx.fillStyle = 'rgba(255,255,255,.95)';
+    ctx.beginPath(); ctx.arc(px(poi.x), pz(poi.z), 4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '700 13px sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 3;
+    ctx.strokeText(poi.name, px(poi.x), pz(poi.z) - 9);
+    ctx.fillText(poi.name, px(poi.x), pz(poi.z) - 9);
+  }
+  ctx.font = '22px sans-serif'; ctx.fillText('🎡', px(408), pz(346) + 7);
+  // zona atual e próxima
+  if (s.gameMode === 'br') {
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(px(s.zone.x), pz(s.zone.z), s.zone.radius * scaleX, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(px(s.zone.tx), pz(s.zone.tz), s.zone.tradius * scaleX, 0, Math.PI * 2); ctx.stroke();
+  }
+  // rota do avião
+  if (s.plane) {
+    const pl = s.plane;
+    ctx.strokeStyle = 'rgba(250,204,21,.9)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(px(pl.x - pl.dirX * 560), pz(pl.z - pl.dirZ * 560));
+    ctx.lineTo(px(pl.x + pl.dirX * 560), pz(pl.z + pl.dirZ * 560));
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '26px sans-serif'; ctx.fillText('✈️', px(pl.x), pz(pl.z) + 9);
+    ctx.font = '18px sans-serif';
+    for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 6);
+  }
+  // equipe
+  for (const ally of s.allies) {
+    ctx.fillStyle = ally.downed ? '#ef4444' : '#4ade80';
+    ctx.strokeStyle = '#052e12'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px(ally.x), pz(ally.z), 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.font = '700 12px sans-serif'; ctx.fillStyle = '#fff';
+    ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3;
+    ctx.strokeText(ally.name, px(ally.x), pz(ally.z) - 13);
+    ctx.fillText(ally.name, px(ally.x), pz(ally.z) - 13);
+  }
+  if (s.airdrop) { ctx.font = '24px sans-serif'; ctx.fillText('📦', px(s.airdrop.x), pz(s.airdrop.z) + 8); }
+  // marca + linha
+  if (mapMarker) {
+    ctx.strokeStyle = 'rgba(250,204,21,.9)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(px(s.player.x), pz(s.player.z));
+    ctx.lineTo(px(mapMarker.x), pz(mapMarker.z)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '34px sans-serif'; ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 12);
+  }
+  // jogador
+  const cx = px(s.player.x); const cy = pz(s.player.z);
+  const ang = Math.atan2(-Math.cos(s.player.yaw), -Math.sin(s.player.yaw));
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
+  ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-11, -9); ctx.lineTo(-11, 9); ctx.closePath();
+  ctx.fill(); ctx.stroke(); ctx.restore();
+  const foot = app.querySelector('[data-testid="big-map-foot"]');
+  if (foot) {
+    const dist = mapMarker
+      ? ` · 📍 marca a ${Math.round(Math.hypot(mapMarker.x - s.player.x, mapMarker.z - s.player.z))}m` : '';
+    foot.textContent = `Zoom ${bigMapZoom.toFixed(1)}x · equipe verde · zona azul/amarela · rota tracejada${dist}`;
+  }
+}
+
 function drawMinimap(s: MatchSnapshot): void {
   const canvas = app.querySelector('[data-testid="minimap"]') as HTMLCanvasElement | null;
   const ctx = canvas?.getContext('2d');
@@ -4375,25 +4369,21 @@ function drawMinimap(s: MatchSnapshot): void {
         : { minX: 140, maxX: 270, minZ: 36, maxZ: 188 })
     : s.gameMode === 'training'
       ? { minX: 0, maxX: 100, minZ: 264, maxZ: 380 }
-      : s.brMap.id === 'vale'
-        ? { minX: -330, maxX: 390, minZ: -280, maxZ: 250 }
-        : s.brMap.id === 'terra'
-          ? { minX: -340, maxX: 400, minZ: -290, maxZ: 260 }
-          : { minX: -430, maxX: 545, minZ: -330, maxZ: 470 };
+      : { minX: -430, maxX: 545, minZ: -330, maxZ: 470 }; // Ilha Bermuda
   const { minX, maxX, minZ, maxZ } = bounds;
   const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
   const pz = (z: number): number => ((z - minZ) / (maxZ - minZ)) * H;
   const scaleX = W / (maxX - minX);
 
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = s.brMap.id === 'vale' ? '#3a2418' : s.brMap.id === 'terra' ? '#0c4a6e' : '#155e86';
+  ctx.fillStyle = '#155e86';
   ctx.fillRect(0, 0, W, H);
-  // massa de terra aproximada da ilha / do vale
-  ctx.fillStyle = s.brMap.id === 'vale' ? '#7a5230' : s.brMap.id === 'terra' ? '#4ade80' : '#3f7d3a';
+  // massa de terra aproximada da Ilha Bermuda
+  ctx.fillStyle = '#3f7d3a';
   ctx.beginPath();
   ctx.ellipse(px(10), pz(80), 330 * scaleX, 300 * scaleX, 0.25, 0, Math.PI * 2);
   ctx.fill();
-  if (s.brMap.id === 'bermuda') {
+  {
     ctx.fillStyle = '#4c8a44';
     ctx.beginPath();
     ctx.ellipse(px(48), pz(330), 95 * scaleX, 80 * scaleX, 0, 0, Math.PI * 2);
@@ -4514,6 +4504,20 @@ function drawMinimap(s: MatchSnapshot): void {
     ctx.arc(px(r.x), pz(r.z), 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
+  // marca do jogador (mapa grande) + linha até ela
+  if (mapMarker) {
+    ctx.strokeStyle = 'rgba(250,204,21,.8)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px(s.player.x), pz(s.player.z));
+    ctx.lineTo(px(mapMarker.x), pz(mapMarker.z));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 5);
   }
   // jogador (seta na direção da mira)
   const cx = px(s.player.x);

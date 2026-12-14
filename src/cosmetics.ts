@@ -1,9 +1,11 @@
-// Parte 5: skins (arma/veículo/personagem) + eventos temporários.
-// Lógica pura e testável em Node; tudo original, cosmético e sem dinheiro real.
+// v34: limpeza geral — SEM skins (personagem, arma ou veículo).
+// Personagem usa a roupa padrão atual; equipamento é capacete
+// nível 1/2/3 (loot na partida) e mochila realista nível 1/2/3.
+// Lógica pura e testável em Node; tudo original, sem dinheiro real.
 import { dayKey, weekKey } from './progression.ts';
 import type { WeaponId } from './matchLogic.ts';
 
-/* ---------------- Skins de arma ---------------- */
+/* ---------------- Arma sem skin (só o padrão) ---------------- */
 export type SkinRarity = 'comum' | 'raro' | 'epico' | 'lendario';
 export const RARITY_LABEL: Record<SkinRarity, string> = {
   comum: 'Comum', raro: 'Raro', epico: 'Épico', lendario: 'Lendário',
@@ -27,129 +29,9 @@ export interface WeaponSkinDef {
 
 export const WEAPON_SKINS: WeaponSkinDef[] = [
   {
-    id: 'padrao', name: 'Padrão da Ilha', icon: '🔫', desc: 'Visual original da arma.',
+    id: 'padrao', name: 'Arma Original', icon: '🔫', desc: 'A arma realista do jogo, sem skin.',
     priceCoins: 0, priceGems: 0, body: 0x334155, accent: 0x111827,
     emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#475569,#1e293b)',
-  },
-  {
-    id: 'dourada', name: 'Dourada Real', icon: '👑', desc: 'Banho de ouro com detalhes brilhantes.',
-    priceCoins: 2500, priceGems: 0, body: 0xd97706, accent: 0xfacc15,
-    emissive: 0x92400e, emissiveIntensity: 0.35, css: 'linear-gradient(135deg,#facc15,#b45309)',
-  },
-  {
-    id: 'neon', name: 'Neon Tempestade', icon: '💜', desc: 'Roxo elétrico com faixa ciano que brilha.',
-    priceCoins: 1800, priceGems: 0, body: 0x4c1d95, accent: 0x22d3ee,
-    emissive: 0x7c3aed, emissiveIntensity: 0.7, css: 'linear-gradient(135deg,#7c3aed,#22d3ee)',
-  },
-  {
-    id: 'camo', name: 'Camuflagem Selva', icon: '🌿', desc: 'Verdes da mata para sumir na ilha.',
-    priceCoins: 1200, priceGems: 0, body: 0x3f6212, accent: 0x1a2e05,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#65a30d,#365314 55%,#1a2e05)',
-  },
-  {
-    id: 'magma', name: 'Magma Vivo', icon: '🌋', desc: 'Rocha negra cortada por lava incandescente.',
-    priceCoins: 0, priceGems: 180, body: 0x1c1917, accent: 0xf97316,
-    emissive: 0xea580c, emissiveIntensity: 0.9, css: 'linear-gradient(135deg,#292524,#ea580c 70%,#facc15)',
-  },
-  {
-    id: 'gelo', name: 'Gelo Eterno', icon: '❄️', desc: 'Cristal azul da Parede Tempestade.',
-    priceCoins: 0, priceGems: 150, body: 0x7dd3fc, accent: 0xe0f2fe,
-    emissive: 0x0284c7, emissiveIntensity: 0.55, css: 'linear-gradient(135deg,#e0f2fe,#38bdf8 60%,#0369a1)',
-  },
-  {
-    id: 'galaxia', name: 'Galáxia Bermuda', icon: '🌌', desc: 'Céu noturno com estrelas e nebulosa rosa.',
-    priceCoins: 0, priceGems: 260, body: 0x1e1b4b, accent: 0xec4899,
-    emissive: 0x6366f1, emissiveIntensity: 0.65, css: 'linear-gradient(135deg,#1e1b4b,#7c3aed 55%,#ec4899)',
-  },
-  {
-    id: 'aurora', name: 'Aurora do Festival', icon: '🎆',
-    desc: 'Exclusiva do Festival Contra Squad (evento semanal).',
-    priceCoins: 0, priceGems: 0, eventOnly: true, body: 0x134e4a, accent: 0x5eead4,
-    emissive: 0x14b8a6, emissiveIntensity: 0.85, css: 'linear-gradient(135deg,#134e4a,#2dd4bf 55%,#a78bfa)',
-  },
-  {
-    id: 'brasa-viva', name: 'Brasa Viva', icon: '🔥', rarity: 'epico', sizeKb: 14,
-    desc: 'Cinza do Vale da Brasa com veios de fogo. Skin original da Parte 11.',
-    priceCoins: 2400, priceGems: 0, body: 0x292524, accent: 0xf97316,
-    emissive: 0xc2410c, emissiveIntensity: 0.75, css: 'linear-gradient(135deg,#1c1917,#ea580c 65%,#fde68a)',
-  },
-  {
-    id: 'sombra-ninja', name: 'Sombra Ninja', icon: '🥷', rarity: 'raro', sizeKb: 11,
-    desc: 'Preto fosco com faixa vermelha, feita para o Ninja da Névoa.',
-    priceCoins: 1600, priceGems: 0, body: 0x111827, accent: 0xdc2626,
-    emissive: 0x7f1d1d, emissiveIntensity: 0.35, css: 'linear-gradient(135deg,#030712,#374151 60%,#dc2626)',
-  },
-  {
-    id: 'tesouro-pirata', name: 'Tesouro Pirata', icon: '🏴‍☠️', rarity: 'lendario', sizeKb: 16,
-    desc: 'Madeira escura, latão dourado e mapa do tesouro gravado.',
-    priceCoins: 3200, priceGems: 0, body: 0x78350f, accent: 0xfacc15,
-    emissive: 0x92400e, emissiveIntensity: 0.4, css: 'linear-gradient(135deg,#451a03,#b45309 55%,#facc15)',
-  },
-  {
-    id: 'orbita-zero', name: 'Órbita Zero', icon: '🛰️', rarity: 'epico', sizeKb: 14,
-    desc: 'Branco espacial com painéis solares azuis e luzes de navegação.',
-    priceCoins: 0, priceGems: 170, body: 0xe2e8f0, accent: 0x2563eb,
-    emissive: 0x38bdf8, emissiveIntensity: 0.6, css: 'linear-gradient(135deg,#f8fafc,#38bdf8 55%,#1e3a8a)',
-  },
-  {
-    id: 'trovao-azul', name: 'Trovão Azul', icon: '⚡', rarity: 'epico', sizeKb: 13,
-    desc: 'Azul elétrico cortado por um raio branco que brilha ao atirar.',
-    priceCoins: 2300, priceGems: 0, body: 0x1e3a8a, accent: 0xfacc15,
-    emissive: 0x2563eb, emissiveIntensity: 0.7, css: 'linear-gradient(135deg,#172554,#2563eb 55%,#facc15)',
-  },
-  {
-    id: 'veneno-verde', name: 'Veneno Verde', icon: '🧪', rarity: 'epico', sizeKb: 13,
-    desc: 'Preto fosco com veios verde-ácido que brilham no escuro. Original da Parte 15.',
-    priceCoins: 2350, priceGems: 0, body: 0x14532d, accent: 0xa3e635,
-    emissive: 0x65a30d, emissiveIntensity: 0.75, css: 'linear-gradient(135deg,#052e16,#16a34a 55%,#d9f99d)',
-  },
-  {
-    id: 'ouro-negro', name: 'Ouro Negro', icon: '🖤', rarity: 'lendario', sizeKb: 16,
-    desc: 'Preto ônix com filetes de ouro e brilho quente no cano.',
-    priceCoins: 3400, priceGems: 0, body: 0x0c0a09, accent: 0xf59e0b,
-    emissive: 0xb45309, emissiveIntensity: 0.55, css: 'linear-gradient(135deg,#000000,#44403c 55%,#f59e0b)',
-  },
-  {
-    id: 'rosa-choque', name: 'Rosa Choque', icon: '🌸', rarity: 'raro', sizeKb: 11,
-    desc: 'Rosa neon com detalhes brancos, impossível passar despercebido.',
-    priceCoins: 1500, priceGems: 0, body: 0xec4899, accent: 0xffffff,
-    emissive: 0xdb2777, emissiveIntensity: 0.5, css: 'linear-gradient(135deg,#fdf2f8,#ec4899 60%,#831843)',
-  },
-  {
-    id: 'sakura-samurai', name: 'Sakura Samurai', icon: '🌸', rarity: 'lendario', sizeKb: 16,
-    desc: 'Laca vermelha com flores de cerejeira e fio dourado. Original da Parte 16.',
-    priceCoins: 3500, priceGems: 0, body: 0x7f1d1d, accent: 0xfbcfe8,
-    emissive: 0xbe185d, emissiveIntensity: 0.5, css: 'linear-gradient(135deg,#450a0a,#dc2626 55%,#fbcfe8)',
-  },
-  {
-    id: 'areia-farao', name: 'Areia do Faraó', icon: '🏺', rarity: 'epico', sizeKb: 14,
-    desc: 'Dourado fosco com hieróglifos turquesa gravados no corpo da arma.',
-    priceCoins: 2450, priceGems: 0, body: 0xb45309, accent: 0x14b8a6,
-    emissive: 0x0f766e, emissiveIntensity: 0.45, css: 'linear-gradient(135deg,#451a03,#f59e0b 55%,#14b8a6)',
-  },
-  {
-    id: 'carbono-tatico', name: 'Carbono Tático', icon: '🖤', rarity: 'epico', sizeKb: 13,
-    desc: 'Fibra de carbono fosca com detalhes em aço escovado. Skin realista v26.',
-    priceCoins: 2200, priceGems: 0, body: 0x17191c, accent: 0x9ca3af,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#09090b,#3f3f46 55%,#d4d4d8)',
-  },
-  {
-    id: 'areia-tatica', name: 'Areia Tática', icon: '🏜️', rarity: 'raro', sizeKb: 11,
-    desc: 'Tan deserto gasto de uso, igual equipamento de verdade.',
-    priceCoins: 1400, priceGems: 0, body: 0xb49a6a, accent: 0x6b543a,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#e7d8b7,#b49a6a 55%,#6b543a)',
-  },
-  {
-    id: 'verde-militar', name: 'Verde Militar', icon: '🪖', rarity: 'raro', sizeKb: 11,
-    desc: 'Verde oliva fosco com coronha e punho em borracha negra.',
-    priceCoins: 1400, priceGems: 0, body: 0x4b5320, accent: 0x23262a,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#808000,#4b5320 55%,#1a1d21)',
-  },
-  {
-    id: 'aco-escovado', name: 'Aço Escovado', icon: '🔩', rarity: 'lendario', sizeKb: 15,
-    desc: 'Metal claro escovado com parafusos e trilho em grafite.',
-    priceCoins: 0, priceGems: 190, body: 0x9aa3ad, accent: 0x2b3036,
-    emissive: 0x111827, emissiveIntensity: 0.12, css: 'linear-gradient(135deg,#f3f4f6,#9aa3ad 55%,#374151)',
   },
 ];
 
@@ -157,7 +39,7 @@ export function weaponSkinById(id: string | undefined): WeaponSkinDef {
   return WEAPON_SKINS.find((s) => s.id === id) ?? WEAPON_SKINS[0];
 }
 
-/* ---------------- Skins de veículo ---------------- */
+/* ---------------- Veículo sem skin (só o padrão) ---------------- */
 export interface VehicleSkinDef {
   rarity?: SkinRarity;
   sizeKb?: number;
@@ -176,88 +58,9 @@ export interface VehicleSkinDef {
 
 export const VEHICLE_SKINS: VehicleSkinDef[] = [
   {
-    id: 'padrao', name: 'Pintura Original', icon: '🚗', desc: 'Cor de fábrica de cada veículo.',
+    id: 'padrao', name: 'Pintura Original', icon: '🚗', desc: 'Cor de fábrica de cada veículo, sem skin.',
     priceCoins: 0, priceGems: 0, body: 0x64748b, accent: 0x111827,
     emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#94a3b8,#475569)',
-  },
-  {
-    id: 'chamas', name: 'Chamas da Ilha', icon: '🔥', desc: 'Vermelho e laranja pegando fogo.',
-    priceCoins: 2000, priceGems: 0, body: 0xb91c1c, accent: 0xf97316,
-    emissive: 0x7c2d12, emissiveIntensity: 0.4, css: 'linear-gradient(135deg,#dc2626,#f97316 65%,#facc15)',
-  },
-  {
-    id: 'neon-roxo', name: 'Neon Roxo', icon: '💜', desc: 'Roxo noturno com brilho ciano.',
-    priceCoins: 1600, priceGems: 0, body: 0x5b21b6, accent: 0x22d3ee,
-    emissive: 0x6d28d9, emissiveIntensity: 0.55, css: 'linear-gradient(135deg,#6d28d9,#22d3ee)',
-  },
-  {
-    id: 'selva', name: 'Camuflagem Selva', icon: '🌿', desc: 'Verde militar para atravessar a mata.',
-    priceCoins: 1300, priceGems: 0, body: 0x3f6212, accent: 0x1a2e05,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#65a30d,#365314 60%,#1a2e05)',
-  },
-  {
-    id: 'dourado', name: 'Dourado Lendário', icon: '👑', desc: 'Para chegar no lobby chamando atenção.',
-    priceCoins: 0, priceGems: 200, body: 0xd97706, accent: 0xfff7cc,
-    emissive: 0x92400e, emissiveIntensity: 0.35, css: 'linear-gradient(135deg,#fde68a,#d97706)',
-  },
-  {
-    id: 'oceano', name: 'Oceano Profundo', icon: '🌊', desc: 'Azul do mar com espuma branca — perfeito no barco.',
-    priceCoins: 0, priceGems: 120, body: 0x0369a1, accent: 0xe0f2fe,
-    emissive: 0x075985, emissiveIntensity: 0.3, css: 'linear-gradient(135deg,#38bdf8,#0369a1 65%,#082f49)',
-  },
-  {
-    id: 'cromo-robo', name: 'Cromo Robô', icon: '🤖', rarity: 'epico', sizeKb: 13,
-    desc: 'Metal espelhado com faixas ciano do Robô Tempestade.',
-    priceCoins: 2100, priceGems: 0, body: 0x94a3b8, accent: 0x22d3ee,
-    emissive: 0x0891b2, emissiveIntensity: 0.5, css: 'linear-gradient(135deg,#e2e8f0,#64748b 55%,#22d3ee)',
-  },
-  {
-    id: 'areia-deserto', name: 'Areia do Deserto', icon: '🏜️', rarity: 'raro', sizeKb: 11,
-    desc: 'Bege de expedição com detalhes marrom-couro.',
-    priceCoins: 1400, priceGems: 0, body: 0xd6b25e, accent: 0x92400e,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#fde68a,#d97706 60%,#78350f)',
-  },
-  {
-    id: 'cavaleiro-aurora-carro', name: 'Aurora do Cavaleiro', icon: '🛡️', rarity: 'lendario', sizeKb: 15,
-    desc: 'Prata polida com escudo dourado no capô.',
-    priceCoins: 3000, priceGems: 0, body: 0xcbd5e1, accent: 0xf59e0b,
-    emissive: 0xb45309, emissiveIntensity: 0.35, css: 'linear-gradient(135deg,#f1f5f9,#94a3b8 55%,#f59e0b)',
-  },
-  {
-    id: 'viatura-neon', name: 'Viatura Neon', icon: '🚓', rarity: 'epico', sizeKb: 13,
-    desc: 'Preto e branco com faixa neon azul/vermelha de patrulha da ilha.',
-    priceCoins: 2200, priceGems: 0, body: 0xf8fafc, accent: 0x1d4ed8,
-    emissive: 0x2563eb, emissiveIntensity: 0.45, css: 'linear-gradient(135deg,#f8fafc,#1e293b 55%,#dc2626)',
-  },
-  {
-    id: 'lava-viva-carro', name: 'Lava Viva', icon: '🌋', rarity: 'lendario', sizeKb: 15,
-    desc: 'Basalto negro cortado por lava do Vale da Brasa.',
-    priceCoins: 3100, priceGems: 0, body: 0x1c1917, accent: 0xea580c,
-    emissive: 0xc2410c, emissiveIntensity: 0.7, css: 'linear-gradient(135deg,#0c0a09,#7c2d12 55%,#f97316)',
-  },
-  {
-    id: 'taxi-ilha', name: 'Táxi da Ilha', icon: '🚕', rarity: 'raro', sizeKb: 11,
-    desc: 'Amarelo táxi com faixa preta quadriculada, clássico das ruas da ilha.',
-    priceCoins: 1450, priceGems: 0, body: 0xfacc15, accent: 0x111827,
-    emissive: 0x000000, emissiveIntensity: 0, css: 'linear-gradient(135deg,#fef08a,#facc15 60%,#111827)',
-  },
-  {
-    id: 'resgate-vermelho', name: 'Resgate Vermelho', icon: '🚒', rarity: 'epico', sizeKb: 13,
-    desc: 'Vermelho bombeiro com faixas brancas refletivas.',
-    priceCoins: 2150, priceGems: 0, body: 0xb91c1c, accent: 0xffffff,
-    emissive: 0x7f1d1d, emissiveIntensity: 0.3, css: 'linear-gradient(135deg,#fee2e2,#dc2626 60%,#7f1d1d)',
-  },
-  {
-    id: 'aviao-caca-carro', name: 'Caça da Ilha', icon: '✈️', rarity: 'epico', sizeKb: 13,
-    desc: 'Cinza de caça com faixas azuis e estrela no capô, do Piloto Ás.',
-    priceCoins: 2250, priceGems: 0, body: 0x64748b, accent: 0x2563eb,
-    emissive: 0x1d4ed8, emissiveIntensity: 0.4, css: 'linear-gradient(135deg,#e2e8f0,#64748b 55%,#2563eb)',
-  },
-  {
-    id: 'floresta-guardiao', name: 'Floresta do Guardião', icon: '🌲', rarity: 'raro', sizeKb: 11,
-    desc: 'Verde musgo com folhas douradas, para atravessar a mata sem ser visto.',
-    priceCoins: 1500, priceGems: 0, body: 0x365314, accent: 0xfacc15,
-    emissive: 0x3f6212, emissiveIntensity: 0.3, css: 'linear-gradient(135deg,#052e16,#65a30d 55%,#facc15)',
   },
 ];
 
@@ -265,7 +68,7 @@ export function vehicleSkinById(id: string | undefined): VehicleSkinDef {
   return VEHICLE_SKINS.find((s) => s.id === id) ?? VEHICLE_SKINS[0];
 }
 
-/* ---------------- Visuais de personagem (roupas) ---------------- */
+/* ---------------- Personagem sem skin (roupa padrão) ---------------- */
 export interface OutfitDef {
   id: string;
   name: string;
@@ -278,181 +81,36 @@ export interface OutfitDef {
   css: string;
   rarity?: SkinRarity;
   sizeKb?: number;
-  style?: OutfitStyle; // peças 3D extras no personagem
 }
-export type OutfitStyle =
-  | 'robo' | 'guerreiro' | 'ninja' | 'astronauta' | 'pirata'
-  | 'cavaleiro' | 'dj-neon' | 'deserto'
-  | 'bombeiro' | 'mergulhador' | 'cowboy' | 'espiao'
-  | 'viking' | 'medico' | 'gladiador' | 'ciborgue'
-  | 'samurai' | 'farao' | 'piloto' | 'guardiao'
-  | 'capitao' | 'neon' | 'sol';
-
 export const OUTFITS: OutfitDef[] = [
   {
-    id: 'padrao', name: 'Visual do Personagem', icon: '🧍', desc: 'A jaqueta escolhida no perfil.',
-    priceCoins: 0, priceGems: 0, color: 0x7c3aed, accent: 0x22d3ee,
-    css: 'linear-gradient(135deg,#7c3aed,#22d3ee)',
-  },
-  {
-    id: 'capitao-porto', name: 'Capitão do Porto', icon: '⚓',
-    desc: 'Casaco azul-marinho com detalhes laranja do Porto Tempestade.',
-    priceCoins: 1500, priceGems: 0, color: 0x1e3a5f, accent: 0xf97316, style: 'capitao',
-    css: 'linear-gradient(135deg,#1e3a5f,#f97316)',
-  },
-  {
-    id: 'noite-neon', name: 'Noite Neon', icon: '🌃',
-    desc: 'Preto absoluto com neon rosa — estilo de quem joga de madrugada.',
-    priceCoins: 0, priceGems: 140, color: 0x111827, accent: 0xec4899, style: 'neon',
-    css: 'linear-gradient(135deg,#111827,#ec4899)',
-  },
-  {
-    id: 'robo-tempestade', name: 'Robô Tempestade', icon: '🤖',
-    desc: 'Capacete metálico com visor ciano, núcleo de energia no peito e ombreiras de aço. Skin original da Ilha.',
-    priceCoins: 2200, priceGems: 0, color: 0x334155, accent: 0x22d3ee, style: 'robo',
-    css: 'linear-gradient(135deg,#0f172a,#22d3ee 70%,#e0f2fe)',
-  },
-  {
-    id: 'guerreiro-ilha', name: 'Guerreiro da Ilha', icon: '⚔️',
-    desc: 'Capuz, ombreiras douradas, faixa de batalha e capa curta. Skin original da Ilha.',
-    priceCoins: 2000, priceGems: 0, color: 0x7f1d1d, accent: 0xf59e0b, style: 'guerreiro',
-    css: 'linear-gradient(135deg,#450a0a,#b91c1c 55%,#f59e0b)',
-  },
-  {
-    id: 'guarda-sol', name: 'Guarda do Sol', icon: '☀️',
-    desc: 'Amarelo e branco de praia, para pousar brilhando.',
-    priceCoins: 1100, priceGems: 0, color: 0xf59e0b, accent: 0xffffff, style: 'sol',
-    css: 'linear-gradient(135deg,#fbbf24,#fff7ed)',
-  },
-  {
-    id: 'ninja-nevoa', name: 'Ninja da Névoa', icon: '🥷', rarity: 'epico', sizeKb: 22,
-    desc: 'Capuz e máscara pretos, faixa vermelha e katana nas costas. Original da Ilha.',
-    priceCoins: 2600, priceGems: 0, color: 0x111827, accent: 0xdc2626, style: 'ninja',
-    css: 'linear-gradient(135deg,#030712,#1f2937 55%,#dc2626)',
-  },
-  {
-    id: 'astronauta-orbital', name: 'Astronauta Orbital', icon: '👨‍🚀', rarity: 'lendario', sizeKb: 26,
-    desc: 'Capacete com viseira dourada, mochila de oxigênio e traje branco espacial.',
-    priceCoins: 3400, priceGems: 0, color: 0xe2e8f0, accent: 0x2563eb, style: 'astronauta',
-    css: 'linear-gradient(135deg,#f8fafc,#93c5fd 55%,#1e3a8a)',
-  },
-  {
-    id: 'pirata-tempestade', name: 'Pirata da Tempestade', icon: '🏴‍☠️', rarity: 'epico', sizeKb: 23,
-    desc: 'Chapéu de capitão, tapa-olho, casaco vinho e cinto de moedas de ouro.',
-    priceCoins: 2500, priceGems: 0, color: 0x7f1d1d, accent: 0xfacc15, style: 'pirata',
-    css: 'linear-gradient(135deg,#450a0a,#991b1b 55%,#facc15)',
-  },
-  {
-    id: 'cavaleiro-aurora', name: 'Cavaleiro da Aurora', icon: '🛡️', rarity: 'lendario', sizeKb: 25,
-    desc: 'Armadura prateada, elmo com pluma azul e escudo dourado nas costas.',
-    priceCoins: 3300, priceGems: 0, color: 0x94a3b8, accent: 0xf59e0b, style: 'cavaleiro',
-    css: 'linear-gradient(135deg,#e2e8f0,#64748b 55%,#f59e0b)',
-  },
-  {
-    id: 'dj-neon-2', name: 'DJ Neon da Ilha', icon: '🎧', rarity: 'raro', sizeKb: 20,
-    desc: 'Jaqueta preta com faixas neon rosa/ciano, fone gigante e óculos espelhados.',
-    priceCoins: 1900, priceGems: 0, color: 0x111827, accent: 0xec4899, style: 'dj-neon',
-    css: 'linear-gradient(135deg,#111827,#ec4899 55%,#22d3ee)',
-  },
-  {
-    id: 'soldado-deserto', name: 'Soldado do Deserto', icon: '🏜️', rarity: 'raro', sizeKb: 19,
-    desc: 'Uniforme areia, lenço no pescoço, óculos de areia e mochila de expedição.',
-    priceCoins: 1700, priceGems: 0, color: 0xd6b25e, accent: 0x92400e, style: 'deserto',
-    css: 'linear-gradient(135deg,#fde68a,#d97706 60%,#78350f)',
-  },
-  {
-    id: 'bombeiro-ilha', name: 'Bombeiro da Ilha', icon: '🚒', rarity: 'raro', sizeKb: 21,
-    desc: 'Capacete vermelho, casaco com faixas refletivas e cilindro nas costas. Original da Ilha.',
-    priceCoins: 1800, priceGems: 0, color: 0x991b1b, accent: 0xfacc15, style: 'bombeiro',
-    css: 'linear-gradient(135deg,#7f1d1d,#dc2626 55%,#facc15)',
-  },
-  {
-    id: 'mergulhador-abyss', name: 'Mergulhador do Abismo', icon: '🤿', rarity: 'epico', sizeKb: 24,
-    desc: 'Roupa de mergulho azul-petróleo, máscara, snorkel e tanque de oxigênio.',
-    priceCoins: 2700, priceGems: 0, color: 0x0e3a4a, accent: 0x22d3ee, style: 'mergulhador',
-    css: 'linear-gradient(135deg,#082f49,#0e7490 55%,#22d3ee)',
-  },
-  {
-    id: 'cowboy-sertao', name: 'Cowboy do Sertão', icon: '🤠', rarity: 'raro', sizeKb: 20,
-    desc: 'Chapéu de couro, lenço vermelho, colete e coldre na cintura.',
-    priceCoins: 1750, priceGems: 0, color: 0x92400e, accent: 0xdc2626, style: 'cowboy',
-    css: 'linear-gradient(135deg,#451a03,#b45309 55%,#dc2626)',
-  },
-  {
-    id: 'viking-gelo', name: 'Viking do Gelo', icon: '🪓', rarity: 'epico', sizeKb: 24,
-    desc: 'Capacete com chifres, pele de urso, barba trançada e machado nas costas. Original da Ilha.',
-    priceCoins: 2750, priceGems: 0, color: 0x334155, accent: 0x7dd3fc, style: 'viking',
-    css: 'linear-gradient(135deg,#0f172a,#475569 55%,#7dd3fc)',
-  },
-  {
-    id: 'medico-campo', name: 'Médico de Campo', icon: '🩺', rarity: 'raro', sizeKb: 20,
-    desc: 'Jaleco branco, cruz vermelha, estetoscópio e mochila de kits. Salva o esquadrão.',
-    priceCoins: 1850, priceGems: 0, color: 0xf8fafc, accent: 0xdc2626, style: 'medico',
-    css: 'linear-gradient(135deg,#f8fafc,#fecaca 55%,#dc2626)',
-  },
-  {
-    id: 'gladiador-arena', name: 'Gladiador da Arena', icon: '🏛️', rarity: 'lendario', sizeKb: 26,
-    desc: 'Elmo dourado com crista vermelha, peitoral de bronze e capa de arena.',
-    priceCoins: 3600, priceGems: 0, color: 0x92400e, accent: 0xfacc15, style: 'gladiador',
-    css: 'linear-gradient(135deg,#451a03,#b45309 55%,#facc15)',
-  },
-  {
-    id: 'ciborgue-2099', name: 'Ciborgue 2099', icon: '🦾', rarity: 'lendario', sizeKb: 27,
-    desc: 'Metade humano, metade máquina: olho cibernético, braço mecânico e circuitos neon.',
-    priceCoins: 0, priceGems: 240, color: 0x1e293b, accent: 0x22d3ee, style: 'ciborgue',
-    css: 'linear-gradient(135deg,#020617,#164e63 55%,#22d3ee)',
-  },
-  {
-    id: 'espiao-sombra', name: 'Espião Sombra', icon: '🕶️', rarity: 'lendario', sizeKb: 25,
-    desc: 'Terno preto sob medida, óculos escuros e gravata vermelha. Elegante e letal.',
-    priceCoins: 3500, priceGems: 0, color: 0x111827, accent: 0xdc2626, style: 'espiao',
-    css: 'linear-gradient(135deg,#030712,#1f2937 60%,#dc2626)',
-  },
-  {
-    id: 'samurai-sakura', name: 'Samurai Sakura', icon: '⚔️', rarity: 'lendario', sizeKb: 27,
-    desc: 'Armadura laca vermelha, elmo com chifres dourados e katana longa nas costas. Original da Ilha.',
-    priceCoins: 3700, priceGems: 0, color: 0x7f1d1d, accent: 0xfbcfe8, style: 'samurai',
-    css: 'linear-gradient(135deg,#450a0a,#dc2626 55%,#fbcfe8)',
-  },
-  {
-    id: 'farao-areia', name: 'Faraó da Areia', icon: '🏺', rarity: 'lendario', sizeKb: 26,
-    desc: 'Cocar listrado azul e ouro, colar turquesa e cajado cerimonial nas costas.',
-    priceCoins: 0, priceGems: 250, color: 0xb45309, accent: 0x14b8a6, style: 'farao',
-    css: 'linear-gradient(135deg,#451a03,#f59e0b 55%,#14b8a6)',
-  },
-  {
-    id: 'piloto-as', name: 'Piloto Ás', icon: '✈️', rarity: 'epico', sizeKb: 23,
-    desc: 'Jaqueta de voo marrom, capacete com óculos de aviador e cachecol branco.',
-    priceCoins: 2800, priceGems: 0, color: 0x78350f, accent: 0xf8fafc, style: 'piloto',
-    css: 'linear-gradient(135deg,#451a03,#92400e 55%,#f8fafc)',
-  },
-  {
-    id: 'guardiao-floresta', name: 'Guardião da Floresta', icon: '🌲', rarity: 'epico', sizeKb: 24,
-    desc: 'Capuz de folhas, arco nas costas, aljava e pintura verde no rosto.',
-    priceCoins: 2850, priceGems: 0, color: 0x365314, accent: 0xfacc15, style: 'guardiao',
-    css: 'linear-gradient(135deg,#052e16,#65a30d 55%,#facc15)',
+    id: 'padrao', name: 'Roupa do Personagem', icon: '🧍',
+    desc: 'A roupa padrão atual: top/camiseta branca, shorts bege com cinto preto e tênis preto.',
+    priceCoins: 0, priceGems: 0, color: 0xf8fafc, accent: 0x15181d,
+    css: 'linear-gradient(135deg,#f8fafc,#c9b18c 60%,#15181d)',
   },
 ];
 
-/* ---------------- Mochilas / bolsas personalizadas ---------------- */
-export type BackpackStyle = 'padrao'|'militar'|'neon'|'ouro'|'gelo'|'magma'|'sakura'|'galaxia'|'resgate'|'pirata';
+/* ---------------- Mochilas realistas nível 1/2/3 ---------------- */
+export type BackpackStyle = 'realista';
 export interface BackpackDef {
   id: string; name: string; icon: string; desc: string;
   priceCoins: number; priceGems: number; color: number; accent: number;
   css: string; rarity?: SkinRarity; sizeKb?: number; style: BackpackStyle; level: 1|2|3;
 }
 export const BACKPACKS: BackpackDef[] = [
-  { id:'padrao', name:'Mochila da Ilha', icon:'🎒', desc:'Mochila padrão nível 1, leve e prática.', priceCoins:0, priceGems:0, color:0x334155, accent:0x22d3ee, style:'padrao', level:1, css:'linear-gradient(135deg,#334155,#22d3ee)' },
-  { id:'militar-nv2', name:'Mochila Militar Nv.2', icon:'🪖', desc:'Verde militar com bolsos, cantil e faixas.', priceCoins:1200, priceGems:0, color:0x365314, accent:0xfacc15, style:'militar', level:2, rarity:'raro', sizeKb:14, css:'linear-gradient(135deg,#365314,#facc15)' },
-  { id:'neon-nv2', name:'Mochila Neon Nv.2', icon:'💜', desc:'Preta com faixas neon rosa e ciano brilhantes.', priceCoins:1600, priceGems:0, color:0x111827, accent:0xec4899, style:'neon', level:2, rarity:'epico', sizeKb:15, css:'linear-gradient(135deg,#111827,#ec4899,#22d3ee)' },
-  { id:'ouro-nv3', name:'Mochila Dourada Nv.3', icon:'👑', desc:'Grande, dourada, com coroa e bolsos de luxo.', priceCoins:3200, priceGems:0, color:0xb45309, accent:0xfacc15, style:'ouro', level:3, rarity:'lendario', sizeKb:18, css:'linear-gradient(135deg,#92400e,#facc15,#fff7cc)' },
-  { id:'gelo-nv3', name:'Mochila Gelo Nv.3', icon:'❄️', desc:'Cristal azul translúcido com floco brilhante.', priceCoins:2600, priceGems:0, color:0x155e75, accent:0x7dd3fc, style:'gelo', level:3, rarity:'epico', sizeKb:17, css:'linear-gradient(135deg,#164e63,#7dd3fc,#e0f2fe)' },
-  { id:'magma-nv3', name:'Mochila Magma Nv.3', icon:'🌋', desc:'Rocha negra com lava viva e chamas nas laterais.', priceCoins:0, priceGems:180, color:0x1c1917, accent:0xf97316, style:'magma', level:3, rarity:'lendario', sizeKb:18, css:'linear-gradient(135deg,#1c1917,#dc2626,#f97316)' },
-  { id:'sakura-nv2', name:'Bolsa Sakura Nv.2', icon:'🌸', desc:'Bolsa rosa com flores de cerejeira e laço.', priceCoins:1500, priceGems:0, color:0x9d174d, accent:0xfbcfe8, style:'sakura', level:2, rarity:'raro', sizeKb:14, css:'linear-gradient(135deg,#9d174d,#f9a8d4,#fdf2f8)' },
-  { id:'galaxia-nv3', name:'Mochila Galáxia Nv.3', icon:'🌌', desc:'Céu noturno, estrelas e planeta nas costas.', priceCoins:0, priceGems:220, color:0x1e1b4b, accent:0xa78bfa, style:'galaxia', level:3, rarity:'lendario', sizeKb:19, css:'linear-gradient(135deg,#1e1b4b,#7c3aed,#ec4899)' },
-  { id:'resgate-nv2', name:'Mochila Resgate Nv.2', icon:'🚒', desc:'Vermelha de bombeiro, cruz branca e cilindro.', priceCoins:1400, priceGems:0, color:0x991b1b, accent:0xffffff, style:'resgate', level:2, rarity:'raro', sizeKb:15, css:'linear-gradient(135deg,#7f1d1d,#ef4444,#fff)' },
-  { id:'pirata-nv3', name:'Baú Pirata Nv.3', icon:'🏴‍☠️', desc:'Baú do tesouro com moedas de ouro nas costas.', priceCoins:3000, priceGems:0, color:0x451a03, accent:0xfacc15, style:'pirata', level:3, rarity:'lendario', sizeKb:19, css:'linear-gradient(135deg,#451a03,#92400e,#facc15)' },
+  { id:'padrao', name:'Mochila Nível 1', icon:'🎒', desc:'Mochila pequena de verdade: bolso frontal, zíper, alças acolchoadas e fecho.', priceCoins:0, priceGems:0, color:0x4b5563, accent:0x1f2937, style:'realista', level:1, css:'linear-gradient(135deg,#6b7280,#374151)' },
+  { id:'mochila-nv2', name:'Mochila Nível 2', icon:'🎒', desc:'Mochila média de verdade: tampa, bolso frontal e laterais, zíperes e fivelas.', priceCoins:1200, priceGems:0, color:0x556b2f, accent:0x2f3a1c, style:'realista', level:2, rarity:'raro', sizeKb:12, css:'linear-gradient(135deg,#6b7f3e,#3f4d24)' },
+  { id:'mochila-nv3', name:'Mochila Nível 3', icon:'🎒', desc:'Mochilão grande de verdade: compartimento alto, bolsos, alças reforçadas e fechos.', priceCoins:2600, priceGems:0, color:0x334155, accent:0x111827, style:'realista', level:3, rarity:'epico', sizeKb:14, css:'linear-gradient(135deg,#475569,#1e293b)' },
 ];
+/** Mochilas antigas (fantasia) viram a realista do mesmo nível no save. */
+export const LEGACY_BACKPACK_LEVEL: Record<string, 1|2|3> = {
+  'militar-nv2': 2, 'neon-nv2': 2, 'sakura-nv2': 2, 'resgate-nv2': 2,
+  'ouro-nv3': 3, 'gelo-nv3': 3, 'magma-nv3': 3, 'galaxia-nv3': 3, 'pirata-nv3': 3,
+};
+export function backpackIdForLevel(level: number): string {
+  return level >= 3 ? 'mochila-nv3' : level === 2 ? 'mochila-nv2' : 'padrao';
+}
 export function backpackById(id: string | undefined): BackpackDef {
   return BACKPACKS.find((b) => b.id === id) ?? BACKPACKS[0];
 }
@@ -496,12 +154,8 @@ export interface SkinPackItem {
   rarity: SkinRarity; sizeKb: number; css: string;
 }
 export function skinPackCatalog(): SkinPackItem[] {
-  return [
-    ...OUTFITS.map((o) => ({ kind: 'outfit' as const, id: o.id, name: o.name, icon: o.icon, rarity: skinRarity(o), sizeKb: skinSizeKb(o), css: o.css })),
-    ...WEAPON_SKINS.map((o) => ({ kind: 'weapon' as const, id: o.id, name: o.name, icon: o.icon, rarity: skinRarity(o), sizeKb: skinSizeKb(o), css: o.css })),
-    ...VEHICLE_SKINS.map((o) => ({ kind: 'vehicle' as const, id: o.id, name: o.name, icon: o.icon, rarity: skinRarity(o), sizeKb: skinSizeKb(o), css: o.css })),
-    ...BACKPACKS.map((o) => ({ kind: 'backpack' as const, id: o.id, name: o.name, icon: o.icon, rarity: skinRarity(o), sizeKb: skinSizeKb(o), css: o.css })),
-  ];
+  // v34: sem skins — o gerenciador só tem as mochilas realistas.
+  return BACKPACKS.map((o) => ({ kind: 'backpack' as const, id: o.id, name: o.name, icon: o.icon, rarity: skinRarity(o), sizeKb: skinSizeKb(o), css: o.css }));
 }
 function packList(lists: SkinPackLists, kind: SkinPackKind): string[] {
   return kind === 'outfit' ? lists.disabledOutfits
@@ -602,8 +256,6 @@ export interface EventDef {
   metric: keyof EventProgressInput;
   rewardCoins: number;
   rewardGems: number;
-  rewardWeaponSkin?: string;
-  rewardOutfit?: string;
 }
 
 /** Desafio do dia: gira entre 3 objetivos conforme o dia do ano. */
@@ -656,13 +308,13 @@ export function eventDefs(now = new Date()): EventDef[] {
     },
     {
       id: 'festival-cs', kind: 'weekly', icon: '🎆', name: 'Festival Contra Squad',
-      desc: 'Vença 2 partidas de Contra Squad nesta semana e ganhe a skin exclusiva Aurora do Festival.',
-      goal: 2, metric: 'csWins', rewardCoins: 600, rewardGems: 40, rewardWeaponSkin: 'aurora',
+      desc: 'Vença 2 partidas de Contra Squad nesta semana e ganhe moedas e gemas do Festival.',
+      goal: 2, metric: 'csWins', rewardCoins: 900, rewardGems: 60,
     },
     {
-      id: 'semana-skins', kind: 'weekly', icon: '🥷', name: 'Semana das Skins',
-      desc: 'Jogue 5 partidas nesta semana e ganhe a skin Ninja da Névoa (ou moedas, se já tiver).',
-      goal: 5, metric: 'matches', rewardCoins: 700, rewardGems: 40, rewardOutfit: 'ninja-nevoa',
+      id: 'semana-bermuda', kind: 'weekly', icon: '🏝️', name: 'Semana da Bermuda',
+      desc: 'Jogue 5 partidas na Ilha Bermuda nesta semana e ganhe moedas e gemas.',
+      goal: 5, metric: 'matches', rewardCoins: 900, rewardGems: 50,
     },
     {
       id: 'semana-online', kind: 'weekly', icon: '🌐', name: 'Semana Online com Amigos',
@@ -708,10 +360,10 @@ export function ensureEventPeriods(s: EventsState, now = new Date()): void {
     s.weekKey = week;
     delete s.progress['festival-cs'];
     delete s.progress['noite-infectados'];
-    delete s.progress['semana-skins'];
+    delete s.progress['semana-skins']; delete s.progress['semana-bermuda'];
     delete s.progress['semana-online'];
     s.claimed = s.claimed.filter((id) => !id.startsWith('festival-cs@') && !id.startsWith('noite-infectados@')
-      && !id.startsWith('semana-skins@') && !id.startsWith('semana-online@'));
+      && !id.startsWith('semana-skins@') && !id.startsWith('semana-bermuda@') && !id.startsWith('semana-online@'));
   }
   if (s.weekendKey !== weekend) {
     s.weekendKey = weekend;
@@ -733,8 +385,6 @@ export function applyToEvents(s: EventsState, input: EventProgressInput, now = n
 export interface EventClaimResult {
   coins: number;
   gems: number;
-  weaponSkin?: string;
-  outfit?: string;
 }
 
 /** Resgata a recompensa do evento (uma vez por período). Null se não pode. */
@@ -746,7 +396,7 @@ export function claimEvent(s: EventsState, eventId: string, now = new Date()): E
   const claimId = eventClaimId(def, now);
   if (s.claimed.includes(claimId)) return null;
   s.claimed.push(claimId);
-  return { coins: def.rewardCoins, gems: def.rewardGems, weaponSkin: def.rewardWeaponSkin, outfit: def.rewardOutfit };
+  return { coins: def.rewardCoins, gems: def.rewardGems };
 }
 
 /* ---------------- Login diário (7 dias) ---------------- */

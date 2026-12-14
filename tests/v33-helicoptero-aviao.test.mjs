@@ -167,11 +167,14 @@ test('avião reformado: fuselagem afilada, asa enflechada, sem bloco/esfera', ()
   assert.notEqual(prop.rotation.z, a0, 'hélices continuam girando');
 });
 
-test('identidade v33 instala por cima preservando progresso', () => {
+test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
-  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
+  assert.match(read('src/main.ts'), /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(read('package.json'), /34\.0\.0-limpeza-capacete-mochila-hud/);
+  const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
+  assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

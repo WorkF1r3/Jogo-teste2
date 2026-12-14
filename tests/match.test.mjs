@@ -4,7 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  WEAPONS, aimAssistCone, aimAssistSlowdown, applyAimAssist, matchRewards,
+  STARTING_AMMO_TOTAL, STARTING_WEAPON_ID, WEAPONS, aimAssistCone,
+  aimAssistSlowdown, applyAimAssist, helmetHeadshotReduction,
+  helmetLevelOfKind, matchRewards, rollLootKind, rollWeapon,
+  startingWeaponSlot,
 } from '../src/matchLogic.ts';
 import { Match } from '../src/match.ts';
 import { buildHero } from '../src/hero.ts';
@@ -71,7 +74,33 @@ test('lógica: mira que gruda, armas e recompensas', () => {
   const on = applyAimAssist(shot, target, 100);
   assert.equal(on.stuck, true);
   assert.ok(on.dir.x > 0.04, 'com assistência o tiro é puxado para o alvo');
-  assert.equal(Object.keys(WEAPONS).length, 8); // + XM8/MP5/MP40 (v26)
+  assert.equal(Object.keys(WEAPONS).length, 9); // 8 de loot + Mini Uzi inicial (v34)
+  // Mini Uzi inicial fraca: cai com ela, 20 no pente + 100 de reserva = 120.
+  assert.equal(STARTING_WEAPON_ID, 'mini-uzi');
+  assert.equal(WEAPONS['mini-uzi'].damage, 9);
+  assert.equal(WEAPONS['mini-uzi'].magazine, 20);
+  assert.equal(STARTING_AMMO_TOTAL, 120);
+  assert.deepEqual(startingWeaponSlot(),
+    { id: 'mini-uzi', ammo: 20, reserve: 100, attachments: [] });
+  assert.ok(WEAPONS['mini-uzi'].damage < WEAPONS.pistola.damage,
+    'inicial é a mais fraca: loot continua valendo');
+  // Loot nunca devolve a Mini Uzi, em nenhum ponto da faixa do RNG.
+  for (let i = 0; i < 100; i++) {
+    assert.notEqual(rollWeapon(() => i / 100), 'mini-uzi');
+    assert.notEqual(rollWeapon(() => i / 100, 0.08), 'mini-uzi');
+  }
+  // Capacete loot nv1/2/3: redução de headshot 25/40/55%.
+  assert.equal(helmetLevelOfKind('helmet1'), 1);
+  assert.equal(helmetLevelOfKind('helmet2'), 2);
+  assert.equal(helmetLevelOfKind('helmet3'), 3);
+  assert.equal(helmetLevelOfKind('vest'), 0);
+  assert.equal(helmetHeadshotReduction(0), 0);
+  assert.equal(helmetHeadshotReduction(1), 0.25);
+  assert.equal(helmetHeadshotReduction(2), 0.4);
+  assert.equal(helmetHeadshotReduction(3), 0.55);
+  assert.equal(rollLootKind(() => 0.75), 'helmet1');
+  assert.equal(rollLootKind(() => 0.80), 'helmet2');
+  assert.equal(rollLootKind(() => 0.84), 'helmet3');
   const win = matchRewards({ placement: 1, totalPlayers: 20, kills: 5, coinsCollected: 100, won: true, quit: false });
   assert.equal(win.coins, 500 + 200 + 100);
   assert.equal(win.xp, 80 + 75);
@@ -81,6 +110,14 @@ test('fluxo: preparação -> avião -> pulo -> paraquedas -> pouso, 50 jogadores
   const { match, getSnapshot } = makeMatch();
   assert.equal(match.phase, 'prep');
   assert.equal(match.aliveCount(), 50);
+  // v34: jogador e bots caem com a Mini Uzi (20 + 100), loot por cima disso.
+  assert.deepEqual(
+    { id: match.slots[0].id, ammo: match.slots[0].ammo, reserve: match.slots[0].reserve },
+    { id: 'mini-uzi', ammo: 20, reserve: 100 });
+  assert.ok(match.bots.every((b) => b.weapon?.id === 'mini-uzi'),
+    'bots também caem com a Mini Uzi');
+  assert.ok(match.loot.some((l) => l.kind.startsWith('helmet')),
+    'capacete nv1/2/3 no loot da ilha');
   assert.ok(match.loot.length > 120, `loot espalhado pelo mapa (${match.loot.length})`);
   assert.ok(match.loot.some((l) => l.kind === 'weapon'));
   assert.ok(match.loot.some((l) => l.kind === 'medkit'));

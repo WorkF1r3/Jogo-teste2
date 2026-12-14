@@ -53,6 +53,15 @@ test('HUD da partida respeita tamanho e visibilidade salvos', () => {
   assert.match(main, /settings\.hudShowMatchCounter \? '' : 'none'/);
   assert.match(main, /settings\.hudShowControls \? '' : 'none'/);
   assert.match(main, /applyHudLayout\(hud\);\s+applyHudPrefs\(hud\);/);
+  // v34: editor HUD 1/HUD 2 com Transparência/Tamanho por botão, salvos separados
+  assert.match(main, /data-hud-preset="1"[\s\S]*>HUD 1</);
+  assert.match(main, /data-hud-preset="2"[\s\S]*>HUD 2</);
+  assert.match(main, /data-hud-range="opacity" aria-label="Transparência do botão"/);
+  assert.match(main, /data-hud-range="scale" aria-label="Tamanho do botão"/);
+  assert.match(main, /Toque num botão e ajuste <b>Transparência<\/b> e <b>Tamanho<\/b>/);
+  assert.match(main, /settings\.hudLayouts = \{/);
+  assert.match(store, /hudPreset: 1 \| 2/);
+  assert.match(store, /hudLayouts: \{ 1: HudLayout; 2: HudLayout \}/);
 });
 
 test('conta sem botão morto e landscape sem corte', () => {
@@ -66,10 +75,13 @@ test('conta sem botão morto e landscape sem corte', () => {
   assert.match(css, /@media \(max-height:400px\)[\s\S]*\.cfg-preview \{ display:none/);
 });
 
-test('identidade v30 instala por cima', () => {
+test('identidade v34 instala por cima da v33 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
-  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v33\.0 · Helicóptero e Avião/);
+  assert.match(main, /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(read('package.json'), /34\.0\.0-limpeza-capacete-mochila-hud/);
+  const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
+  assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

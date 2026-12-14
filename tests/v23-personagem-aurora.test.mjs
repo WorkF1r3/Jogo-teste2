@@ -45,7 +45,9 @@ test('visual da referência + animações completas no código', () => {
   assert.match(hero, /shorts bege/);
   assert.match(hero, /tênis preto/);
   assert.match(hero, /cinto preto/);
-  assert.match(hero, /capePieces/, 'capa atrás nas skins com capa');
+  assert.doesNotMatch(hero, /capePieces/, 'v34: sem capa/skin fantasia');
+  assert.match(hero, /helmetPieces/, 'capacete encaixado');
+  assert.match(hero, /backpackPieces/, 'mochila realista atrás');
   assert.match(hero, /swimming/, 'nado animado');
   assert.match(hero, /swimming/);
   for (const action of ['punch', 'shoot', 'reload', 'throw', 'jump', 'cheer']) {

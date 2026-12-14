@@ -1,5 +1,6 @@
-// Parte 14: convidado dirige veículo no BR online (host autoritativo),
-// skins novas graduais, personagens/HUD refinados e mapa refinado.
+// Parte 14 (realidade v34): convidado dirige veículo no BR online
+// (host autoritativo), SEM skins (só mochilas realistas nv1/2/3),
+// personagens/HUD refinados e mapa refinado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,8 +12,9 @@ import {
   generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight,
 } from '../src/map/worldData.ts';
 import {
-  OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, deleteSkinPack, downloadSkinPack,
-  isSkinDownloaded, outfitById, skinPackCatalog,
+  BACKPACKS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, backpackById, deleteSkinPack,
+  downloadSkinPack, isSkinDownloaded, outfitById, skinPackCatalog, vehicleSkinById,
+  weaponSkinById,
 } from '../src/cosmetics.ts';
 import { DEFAULT_SETTINGS } from '../src/store.ts';
 
@@ -29,7 +31,7 @@ const HOST = {
 };
 const G1 = {
   id: 'gamigoum1', name: 'AmigoUm', character: 'nina', jacket: 1,
-  outfit: 'bombeiro-ilha', backpack: 'padrao', clanTag: '', team: 'ally', weaponSkins: {},
+  outfit: 'padrao', backpack: 'mochila-nv2', clanTag: '', team: 'ally', weaponSkins: {},
 };
 
 function makeBr({ role = 'host', selfId = 'host', seed = 777, brMap = 'bermuda' } = {}) {
@@ -158,32 +160,49 @@ test('BR online: convidado que cai sai do veículo (não trava ocupado)', () => 
   generateWorldBlueprint(2026, 'bermuda');
 });
 
-test('skins novas Parte 14: catálogo, gerenciador e figura 3D', () => {
-  for (const id of ['bombeiro-ilha', 'mergulhador-abyss', 'cowboy-sertao', 'espiao-sombra']) {
-    const o = outfitById(id);
-    assert.equal(o.id, id);
-    assert.ok(o.style, `${id} tem peças 3D próprias`);
-    assert.ok(o.priceCoins > 0);
+test('sem skins v34: catálogos só padrão, mochilas realistas e gerenciador', () => {
+  // personagem/arma/veículo: só 'padrao', ids antigos caem no padrão
+  for (const catalog of [OUTFITS, WEAPON_SKINS, VEHICLE_SKINS]) {
+    assert.deepEqual(catalog.map((i) => i.id), ['padrao'], 'catálogo sem skin');
+    assert.equal(catalog[0].priceCoins, 0, 'padrão é grátis');
   }
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'trovao-azul'));
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'rosa-choque'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'taxi-ilha'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'resgate-vermelho'));
-  const lists = { disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [] };
-  assert.equal(isSkinDownloaded(lists, 'outfit', 'espiao-sombra'), true);
-  assert.equal(deleteSkinPack(lists, 'outfit', 'espiao-sombra'), true, 'apagar skin nova');
-  assert.equal(isSkinDownloaded(lists, 'outfit', 'espiao-sombra'), false);
-  assert.equal(downloadSkinPack(lists, 'outfit', 'espiao-sombra'), true, 'baixar de novo');
-  assert.ok(skinPackCatalog().length >= OUTFITS.length + WEAPON_SKINS.length);
-  // figura monta com cada estilo novo sem erro e com peças extras
   for (const id of ['bombeiro-ilha', 'mergulhador-abyss', 'cowboy-sertao', 'espiao-sombra']) {
-    const hero = buildHero(0, 'vex');
-    const o = outfitById(id);
-    hero.setOutfit({ color: o.color, accent: o.accent, style: o.style });
-    let meshes = 0;
-    hero.group.traverse((n) => { if (n.isMesh) meshes += 1; });
-    assert.ok(meshes >= 0, `${id}: figura detalhada (${meshes} peças)`);
+    assert.equal(outfitById(id).id, 'padrao', `${id} removida -> roupa padrão`);
+  }
+  for (const id of ['trovao-azul', 'rosa-choque']) {
+    assert.equal(weaponSkinById(id).id, 'padrao', `${id} removida -> arma original`);
+  }
+  for (const id of ['taxi-ilha', 'resgate-vermelho']) {
+    assert.equal(vehicleSkinById(id).id, 'padrao', `${id} removida -> pintura original`);
+  }
+  // mochilas: só 3 realistas nível 1/2/3, sem fantasia/capa
+  assert.deepEqual(BACKPACKS.map((b) => [b.id, b.level]),
+    [['padrao', 1], ['mochila-nv2', 2], ['mochila-nv3', 3]]);
+  assert.ok(BACKPACKS.every((b) => b.style === 'realista'), 'mochila realista, sem fantasia');
+  assert.equal(backpackById('galaxia-nv3').id, 'padrao', 'mochila fantasia antiga fora do catálogo');
+  // gerenciador só conhece mochilas; apagar/baixar nv2/nv3, padrão nunca apaga
+  const catalog = skinPackCatalog();
+  assert.equal(catalog.length, BACKPACKS.length, 'gerenciador só tem mochilas');
+  assert.ok(catalog.every((i) => i.kind === 'backpack'), 'sem skin no gerenciador');
+  const lists = {
+    disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [], disabledBackpacks: [],
+  };
+  assert.equal(isSkinDownloaded(lists, 'backpack', 'mochila-nv2'), true);
+  assert.equal(deleteSkinPack(lists, 'backpack', 'mochila-nv2'), true, 'apagar mochila nv2');
+  assert.equal(isSkinDownloaded(lists, 'backpack', 'mochila-nv2'), false);
+  assert.equal(downloadSkinPack(lists, 'backpack', 'mochila-nv2'), true, 'baixar de novo');
+  assert.equal(deleteSkinPack(lists, 'backpack', 'padrao'), false, 'nv1 padrão nunca apaga');
+  // figura: roupa padrão sempre, mochila realista e capacete trocam sem quebrar
+  for (const charId of ['nina', 'vex']) {
+    const hero = buildHero(0, charId);
+    hero.setOutfitById('bombeiro-ilha'); // id antigo: continua roupa padrão
+    hero.setBackpackById('mochila-nv3');
+    hero.setHelmet(3);
     hero.update(1.2, 1, 1); // corrida + mira duas mãos sem quebrar
+    hero.update(2.4, 0, 0, true); // nado sem quebrar
+    hero.setHelmet(0);
+    hero.setBackpackById('padrao');
+    hero.update(3.0, 0, 0);
   }
 });
 

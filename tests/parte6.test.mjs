@@ -212,7 +212,7 @@ test('perfil: migração da Parte 5 sem perda + ranqueada/clã aplicados nos res
   localStorage.store.ilha_bermuda_profile_v2 = JSON.stringify(raw);
   const migrated = loadOrCreateProfile('ErickP6');
   assert.equal(migrated.coins, 9000, 'moedas preservadas');
-  assert.ok(migrated.unlockedWeaponSkins.includes('neon'), 'skins preservadas');
+  assert.deepEqual(migrated.unlockedWeaponSkins, ['padrao'], 'v34: skin antiga removida, moedas preservadas');
   assert.equal(migrated.ranked.points, 0);
   assert.equal(migrated.rankedOn, false);
   assert.equal(migrated.clan, null);

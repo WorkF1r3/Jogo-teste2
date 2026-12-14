@@ -254,9 +254,7 @@ export class GameScene {
     }
     this.mapBuilt = false;
     this.paintedVehicles.clear();
-    generateWorldBlueprint(undefined, mapId);
-    const vale = mapId === 'vale';
-    const terra = mapId === 'terra';
+    generateWorldBlueprint(undefined, 'bermuda');
     const step = async (pct: number, label: string): Promise<void> => {
       onProgress(pct, label);
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 10)));
@@ -265,14 +263,14 @@ export class GameScene {
     const group = new THREE.Group();
     this.mapGroup = group;
     scene.add(group);
-    scene.background = new THREE.Color(vale ? 0xd9a06b : terra ? 0x7dd3fc : 0x87bfe8);
-    scene.fog = new THREE.Fog(vale ? 0xd9b48a : terra ? 0xcfe8f7 : 0xbcd9ee, 260, 1350);
-    group.add(makeSkyDome(vale ? 0x7c4a2d : terra ? 0x2f7fd0 : 0x2b6cb0, vale ? 0xf2c184 : 0xd9ecf7));
+    scene.background = new THREE.Color(0x87bfe8);
+    scene.fog = new THREE.Fog(0xbcd9ee, 260, 1350);
+    group.add(makeSkyDome(0x2b6cb0, 0xd9ecf7));
     if (this.mapHemi) scene.remove(this.mapHemi);
     if (this.sun) { scene.remove(this.sun); scene.remove(this.sun.target); }
-    this.mapHemi = new THREE.HemisphereLight(vale ? 0xffd9b0 : terra ? 0xe0f2fe : 0xcfe8ff, vale ? 0x4a2c1a : terra ? 0x365314 : 0x3d5a34, 1.08);
+    this.mapHemi = new THREE.HemisphereLight(0xcfe8ff, 0x3d5a34, 1.08);
     scene.add(this.mapHemi);
-    const sun = new THREE.DirectionalLight(vale ? 0xffd2a0 : terra ? 0xfff7ed : 0xfff3da, 2.65);
+    const sun = new THREE.DirectionalLight(0xfff3da, 2.65);
     sun.position.set(180, 260, 120);
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -70;
@@ -290,7 +288,7 @@ export class GameScene {
     await step(12, 'Gerando texturas da ilha...');
     const textures = createProceduralTextures(this.renderer);
     await step(30, 'Montando terreno e oceano...');
-    this.terrainVisuals = buildTerrainAndOcean(textures, false, new THREE.Vector3(0.55, 0.8, 0.35).normalize(), mapId);
+    this.terrainVisuals = buildTerrainAndOcean(textures, false, new THREE.Vector3(0.55, 0.8, 0.35).normalize(), 'bermuda');
     group.add(this.terrainVisuals.group);
     await step(52, 'Levantando casas e prédios...');
     group.add(buildAllStructures(textures).group);
@@ -298,13 +296,9 @@ export class GameScene {
     this.propsVisuals = buildEnvironmentProps(textures);
     group.add(this.propsVisuals.group);
     await step(80, 'Ligando pontes, tirolesas e lançadores...');
-    if (mapId === 'bermuda') {
-      group.add(buildBermudaBridge(textures));
-      this.parkVisuals = buildAmusementPark();
-      group.add(this.parkVisuals.group);
-    } else {
-      this.parkVisuals = null;
-    }
+    group.add(buildBermudaBridge(textures));
+    this.parkVisuals = buildAmusementPark();
+    group.add(this.parkVisuals.group);
     group.add(buildZiplines().group);
     group.add(buildLaunchPads().group);
     await step(90, 'Estacionando veículos...');
@@ -317,7 +311,7 @@ export class GameScene {
     this.applySettings(this.settings);
     if (this.night) this.setNightMode(true);
     this.mapBuilt = true;
-    this.builtMapId = mapId;
+    this.builtMapId = 'bermuda';
     await step(100, 'Mapa pronto!');
   }
 
@@ -338,24 +332,22 @@ export class GameScene {
         this.sun.intensity = 0.55;
       }
     } else {
-      const vale = this.builtMapId === 'vale';
-      const terra = this.builtMapId === 'terra';
-      scene.background = new THREE.Color(vale ? 0xd9a06b : terra ? 0x7dd3fc : 0x87bfe8);
-      scene.fog = new THREE.Fog(vale ? 0xd9b48a : terra ? 0xcfe8f7 : 0xbcd9ee, 260, 1350);
+      scene.background = new THREE.Color(0x87bfe8);
+      scene.fog = new THREE.Fog(0xbcd9ee, 260, 1350);
       if (this.mapHemi) {
-        this.mapHemi.color.set(vale ? 0xffd9b0 : terra ? 0xe0f2fe : 0xcfe8ff);
-        this.mapHemi.groundColor.set(vale ? 0x4a2c1a : terra ? 0x365314 : 0x3d5a34);
+        this.mapHemi.color.set(0xcfe8ff);
+        this.mapHemi.groundColor.set(0x3d5a34);
         this.mapHemi.intensity = 1.05;
       }
       if (this.sun) {
-        this.sun.color.set(vale ? 0xffd2a0 : terra ? 0xfff7ed : 0xfff3da);
+        this.sun.color.set(0xfff3da);
         this.sun.intensity = 2.6;
       }
     }
   }
 
   /**
-   * Parte 5: pinta a carroceria do veículo com a skin equipada (cosmético).
+   * Pinta a carroceria do veículo (sem skin na v34: sempre original).
    * Troca só os materiais físicos da carroceria por clones coloridos e
    * guarda os originais para restaurar ao sair. Null restaura.
    */

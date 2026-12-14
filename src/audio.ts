@@ -73,6 +73,7 @@ class GameAudio {
     const silenced = idPart.endsWith(':sil');
     const base = silenced ? idPart.slice(0, -4) : idPart;
     const P: Record<string, { crack: number; body: number; tail: number; vol: number; mech: number }> = {
+      'mini-uzi': { crack: 3900, body: 200, tail: 0.13, vol: 0.42, mech: 0.05 },
       pistola: { crack: 4200, body: 210, tail: 0.16, vol: 0.5, mech: 0.05 },
       smg: { crack: 3600, body: 190, tail: 0.15, vol: 0.46, mech: 0.04 },
       mp5: { crack: 3100, body: 175, tail: 0.16, vol: 0.44, mech: 0.035 },

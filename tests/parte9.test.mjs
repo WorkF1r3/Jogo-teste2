@@ -1,5 +1,6 @@
-// Parte 9: colisão física, luneta/retículo, parede de gel com recarga,
-// HUD customizável, skins robô/guerreiro, CS barreira/zona/arena recortada,
+// Parte 9 (v34): colisão física, luneta/retículo, parede de gel com recarga
+// de 50s até 4, HUD 1/HUD 2 customizável, sem skins (roupa padrão +
+// mochila/capacete), CS barreira/zona/arena recortada na Bermuda,
 // zona visível ~20min, 50 jogadores, locais novos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,11 +12,15 @@ import { getTerrainHeight } from '../src/map/terrain.ts';
 import {
   POIS, buildWorldColliders, resolveWorldCollisions, sampleSupportHeight,
 } from '../src/map/worldData.ts';
-import { ZONE_PHASES, ZONE_TOTAL_SECONDS, WALL_START, WALL_MAX_CARRIED } from '../src/matchLogic.ts';
-import { scopeZoom, scopedFov, reticleFor } from '../src/modesLogic.ts';
-import { OUTFITS, CS_MAPS, csMapById } from '../src/cosmetics.ts';
 import {
-  defaultHudLayout, sanitizeHudLayout, isDefaultHudLayout, hudButtonTransform,
+  ZONE_PHASES, ZONE_TOTAL_SECONDS, WALL_RECHARGE_SECONDS, WALL_START,
+  WALL_MAX_CARRIED,
+} from '../src/matchLogic.ts';
+import { scopeZoom, scopedFov, reticleFor } from '../src/modesLogic.ts';
+import { BACKPACKS, OUTFITS, CS_MAPS, csMapById, outfitById } from '../src/cosmetics.ts';
+import {
+  HUD_BUTTONS, defaultHudLayout, sanitizeHudLayout, isDefaultHudLayout,
+  hudButtonTransform,
 } from '../src/hudLayout.ts';
 import { loadSettings, saveSettings, loadOrCreateProfile, saveProfile, DEFAULT_SETTINGS } from '../src/store.ts';
 
@@ -132,17 +137,28 @@ test('ADS: snapshot mostra luneta equipada; recarregar/trocar sai da mira', () =
 
 /* ---------------- parede de gel ---------------- */
 
-test('parede de gel: começa com 1, recarrega sozinha até o máximo', () => {
+test('parede de gel: começa com 1, +1 a cada 50s até o máximo de 4', () => {
+  assert.equal(WALL_START, 1);
+  assert.equal(WALL_MAX_CARRIED, 4);
+  assert.equal(WALL_RECHARGE_SECONDS, 50);
   const { match } = makeMatch();
   landPlayer(match);
   assert.equal(match.wallItems, WALL_START);
-  assert.equal(WALL_START, 1);
-  run(match, 30); // > 28s de recarga
+  assert.equal(match.snapshot().walls, 1, 'HUD mostra 1/4 ao pousar');
+  assert.ok(match.snapshot().wallRechargeLeft > 0
+    && match.snapshot().wallRechargeLeft <= 50, 'HUD conta +1 em Ns');
+  run(match, 30); // recarga antiga de 28s não vale mais
+  assert.equal(match.wallItems, 1, 'aos 30s ainda não recarregou (são 50s)');
+  run(match, 25); // passa dos 50s em solo
   assert.ok(match.wallItems >= 2, `recarregou (tem ${match.wallItems})`);
   match.wallItems = WALL_MAX_CARRIED;
-  run(match, 35);
-  assert.equal(match.wallItems, WALL_MAX_CARRIED, 'respeita o máximo');
-  assert.equal(match.snapshot().wallRechargeLeft, 0);
+  run(match, 55);
+  assert.equal(match.wallItems, WALL_MAX_CARRIED, 'respeita o máximo de 4');
+  assert.equal(match.snapshot().walls, 4, 'HUD mostra 4/4');
+  assert.equal(match.snapshot().wallRechargeLeft, 0, 'cheio: sem contagem');
+  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /wall-count/, 'contador x/4 no HUD');
+  assert.match(main, /\+1 em \$\{s\.wallRechargeLeft\}s/, 'timer +1 em Ns no HUD');
 });
 
 test('parede de gel colocada bloqueia movimento', () => {
@@ -156,44 +172,89 @@ test('parede de gel colocada bloqueia movimento', () => {
 
 /* ---------------- HUD customizável ---------------- */
 
-test('HUD: padrão, clamp, salvar/carregar e restaurar', () => {
+test('HUD: padrão, clamp, HUD 1/HUD 2, salvar/carregar e restaurar', () => {
   const layout = defaultHudLayout();
   assert.ok(isDefaultHudLayout(layout));
+  // Todos os botões movimentáveis, incl. os novos da v34.
+  for (const id of ['killfeed', 'mic', 'team', 'counter', 'wall', 'grenade',
+    'prone', 'sprint', 'heal', 'fire', 'weapons', 'punch']) {
+    assert.ok(HUD_BUTTONS.some((b) => b.id === id), `botão ${id} movimentável`);
+    assert.ok(layout[id], `layout padrão tem ${id}`);
+  }
   layout.fire.dx = 999; layout.fire.scale = 10; layout.fire.opacity = 1;
+  layout.mic.dy = -999; layout.killfeed.scale = 999;
   const clean = sanitizeHudLayout(layout);
   assert.equal(clean.fire.dx, 45);
-  assert.equal(clean.fire.scale, 60);
-  assert.equal(clean.fire.opacity, 30);
+  assert.equal(clean.fire.scale, 40, 'tamanho mínimo 40%');
+  assert.equal(clean.fire.opacity, 30, 'transparência mínima 30%');
+  assert.equal(clean.mic.dy, -45);
+  assert.equal(clean.killfeed.scale, 160, 'tamanho máximo 160%');
   assert.match(hudButtonTransform(clean.fire), /translate\(45vw/);
 
   const settings = loadSettings();
+  assert.equal(settings.hudPreset, 1, 'começa no HUD 1');
   settings.hudLayout = clean;
+  settings.hudLayouts = { 1: clean, 2: defaultHudLayout() };
   saveSettings(settings);
   assert.equal(loadSettings().hudLayout.fire.dx, 45, 'persistiu');
-  saveSettings({ ...loadSettings(), hudLayout: defaultHudLayout() });
+  // HUD 2 é um layout separado: mexer nele não altera o HUD 1.
+  const hud2 = defaultHudLayout();
+  hud2.fire.dx = 7; hud2.mic.opacity = 50;
+  saveSettings({
+    ...loadSettings(), hudPreset: 2, hudLayout: hud2,
+    hudLayouts: { 1: clean, 2: hud2 },
+  });
+  const reloaded = loadSettings();
+  assert.equal(reloaded.hudPreset, 2, 'preset HUD 2 persistiu');
+  assert.equal(reloaded.hudLayouts[2].fire.dx, 7);
+  assert.equal(reloaded.hudLayouts[2].mic.opacity, 50);
+  assert.equal(reloaded.hudLayouts[1].fire.dx, 45, 'HUD 1 intacto');
+  assert.equal(reloaded.hudLayout.fire.dx, 7, 'layout ativo é o do HUD 2');
+  saveSettings({
+    ...loadSettings(), hudPreset: 1, hudLayout: defaultHudLayout(),
+    hudLayouts: { 1: defaultHudLayout(), 2: defaultHudLayout() },
+  });
   assert.ok(isDefaultHudLayout(loadSettings().hudLayout), 'restaurar padrão');
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   assert.match(main, /openHudEditor/);
   assert.match(main, /applyHudLayout/);
+  assert.match(main, /HUD 1/);
+  assert.match(main, /HUD 2/);
+  assert.match(main, /Transparência/);
+  assert.match(main, /Tamanho/);
+  assert.match(main, /VIVOS/);
+  assert.match(main, /ABATES/);
+  assert.match(main, /mic-btn/, 'microfone no HUD (visual)');
 });
 
-/* ---------------- skins robô/guerreiro ---------------- */
+/* ---------------- sem skins: roupa padrão + mochila/capacete ---------------- */
 
-test('skins robô e guerreiro existem, equipam e persistem', () => {
-  const robo = OUTFITS.find((o) => o.id === 'robo-tempestade');
-  const guerreiro = OUTFITS.find((o) => o.id === 'guerreiro-ilha');
-  assert.equal(robo.style, 'robo');
-  assert.equal(guerreiro.style, 'guerreiro');
+test('skins robô/guerreiro saíram: roupa padrão e mochila realista persistem', () => {
+  assert.deepEqual(OUTFITS.map((o) => o.id), ['padrao'], 'só a roupa padrão');
+  assert.equal(OUTFITS.find((o) => o.id === 'robo-tempestade'), undefined);
+  assert.equal(OUTFITS.find((o) => o.id === 'guerreiro-ilha'), undefined);
+  assert.equal(outfitById('robo-tempestade').id, 'padrao');
+  assert.equal(outfitById('guerreiro-ilha').id, 'padrao');
   const profile = loadOrCreateProfile('ErickTeste');
-  profile.unlockedOutfits = [...new Set([...profile.unlockedOutfits, robo.id, guerreiro.id])];
-  profile.outfit = robo.id;
+  profile.unlockedOutfits = [...new Set([...profile.unlockedOutfits,
+    'robo-tempestade', 'guerreiro-ilha'])];
+  profile.outfit = 'robo-tempestade';
+  profile.unlockedBackpacks = [...new Set([...profile.unlockedBackpacks,
+    'mochila-nv2', 'mochila-nv3'])];
+  profile.backpack = 'mochila-nv3';
   saveProfile(profile);
-  assert.equal(loadOrCreateProfile('ErickTeste').outfit, 'robo-tempestade');
+  const reloaded = loadOrCreateProfile('ErickTeste');
+  assert.equal(reloaded.outfit, 'padrao', 'skin antiga migra para a roupa padrão');
+  assert.deepEqual(reloaded.unlockedOutfits, ['padrao']);
+  assert.equal(reloaded.backpack, 'mochila-nv3', 'mochila realista equipada persiste');
   const hero = buildHero(0);
   const before = hero.group.children.length;
-  hero.setOutfit({ jacket: robo.jacket, pants: robo.pants, accent: robo.accent, style: 'robo' });
-  hero.setOutfit({ jacket: guerreiro.jacket, pants: guerreiro.pants, accent: guerreiro.accent, style: 'guerreiro' });
-  assert.ok(hero.group.children.length >= before, 'figura 3D monta com as skins');
+  hero.setOutfitById('robo-tempestade');
+  for (const backpack of BACKPACKS) hero.setBackpackById(backpack.id);
+  hero.setHelmet(3);
+  hero.setHelmet(0);
+  assert.ok(hero.group.children.length >= before,
+    'figura 3D monta com roupa padrão, mochilas e capacete');
 });
 
 /* ---------------- CS: barreira, zona, arena recortada ---------------- */

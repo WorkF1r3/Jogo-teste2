@@ -2,7 +2,8 @@
 // herói, bots, online, treino e zumbis — usam os modelos humanos
 // novos (feminina Aurora / masculino Atlas, CC0, ver
 // CREDITOS-ASSETS.md). Nenhum personagem quadrado/chibi/procedural
-// visível. Roupa completa por skin + mochila personalizada são
+// visível. v34: SEM skins — roupa padrão atual, capacete nível
+// 1/2/3 encaixado na cabeça e mochila realista nível 1/2/3 são
 // peças arredondadas presas nos ossos e fundidas por osso (vertex
 // colors) para segurar draw calls/FPS com 50 jogadores.
 import * as THREE from 'three';
@@ -48,6 +49,7 @@ export interface HumanFigureOptions {
   lod?: boolean;
   zombieKind?: string | null;
   tint?: number;
+  helmetLevel?: number; // 0 sem capacete, 1/2/3 loot equipado
 }
 export interface HumanFigure {
   group: THREE.Group;
@@ -57,6 +59,7 @@ export interface HumanFigure {
   playAction(action: KayKitAction): boolean;
   setOutfit(outfit: OutfitDef | null): void;
   setBackpack(backpack: BackpackDef | null): void;
+  setHelmet(level: number): void;
   meshCount(): number;
 }
 
@@ -87,227 +90,106 @@ function shade(color: number, f: number): number {
 const DARK = 0x15181d;
 const WHITE = 0xf8fafc;
 
-/** Peça de cabeça característica de cada skin (original, arredondada). */
-function headPieces(style: string | undefined, main: number, accent: number): Piece[] {
-  const p: Piece[] = [];
-  const add = (geo: THREE.BufferGeometry, color: number): void => { p.push({ bone: 'head', geo, color }); };
-  const dome = (color: number, r = 0.125, y = 0.13): void =>
-    add(xform(new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      0, y, -0.01, 0, 0, 0, 0.95, 1, 0.98), color);
-  const visor = (color: number): void => add(ell(0.085, 0, 0.1, 0.085, 1.05, 0.32, 0.45), color);
-  switch (style) {
-    case 'robo': dome(0x64748b); visor(accent);
-      add(cap(0.008, 0.16, 0.09, 0.3, -0.03, 0, -0.18), DARK);
-      add(ell(0.024, 0.12, 0.4, -0.03), accent); break;
-    case 'ninja': dome(0x111827, 0.13, 0.1); add(torus(0.115, 0.022, 0, 0.16, 0, Math.PI / 2, 0.95, 0.95), accent);
-      add(cap(0.02, 0.2, 0.1, -0.02, -0.13, 0.35), accent); break;
-    case 'astronauta': add(ell(0.145, 0, 0.1, 0.01, 0.95, 1.05, 0.98), 0xf59e0b);
-      add(torus(0.13, 0.02, 0, 0.08, 0.02, 0.25), WHITE); break;
-    case 'pirata': add(cyl(0.17, 0.19, 0.03, 0, 0.2, 0), 0x1f2937);
-      add(cyl(0.1, 0.125, 0.13, 0, 0.27, 0), 0x1f2937);
-      add(ell(0.045, -0.04, 0.1, 0.1, 1, 1, 0.35), DARK);
-      add(ell(0.07, 0, -0.06, 0.07, 1.15, 1.25, 0.7), 0x292524); break;
-    case 'cavaleiro': dome(0xcbd5e1, 0.13, 0.11); visor(DARK);
-      add(ell(0.09, 0, 0.28, -0.04, 0.4, 1.5, 2.2), 0x2563eb); break;
-    case 'dj-neon': visor(accent);
-      for (const s of [-1, 1]) add(cyl(0.065, 0.065, 0.045, 0.12 * s, 0.09, 0, 0, Math.PI / 2), accent);
-      add(torus(0.125, 0.016, 0, 0.12, 0, 0), DARK); break;
-    case 'bombeiro': add(cyl(0.19, 0.2, 0.025, 0, 0.19, 0), 0xb91c1c); dome(0xb91c1c, 0.13, 0.16);
-      add(ell(0.04, 0, 0.24, 0.11, 1, 1.2, 0.4), accent); break;
-    case 'mergulhador': dome(0x0e3a4a, 0.125, 0.11); visor(accent);
-      add(cap(0.014, 0.18, 0.12, 0.18, 0.03), accent); break;
-    case 'cowboy': add(cyl(0.2, 0.21, 0.025, 0, 0.2, 0), 0x78350f);
-      add(cyl(0.095, 0.115, 0.14, 0, 0.28, 0), 0x78350f);
-      add(torus(0.1, 0.035, 0, -0.05, 0.02), accent); break;
-    case 'espiao': visor(DARK); add(ell(0.02, 0.1, 0.07, 0.01), accent); break;
-    case 'deserto': add(cyl(0.18, 0.19, 0.025, 0, 0.2, 0), 0xd6b25e);
-      add(cyl(0.1, 0.115, 0.12, 0, 0.27, 0), 0xd6b25e); visor(DARK);
-      add(torus(0.105, 0.038, 0, -0.05, 0.02), 0xb45309); break;
-    case 'viking': dome(0x475569, 0.13, 0.15);
-      for (const s of [-1, 1]) add(cone(0.035, 0.24, 0.16 * s, 0.24, 0, 0, -1.05 * s), 0xf5f0dc);
-      add(ell(0.075, 0, -0.08, 0.06, 1.1, 1.5, 0.7), 0xb45309); break;
-    case 'medico': add(ell(0.12, 0, 0.2, -0.01, 1, 0.55, 1), WHITE);
-      add(ell(0.07, 0, 0.0, 0.09, 1.25, 0.75, 0.4), 0xbae6fd);
-      add(ell(0.028, 0, 0.21, 0.1, 1.8, 0.55, 0.4), accent);
-      add(ell(0.028, 0, 0.21, 0.1, 0.55, 1.8, 0.4), accent); break;
-    case 'gladiador': dome(0xd97706, 0.13, 0.12); visor(DARK);
-      add(ell(0.1, 0, 0.3, -0.02, 0.35, 1.4, 2.4), 0xdc2626); break;
-    case 'ciborgue': add(ell(0.11, 0.055, 0.1, 0.01, 0.75, 1.15, 0.95), 0x1e293b);
-      add(ell(0.026, 0.05, 0.11, 0.1, 1, 1, 0.5), accent);
-      add(cap(0.012, 0.22, 0.13, -0.04, -0.06), DARK); break;
-    case 'samurai': add(ell(0.13, 0, 0.2, 0, 1.25, 0.62, 1.25), 0x991b1b);
-      for (const s of [-1, 1]) add(cap(0.016, 0.17, 0.1 * s, 0.3, 0.04, 0, -0.5 * s), 0xd97706);
-      add(ell(0.04, 0, 0.26, 0.1, 1, 1, 0.45), 0xd97706); break;
-    case 'farao': add(ell(0.15, 0, 0.16, -0.03, 1.15, 1.25, 1.05), 0x1d4ed8);
-      for (let i = -2; i <= 2; i++) add(ell(0.12, i * 0.055, 0.16, -0.03, 0.28, 1.25, 1.05), 0xd97706);
-      add(ell(0.03, 0, 0.3, 0.1, 1, 1.5, 0.6), accent); break;
-    case 'piloto': dome(0x78350f, 0.13, 0.14);
-      for (const s of [-1, 1]) add(ell(0.042, 0.055 * s, 0.18, 0.1, 1, 1, 0.45), accent);
-      add(torus(0.11, 0.035, 0, -0.06, 0.02), WHITE); break;
-    case 'guardiao': add(cone(0.16, 0.3, 0, 0.24, -0.03, -0.12), 0x3f6212);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        add(ell(0.035, Math.cos(a) * 0.12, 0.26, Math.sin(a) * 0.12, 1, 0.6, 1), 0x65a30d);
-      } break;
-    case 'capitao': add(cyl(0.15, 0.16, 0.03, 0, 0.2, 0.02), 0x1e3a5f);
-      add(ell(0.12, 0, 0.24, 0, 1, 0.65, 1), 0x1e3a5f);
-      add(ell(0.035, 0, 0.24, 0.11, 1, 1, 0.4), accent); break;
-    case 'neon': visor(accent); add(torus(0.12, 0.018, 0, 0.18, 0), accent); break;
-    case 'sol': add(cyl(0.19, 0.2, 0.025, 0, 0.2, 0), 0xf59e0b);
-      add(ell(0.11, 0, 0.24, 0, 1, 0.7, 1), 0xfbbf24); visor(DARK); break;
-    case 'guerreiro': add(cone(0.15, 0.28, 0, 0.24, -0.03, -0.1), 0x450a0a);
-      add(torus(0.12, 0.02, 0, 0.17, 0), accent); break;
-    default: break;
-  }
-  void main;
-  return p;
-}
-
-/** Roupa completa da skin sobre o corpo humano (não só colete solto). */
-function outfitPieces(gender: Gender, outfit: OutfitDef | null, lod: boolean): Piece[] {
-  const pieces: Piece[] = [...headPieces(outfit?.style, outfit?.color ?? WHITE, outfit?.accent ?? DARK)];
+/** Roupa padrão atual (sem skin): top/camiseta branca, shorts bege,
+ *  cinto preto com fivela e tênis preto de sola branca. */
+function outfitPieces(gender: Gender, _outfit: OutfitDef | null, lod: boolean): Piece[] {
+  void _outfit;
+  const pieces: Piece[] = [];
   const add = (bone: string, geo: THREE.BufferGeometry, color: number): void => {
     pieces.push({ bone, geo, color });
   };
-  const main = outfit?.color ?? WHITE;
-  const accent = outfit?.accent ?? DARK;
-  const pants = outfit ? shade(main, 0.5) : 0xc9b18c; // shorts bege padrão
-  const darkMain = shade(main, 0.72);
   const f = gender === 'f';
-  // tronco: top/camiseta + colete/jaqueta + faixa de destaque
-  add('chest', ell(0.205, 0, -0.02, 0, f ? 0.94 : 1.06, 1.5, 0.7), main);
-  add('chest', ell(0.17, 0, 0.05, 0.075, 1, 1.05, 0.5), darkMain);
-  add('chest', torus(0.175, 0.018, 0, 0.14, 0, Math.PI / 2, 1, 0.68), accent);
-  add('spine', ell(0.175, 0, 0.0, 0, f ? 0.9 : 1.02, 1.25, 0.66), outfit ? darkMain : 0xf1f5f9);
-  add('neck', torus(0.085, 0.02, 0, 0.03, 0, Math.PI / 2, 1, 0.9), accent);
-  // quadril/shorts ou calça + cinto preto com fivela
-  add('hips', ell(0.2, 0, -0.05, 0, f ? 1.0 : 1.04, 1.05, 0.74), pants);
+  const shorts = 0xc9b18c;
+  add('chest', ell(0.205, 0, -0.02, 0, f ? 0.94 : 1.06, 1.5, 0.7), WHITE);
+  add('spine', ell(0.175, 0, 0.0, 0, f ? 0.9 : 1.02, 1.25, 0.66), 0xf1f5f9);
+  add('neck', torus(0.085, 0.018, 0, 0.03, 0, Math.PI / 2, 1, 0.9), 0xe2e8f0);
+  add('hips', ell(0.2, 0, -0.05, 0, f ? 1.0 : 1.04, 1.05, 0.74), shorts);
   add('hips', torus(0.17, 0.026, 0, 0.075, 0, Math.PI / 2, 1, 0.72), DARK);
-  add('hips', ell(0.04, 0, 0.075, 0.125, 1, 0.75, 0.35), accent);
+  add('hips', ell(0.04, 0, 0.075, 0.125, 1, 0.75, 0.35), 0x9ca3af);
   for (const s of [-1, 1] as const) {
     const L = s < 0 ? 'L' : 'R';
-    // ombreira + manga do braço + guarda do antebraço
-    add('chest', ell(0.068, (f ? 0.19 : 0.23) * s, 0.13, 0, 1.1, 0.85, 1.1), darkMain);
-    add(`upperArm${L}`, cap(0.068, 0.15, -0.055 * s, -0.1, 0, 0, 0.53 * s), main);
-    if (!lod) add(`forearm${L}`, cap(0.055, 0.13, -0.045 * s, -0.1, 0.01, 0, 0.42 * s), darkMain);
-    add(`forearm${L}`, torus(0.045, 0.012, -0.055 * s, -0.17, 0.01, Math.PI / 2 - 0.4), accent);
-    // perna: shorts (feminina/padrão) ou calça da skin
-    const shorts = !outfit || f;
-    add(`thigh${L}`, cap(0.1, shorts ? 0.14 : 0.26, 0, shorts ? -0.14 : -0.22, 0), pants);
-    if (!shorts) add(`shin${L}`, cap(0.066, 0.24, 0, -0.2, 0), pants);
-    else if (!lod) add(`shin${L}`, ell(0.06, 0, -0.06, 0.045, 1, 1.15, 0.55), darkMain); // joelheira
-    // tênis preto de sola branca (referência do Erick)
+    add('chest', ell(0.068, (f ? 0.19 : 0.23) * s, 0.13, 0, 1.1, 0.85, 1.1), WHITE);
+    add(`upperArm${L}`, cap(0.068, 0.12, -0.055 * s, -0.08, 0, 0, 0.53 * s), WHITE);
+    add(`thigh${L}`, cap(0.1, 0.14, 0, -0.14, 0), shorts);
+    if (!lod) add(`shin${L}`, ell(0.06, 0, -0.06, 0.045, 1, 1.15, 0.55), 0x374151);
     add(`foot${L}`, ell(0.062, 0, -0.055, 0.055, 0.92, 0.72, 2.15), DARK);
     add(`foot${L}`, ell(0.06, 0, -0.1, 0.055, 1, 0.32, 2.3), WHITE);
-    add(`foot${L}`, torus(0.058, 0.012, 0, -0.02, 0.02, Math.PI / 2, 1, 1.4), accent);
-  }
-  // detalhes por skin nas costas/peito (sem esconder o corpo)
-  const style = outfit?.style;
-  if (style === 'ninja' || style === 'samurai') {
-    add('chest', cap(0.02, 0.55, 0.08, 0.05, -0.2, 0, 0.55), 0x1e293b); // katana
-    add('chest', ell(0.045, 0.24, 0.32, -0.2, 1, 1.6, 0.6), accent);
-  } else if (style === 'astronauta' || style === 'mergulhador' || style === 'bombeiro') {
-    add('chest', cap(0.055, 0.26, -0.09, 0.02, -0.24), 0x94a3b8); // tanques
-    add('chest', cap(0.055, 0.26, 0.09, 0.02, -0.24), 0x94a3b8);
-  } else if (style === 'viking') {
-    add('chest', cap(0.02, 0.5, -0.08, 0.02, -0.2, 0, -0.5), 0x78350f); // machado
-    add('chest', ell(0.11, -0.24, 0.28, -0.2, 1.25, 1.25, 0.25), 0x64748b);
-  } else if (style === 'guardiao') {
-    add('chest', cap(0.016, 0.55, -0.1, 0.02, -0.2, 0, -0.55), 0x92400e); // arco
-    add('chest', cap(0.05, 0.24, 0.13, 0.05, -0.2), 0x78350f); // aljava
-  } else if (style === 'cavaleiro') {
-    add('chest', ell(0.17, 0, 0.0, -0.21, 1.15, 1.5, 0.22), accent); // escudo
-    add('chest', ell(0.06, 0, 0.0, -0.25, 0.7, 2.2, 0.2), 0x7f1d1d);
-  } else if (style === 'robo' || style === 'ciborgue') {
-    add('chest', ell(0.055, 0, 0.06, 0.16, 1, 1, 0.45), accent); // núcleo
-  } else if (style === 'medico') {
-    add('chest', ell(0.045, 0, 0.08, 0.155, 1.9, 0.6, 0.3), accent);
-    add('chest', ell(0.045, 0, 0.08, 0.155, 0.6, 1.9, 0.3), accent);
-  } else if (style === 'espiao') {
-    add('chest', cap(0.032, 0.2, 0, -0.02, 0.15), accent); // gravata
-  } else if (style === 'farao') {
-    add('chest', torus(0.16, 0.035, 0, 0.16, 0.03, Math.PI / 2.4, 1, 0.8), 0x14b8a6);
-    add('chest', cap(0.014, 0.5, -0.14, 0.0, -0.2, 0, 0.35), 0xd97706); // cajado
   }
   return pieces;
 }
 
-/** Mochila/bolsa personalizada nas costas, nível 1/2/3, sem brigar com capa. */
-function backpackPieces(backpack: BackpackDef | null, hasCape: boolean): Piece[] {
-  const bp = backpack ?? {
-    color: 0x334155, accent: 0x22d3ee, style: 'padrao' as const, level: 1 as const,
+/**
+ * Capacete de verdade encaixado na cabeça (feminina/masculino):
+ * casco arredondado seguindo o crânio, aba, proteção lateral/traseira
+ * conforme o nível e fita no queixo. Nv1 leve, nv2 militar, nv3 pesado
+ * com viseira e proteção de bochecha. Sem fantasia.
+ */
+function helmetPieces(level: number): Piece[] {
+  if (level < 1) return [];
+  const lv = Math.min(3, Math.floor(level));
+  const shell = lv === 1 ? 0x6b7c5e : lv === 2 ? 0x4b5d3a : 0x2f353b;
+  const trim = lv === 3 ? 0x111827 : 0x39442e;
+  const pieces: Piece[] = [];
+  const add = (geo: THREE.BufferGeometry, color: number): void => {
+    pieces.push({ bone: 'head', geo, color });
   };
-  const s = bp.level === 3 ? 1.22 : bp.level === 2 ? 1.08 : 0.94;
-  const z = hasCape ? -0.3 : -0.24;
+  const r = lv === 3 ? 0.152 : lv === 2 ? 0.146 : 0.14;
+  add(xform(new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    0, 0.115, 0.005, 0, 0, 0, 0.94, 1.02, 1.08), shell);
+  add(torus(r * 0.97, 0.016, 0, 0.115, 0.005, Math.PI / 2, 0.94, 1.08), trim);
+  add(ell(0.1, 0, 0.13, 0.145, 1.15, 0.22, 0.75), shell);
+  for (const s of [-1, 1] as const) {
+    add(cap(0.012, 0.13, 0.105 * s, 0.0, 0.03, 0.15, 0.12 * s), DARK);
+    if (lv >= 2) add(ell(0.045, 0.125 * s, 0.07, -0.01, 0.45, 1.15, 1.25), shell);
+    if (lv >= 3) add(ell(0.05, 0.11 * s, -0.01, 0.055, 0.5, 1.25, 1.0), trim);
+  }
+  add(ell(0.055, 0, -0.075, 0.075, 1.15, 0.45, 0.8), DARK);
+  if (lv >= 2) {
+    add(ell(0.12, 0, 0.045, -0.125, 1.05, 1.0, 0.45), shell);
+    add(ell(0.035, 0, 0.24, 0.02, 1.6, 0.4, 2.6), trim);
+  }
+  if (lv >= 3) {
+    add(ell(0.105, 0, 0.075, 0.115, 1.08, 0.62, 0.5), 0x0b1220);
+    add(ell(0.13, 0, 0.17, -0.02, 1.0, 0.5, 1.1), trim);
+  }
+  return pieces;
+}
+
+/** Mochila realista nível 1/2/3: pequena/média/grande, corpo com
+ *  tampa, bolso frontal e laterais, zíper, fechos/fivelas, alças
+ *  acolchoadas no peito e alça de mão. Sem fantasia. */
+function backpackPieces(backpack: BackpackDef | null): Piece[] {
+  const bp = backpack ?? { color: 0x4b5563, accent: 0x1f2937, level: 1 as const };
+  const lv = bp.level;
+  const w = lv === 3 ? 0.21 : lv === 2 ? 0.185 : 0.16;
+  const h = lv === 3 ? 0.31 : lv === 2 ? 0.26 : 0.21;
+  const d = lv === 3 ? 0.125 : lv === 2 ? 0.105 : 0.085;
+  const z = -0.16 - d;
   const pieces: Piece[] = [];
   const add = (geo: THREE.BufferGeometry, color: number): void => {
     pieces.push({ bone: 'chest', geo, color });
   };
-  add(ell(0.17 * s, 0, -0.02, z, 1.05, 1.3, 0.62), bp.color); // corpo arredondado
-  add(ell(0.13 * s, 0, 0.16 * s, z - 0.02, 1.1, 0.55, 0.65), shade(bp.color, 1.25)); // tampa
-  add(ell(0.11 * s, 0, -0.1 * s, z - 0.09, 1.05, 1.05, 0.45), shade(bp.color, 0.78)); // bolso
-  add(torus(0.15 * s, 0.016, 0, 0.08 * s, z - 0.07, Math.PI / 2, 1.05, 0.6), bp.accent);
+  const dark = shade(bp.color, 0.72);
+  const light = shade(bp.color, 1.18);
+  add(ell(w, 0, -0.03, z, 1, h / w, d / w), bp.color); // corpo principal
+  add(ell(w * 0.92, 0, h * 0.72, z - d * 0.1, 1, 0.42, 0.82), light); // tampa superior
+  add(ell(w * 0.72, 0, -h * 0.38, z - d * 0.92, 1, 0.95, 0.42), dark); // bolso frontal
+  add(torus(w * 0.72, 0.011, 0, h * 0.08, z - d * 1.18, Math.PI / 2, 1, 0.35), bp.accent); // zíper do bolso
+  add(torus(w * 0.9, 0.012, 0, h * 0.48, z - d * 0.55, Math.PI / 2, 1, 0.62), bp.accent); // zíper principal
+  add(ell(w * 0.95, 0, -h * 0.92, z, 1, 0.3, 0.8), dark); // fundo reforçado
+  add(torus(0.055, 0.014, 0, h + 0.045, z, 0), bp.accent); // alça de mão
   for (const side of [-1, 1] as const) {
-    add(ell(0.055 * s, 0.17 * s * side, -0.12 * s, z, 0.75, 1.25, 0.9), shade(bp.color, 0.85));
-    add(cap(0.018, 0.2, 0.13 * side, 0.08, 0.1, 0.5, 0.25 * side), shade(bp.color, 0.7)); // alça
+    add(ell(0.055, (w + 0.035) * side, -h * 0.42, z, 0.72, 1.35, 0.95), dark); // bolso lateral
+    add(cap(0.026, h * 1.15, w * 0.55 * side, -0.02, z - d * 1.22), bp.accent); // fita de compressão
+    add(ell(0.04, w * 0.55 * side, h * 0.32, z - d * 1.28, 1, 0.75, 0.4), 0x9ca3af); // fivela
+    add(cap(0.032, 0.24, 0.14 * side, 0.06, 0.09, 0.55, 0.28 * side), dark); // alça acolchoada no ombro/peito
+    add(ell(0.035, 0.15 * side, -0.08, 0.13, 1, 0.8, 0.45), 0x9ca3af); // regulador da alça
   }
-  add(torus(0.055 * s, 0.014, 0, 0.3 * s, z, 0), bp.accent); // argola
-  if (bp.style === 'ouro') {
-    for (let i = -1; i <= 1; i++) add(cone(0.035, 0.11, i * 0.07, 0.36 * s, z), 0xfacc15);
-  } else if (bp.style === 'gelo') {
-    add(cone(0.07, 0.22, 0, 0.34 * s, z), 0xbae6fd);
-    add(ell(0.045, 0, -0.02, z - 0.16, 1, 1, 0.35), 0xe0f2fe);
-  } else if (bp.style === 'magma') {
-    for (const side of [-1, 1]) add(cone(0.05, 0.2, 0.13 * side, 0.3 * s, z, 0, -0.3 * side), 0xf97316);
-    add(ell(0.06, 0, -0.04, z - 0.15, 1.3, 0.6, 0.3), 0xef4444);
-  } else if (bp.style === 'sakura') {
-    for (const [x, y] of [[-0.09, 0.12], [0.08, 0.02], [0, -0.16]] as const) {
-      add(ell(0.04, x, y, z - 0.15, 1, 1, 0.35), 0xf9a8d4);
-    }
-    add(ell(0.045, 0.1, 0.28 * s, z, 1.5, 0.6, 0.6), 0xec4899); // laço
-  } else if (bp.style === 'galaxia') {
-    add(ell(0.075, 0, 0.05, z - 0.15, 1, 1, 0.45), 0xa78bfa);
-    add(torus(0.11, 0.014, 0, 0.05, z - 0.16, Math.PI / 2.6), 0xfbcfe8);
-    for (const [x, y] of [[-0.11, 0.18], [0.12, -0.12], [-0.06, -0.2]] as const) {
-      add(ell(0.018, x, y, z - 0.15), WHITE);
-    }
-  } else if (bp.style === 'resgate') {
-    add(ell(0.05, 0, 0.02, z - 0.16, 1.9, 0.6, 0.3), WHITE);
-    add(ell(0.05, 0, 0.02, z - 0.16, 0.6, 1.9, 0.3), WHITE);
-    add(cap(0.04, 0.2, 0.19 * s, 0.05, z), 0x94a3b8);
-  } else if (bp.style === 'pirata') {
-    add(torus(0.16 * s, 0.02, 0, 0.18 * s, z, Math.PI / 2, 1.05, 0.62), 0xfacc15);
-    for (let i = -2; i <= 2; i++) {
-      add(cyl(0.032, 0.032, 0.012, i * 0.055, 0.3 * s, z - 0.03, Math.PI / 2), 0xfacc15);
-    }
-    add(ell(0.045, 0, -0.02, z - 0.16, 1, 1.15, 0.35), WHITE); // caveira
-  } else if (bp.style === 'militar') {
-    add(cap(0.04, 0.14, 0.2 * s, -0.02, z), 0x64748b); // cantil
-    add(torus(0.15 * s, 0.014, 0, -0.18 * s, z - 0.06, Math.PI / 2, 1.05, 0.6), 0xfacc15);
-  } else if (bp.style === 'neon') {
-    add(torus(0.16 * s, 0.016, 0, -0.14 * s, z - 0.07, Math.PI / 2, 1.05, 0.6), 0x22d3ee);
+  if (lv >= 2) add(ell(w * 0.5, 0, h * 0.18, z - d * 1.25, 1, 0.55, 0.3), light); // bolso superior
+  if (lv >= 3) {
+    add(cap(0.02, h * 0.9, 0, -0.02, z - d * 1.3), bp.accent); // fita central do mochilão
+    add(ell(0.045, 0, -h * 0.55, z - d * 1.32, 1, 0.8, 0.4), 0x9ca3af); // fecho central
   }
-  return pieces;
-}
-
-function capePieces(outfit: OutfitDef | null): Piece[] {
-  if (!outfit || (outfit.style !== 'guerreiro' && outfit.style !== 'gladiador')) return [];
-  const pieces: Piece[] = [];
-  const segs: Array<[number, number, number, number]> = [
-    [0.36, 0.3, 0.0, 0.1], [0.44, 0.3, -0.28, 0.2], [0.52, 0.34, -0.58, 0.32],
-  ];
-  for (const [w, h, y, tilt] of segs) {
-    const shape = new THREE.Shape();
-    shape.moveTo(-w / 2 + 0.03, h / 2); shape.lineTo(w / 2 - 0.03, h / 2);
-    shape.lineTo(w / 2, -h / 2); shape.lineTo(-w / 2, -h / 2); shape.closePath();
-    const geo = new THREE.ShapeGeometry(shape);
-    pieces.push({
-      bone: 'chest:cape',
-      geo: xform(geo, 0, y, -0.42 - (0 - y) * 0.18, tilt),
-      color: outfit.color,
-    });
-  }
-  pieces.push({ bone: 'chest:cape', geo: ell(0.27, 0, -0.76, -0.56, 1, 0.14, 0.25), color: outfit.accent });
   return pieces;
 }
 
@@ -382,6 +264,7 @@ export function createHumanFigure(
   });
   let outfit = opts.outfit ?? null;
   let backpack = opts.backpack ?? null;
+  let helmetLevel = opts.helmetLevel ?? 0;
   const lod = Boolean(opts.lod);
   let garmentMeshes: THREE.Mesh[] = [];
   let action: { name: KayKitAction; start: number; until: number } | null = null;
@@ -393,11 +276,10 @@ export function createHumanFigure(
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
-    const cape = capePieces(outfit);
     const pieces = [
       ...outfitPieces(gender, outfit, lod),
-      ...backpackPieces(backpack, cape.length > 0),
-      ...cape,
+      ...backpackPieces(backpack),
+      ...helmetPieces(helmetLevel),
     ];
     if (opts.zombieKind) {
       const eyeColor = opts.zombieKind === 'chefao' ? 0xff2222 : 0xd9f99d;
@@ -503,6 +385,7 @@ export function createHumanFigure(
     },
     setOutfit(next: OutfitDef | null): void { outfit = next; rebuildGarments(); },
     setBackpack(next: BackpackDef | null): void { backpack = next; rebuildGarments(); },
+    setHelmet(level: number): void { helmetLevel = level; rebuildGarments(); },
     meshCount(): number {
       let n = 0;
       group.traverse((o) => { if ((o as THREE.Mesh).isMesh) n++; });

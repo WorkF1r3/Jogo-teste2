@@ -1,6 +1,7 @@
 // v32: pré-jogo na cabine (contagem 25s, jogadores prontos), avião
 // detalhado visto por fora com câmera externa 360° arrastando com a
-// sensibilidade das configurações, quem já pulou e paraquedas realista.
+// sensibilidade das configurações, quem já pulou e paraquedas ram-air
+// retangular (v34). Avião/cabine/câmera externa continuam.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -81,27 +82,44 @@ test('cabine do pré-jogo: bancos, janelas, corredor, rampa fechada', () => {
   assert.ok(cabin.meshCount() < 40, `cabine fundida: ${cabin.meshCount()} meshes`);
 });
 
-test('paraquedas realista: velame segmentado, cordas, arnês, abre suave e balança', () => {
+test('paraquedas ram-air retangular: velame, células, cordas, slider, arnês, abre e balança', () => {
   const rig = buildParachute(0xdc2626, true);
+  // v34: asa retangular ram-air, não mais o velame redondo segmentado
+  assert.equal(rig.group.name, 'ParaquedasRamAirRetangular');
   const names = [];
   rig.group.traverse((o) => { if (o.name) names.push(o.name); });
-  for (const name of ['ParaquedasVelameSegmentado', 'ParaquedasSaia', 'ParaquedasRespiro',
-    'ParaquedasCordas', 'ParaquedasTirante', 'ParaquedasFivela',
+  for (const name of ['ParaquedasVelameRetangular', 'ParaquedasCelulas', 'ParaquedasPontaAsa',
+    'ParaquedasCordas', 'ParaquedasSlider', 'ParaquedasTirante', 'ParaquedasFivela',
     'ParaquedasAlcaComando', 'ParaquedasArnesPeito', 'ParaquedasMochila']) {
     assert.ok(names.includes(name), `paraquedas ${name}`);
   }
-  const canopy = rig.group.getObjectByName('ParaquedasVelameSegmentado');
-  assert.ok(canopy.geometry.attributes.color, 'gomos de duas cores por vértice');
+  for (const gone of ['ParaquedasVelameSegmentado', 'ParaquedasSaia', 'ParaquedasRespiro']) {
+    assert.ok(!names.includes(gone), `peça do velame redondo removida: ${gone}`);
+  }
+  const canopy = rig.group.getObjectByName('ParaquedasVelameRetangular');
+  assert.ok(canopy.geometry.attributes.color, 'células de cores alternadas por vértice');
   const lines = rig.group.getObjectByName('ParaquedasCordas');
-  assert.equal(lines.geometry.attributes.position.count, 32, '16 cordas');
+  assert.equal(lines.geometry.attributes.position.count, 40,
+    '20 linhas: 9 dianteiras + 9 traseiras + 2 de freio');
+  const slider = rig.group.getObjectByName('ParaquedasSlider');
   rig.update(0, 0, 0);
   const closed = canopy.scale.x;
+  const sliderClosedY = slider.position.y;
   rig.update(0, 1, 0);
-  assert.ok(canopy.scale.x > closed * 3, 'velame infla ao abrir');
+  assert.ok(canopy.scale.x > closed * 3, 'asa infla e estica a envergadura ao abrir');
+  assert.ok(slider.position.y < sliderClosedY, 'slider desce pelas linhas ao abrir');
+  // retangular de verdade: envergadura bem maior que a corda (frente-trás)
+  const box = new THREE.Box3().setFromObject(rig.group);
+  const span = box.max.x - box.min.x;
+  const chord = box.max.z - box.min.z;
+  assert.ok(span > chord * 1.8, `retangular: envergadura ${span.toFixed(2)} x corda ${chord.toFixed(2)}`);
   rig.update(0, 1, 1);
   assert.ok(Math.abs(rig.group.rotation.z) > 0.1, 'balança pendurado');
   assert.ok(rig.meshCount() < 20, `paraquedas leve: ${rig.meshCount()} meshes`);
   const lod = buildParachute(0x2563eb, false);
+  assert.equal(lod.group.name, 'ParaquedasBotLOD');
+  assert.ok(lod.group.getObjectByName('ParaquedasVelameRetangular'),
+    'LOD do bot também é ram-air retangular');
   assert.ok(lod.meshCount() <= rig.meshCount(), 'LOD do bot não é mais pesado');
   let open = 0;
   for (let i = 0; i < 30; i++) open = chuteOpenStep(open, 1 / 30);
@@ -182,11 +200,14 @@ test('sensibilidade das configurações manda no arrastar do voo', () => {
   assert.match(read('src/audio.ts'), /planeEngine/, 'som do motor só no voo');
 });
 
-test('identidade v33 instala por cima preservando progresso', () => {
+test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
-  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
+  assert.match(read('src/main.ts'), /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(read('package.json'), /34\.0\.0-limpeza-capacete-mochila-hud/);
+  const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
+  assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

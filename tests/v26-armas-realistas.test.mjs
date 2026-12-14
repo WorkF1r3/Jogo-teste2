@@ -1,10 +1,14 @@
-// v26: armas realistas 3D (XM8/MP5/MP40 + demais), skins realistas,
-// luneta/silenciador encaixados, pegada duas mãos e FPS protegido.
+// v26 (realidade v34): armas realistas 3D (XM8/MP5/MP40 + Mini Uzi
+// inicial fraca), SEM skins, luneta/silenciador encaixados, pegada
+// duas mãos e FPS protegido.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { WEAPONS, WEAPON_IDS, rollWeapon, makeRng } from '../src/matchLogic.ts';
+import {
+  STARTING_AMMO_TOTAL, STARTING_WEAPON_ID, WEAPONS, WEAPON_IDS, rollWeapon, makeRng,
+  startingWeaponSlot,
+} from '../src/matchLogic.ts';
 import { buildWeaponMesh, WEAPON_MODEL_SPECS } from '../src/weapons.ts';
 import { WEAPON_SKINS, weaponSkinById } from '../src/cosmetics.ts';
 import { CS_SHOP, reticleFor } from '../src/modesLogic.ts';
@@ -40,15 +44,26 @@ test('XM8, MP5 e MP40 existem como armas de verdade no jogo', () => {
     assert.ok(ZOMBIE_SHOP.some((i) => i.id === id), `${id} na loja zumbi`);
     assert.equal(reticleFor(id, []), id === 'xm8' ? 'cross' : 'dot');
   }
-  // loot sorteia as novas também
+  // loot sorteia as novas também (mas nunca a Mini Uzi inicial)
   const rng = makeRng(7);
   const rolled = new Set(Array.from({ length: 400 }, () => rollWeapon(rng)));
   for (const id of ['xm8', 'mp5', 'mp40']) assert.ok(rolled.has(id), `loot sorteia ${id}`);
-  // online aceita skin equipada nas novas
+  assert.ok(!rolled.has('mini-uzi'), 'loot não sorteia a arma inicial');
+  // v34: online não aceita skin nenhuma, nem nas novas
   assert.deepEqual(
     sanitizeWeaponSkins({ xm8: 'carbono-tatico', mp5: 'areia-tatica', mp40: 'verde-militar', bomba: 'x' }),
-    { xm8: 'carbono-tatico', mp5: 'areia-tatica', mp40: 'verde-militar' },
-  );
+    {}, 'sem skins de arma no online');
+  assert.deepEqual(sanitizeWeaponSkins({ xm8: 'padrao' }), {}, 'nem o padrão vira skin equipada');
+  // Mini Uzi inicial fraca: dano 9, pente 20, 120 total (20+100)
+  assert.equal(STARTING_WEAPON_ID, 'mini-uzi');
+  assert.equal(WEAPONS['mini-uzi'].damage, 9, 'Mini Uzi fraca: dano 9');
+  assert.equal(WEAPONS['mini-uzi'].magazine, 20, 'pente de 20');
+  assert.equal(STARTING_AMMO_TOTAL, 120);
+  assert.deepEqual(startingWeaponSlot(),
+    { id: 'mini-uzi', ammo: 20, reserve: 100, attachments: [] }, 'cai com 20+100=120');
+  assert.ok(WEAPONS['mini-uzi'].damage < WEAPONS.mp5.damage, 'mais fraca que a MP5 do loot');
+  assert.ok(CS_SHOP.some((i) => i.id === 'mini-uzi'), 'Mini Uzi na loja do CS');
+  assert.equal(reticleFor('mini-uzi', []), 'dot');
 });
 
 test('modelos realistas: silhueta, peças e draw calls baixos (FPS)', () => {
@@ -92,16 +107,29 @@ test('luneta 2x/4x/8x, silenciador e carregador encaixam na arma', () => {
   assert.ok(mag.y > 0.4, 'carregador estendido aparece');
 });
 
-test('skins realistas novas equipáveis e pintando o modelo', () => {
+test('sem skins v34: só arma original, id antigo cai no padrão e não pinta', () => {
+  assert.deepEqual(WEAPON_SKINS.map((s) => s.id), ['padrao'], 'catálogo só padrão');
   for (const id of ['carbono-tatico', 'areia-tatica', 'verde-militar', 'aco-escovado']) {
     const skin = weaponSkinById(id);
-    assert.equal(skin.id, id);
-    assert.ok(WEAPON_SKINS.includes(skin));
+    assert.equal(skin.id, 'padrao', `${id} removida -> arma original`);
     const mesh = buildWeaponMesh(WEAPONS.xm8, id);
     const colors = [];
-    mesh.traverse((o) => { if (o.isMesh && o.material?.color) colors.push(o.material.color.getHex()); });
-    assert.ok(colors.includes(skin.body), `${id} pinta o corpo da XM8`);
+    mesh.traverse((o) => {
+      if (o.isMesh && o.material?.color) {
+        colors.push(o.material.color.getHex());
+        if (o.name === 'arma-body' || o.name === 'arma-accent') {
+          assert.equal(o.material.emissiveIntensity, 0, `${id}: sem brilho de skin no corpo`);
+          assert.equal(o.material.emissive.getHex(), 0, `${id}: sem emissivo de skin`);
+        }
+      }
+    });
+    assert.ok(colors.includes(WEAPONS.xm8.color), `${id}: corpo na cor original da XM8`);
+    assert.ok(colors.includes(skin.accent), `${id}: detalhes no padrão`);
   }
+  // Mini Uzi também tem modelo realista próprio, sem skin
+  const uzi = buildWeaponMesh(WEAPONS['mini-uzi'], 'carbono-tatico');
+  assert.ok(uzi.userData.parts >= 14, `Mini Uzi modelada em peças (${uzi.userData.parts})`);
+  assert.ok(uzi.getObjectByName('muzzle-flash'), 'Mini Uzi tem flash na boca');
 });
 
 test('pegada realista no código: punho na mão direita, recuo e recarga', () => {
@@ -115,11 +143,13 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelXm8/);
   assert.match(weapons, /modelMp5/);
   assert.match(weapons, /modelMp40/);
+  assert.match(weapons, /modelMiniUzi/, 'modelo próprio da Mini Uzi inicial');
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="38"/);
+  assert.match(manifest, /android:versionCode="39"/);
+  assert.match(manifest, /34\.0-limpeza-capacete-mochila-hud/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
+  assert.match(read('src/main.ts'), /v34\.0 · Limpeza, Capacete e Mochila/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {
@@ -151,7 +181,7 @@ test('barulho do lobby corrigido: sem zumbido contínuo, som respeita config', (
 
 test('v26 som de tiro de verdade por arma, distância e limitador', () => {
   const audio = readFileSync(new URL('../src/audio.ts', import.meta.url), 'utf8');
-  for (const id of ['xm8','mp5','mp40','escopeta','sniper','pistola']) assert.ok(audio.includes(`${id}:`), id);
+  for (const id of ['mini-uzi','xm8','mp5','mp40','escopeta','sniper','pistola']) assert.ok(audio.includes(`'${id}':`) || audio.includes(`${id}:`), id);
   assert.match(audio, /createDynamicsCompressor/); // não estoura
   assert.match(audio, /distGain/); assert.match(audio, /distCut/);
   assert.match(audio, /settings\?\.muted/); assert.match(audio, /settings\.volume <= 0/);

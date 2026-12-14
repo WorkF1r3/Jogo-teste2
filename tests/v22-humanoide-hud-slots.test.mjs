@@ -1,5 +1,6 @@
-// v22: Erick no Ace 2 Pro — personagem continuava anão (KayKit chibi),
-// capa errada; HUD com três slots em cima e atirar arrastando pra capa.
+// v22 (realidade v34): personagem adulto humano, sem skin/capa —
+// roupa padrão, capacete loot e mochila realista atrás; HUD com três
+// slots em cima e atirar arrastando pra subir a mira.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -45,34 +46,52 @@ test('personagem adulto: ~7 cabeças, altura e largura medidas na caixa', async 
   assert.ok(meshes < 130, `herói com ${meshes} meshes`);
   const heroSrc = read('src/hero.ts') + read('src/characters.ts');
   assert.doesNotMatch(heroSrc, /createKayKitFigure\(/, 'KayKit chibi fora do visual');
-  assert.match(heroSrc, /roupa completa/i);
-  assert.match(heroSrc, /visor/);
+  assert.match(heroSrc, /roupa padrão/i, 'roupa padrão feminina/masculina, sem skin');
+  assert.match(heroSrc, /top\/camiseta branca, shorts bege/i);
+  assert.match(heroSrc, /helmetPieces/, 'capacete loot desenhado');
+  assert.match(heroSrc, /viseira/, 'capacete nv3 com viseira');
+  assert.match(heroSrc, /backpackPieces/, 'mochila realista desenhada');
+  assert.doesNotMatch(heroSrc, /capePieces/, 'sem capa');
 });
 
-test('capa atrás fluindo: segmentos atrás, mochila escondida, balança', async () => {
+test('mochila realista atrás + capacete loot: sem capa, profundidade por nível', async () => {
   const { parseHumanTemplate, createHumanFigure } = await import('../src/characters.ts');
   const { outfitById, backpackById } = await import('../src/cosmetics.ts');
   const { readFileSync: rf } = await import('node:fs');
   const buf = rf(new URL('../public/models/atlas.glb', import.meta.url));
   const tpl = await parseHumanTemplate(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-  const fig = createHumanFigure(tpl, 'm', {
-    outfit: outfitById('guerreiro-ilha'), backpack: backpackById('padrao'),
-  });
-  const hero = { group: fig.group, update: (t, m) => fig.pose(t, m) };
-  let cape = null; let backpackVisible = 0;
-  hero.group.traverse((o) => {
-    if (o.name === 'cape') cape = o;
-    if (o.name === 'backpack' && o.visible) backpackVisible++;
-  });
-  assert.ok(cape, 'capa existe na skin guerreiro');
-  hero.group.updateMatrixWorld(true);
-  assert.equal(backpackVisible, 0, 'mochila não briga com a capa (fundida atrás dela)');
-  const box = new THREE.Box3().setFromObject(cape);
-  assert.ok(box.max.z < -0.05, `capa atrás do corpo (z max ${box.max.z.toFixed(2)})`);
-  assert.ok(box.min.y < 0.75 && box.max.y > 1.35, 'capa dos ombros até perto dos joelhos');
-  assert.ok(cape.geometry.attributes.position.count > 12, 'capa segmentada fundida, não tábua única');
-  hero.update(0.2, 1);
-  assert.ok(read('src/characters.ts').includes('capePieces'), 'capa segmentada atrás');
+  assert.equal(outfitById('guerreiro-ilha').id, 'padrao', 'skin da capa removida -> roupa padrão');
+  const depthByLevel = [];
+  for (const bpId of ['padrao', 'mochila-nv2', 'mochila-nv3']) {
+    const fig = createHumanFigure(tpl, 'm', {
+      outfit: outfitById('padrao'), backpack: backpackById(bpId), helmetLevel: 3,
+    });
+    let cape = null;
+    const garmentBones = new Set();
+    fig.group.traverse((o) => {
+      if (o.name === 'cape') cape = o;
+      if (o.userData.garment) garmentBones.add(o.parent?.name);
+    });
+    assert.equal(cape, null, `${bpId}: nenhuma capa atrás`);
+    assert.ok(garmentBones.has('chest'), `${bpId}: mochila/roupa fundidas no peito`);
+    assert.ok(garmentBones.has('head'), `${bpId}: capacete nv3 fundido na cabeça`);
+    fig.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(fig.group);
+    assert.ok(box.min.z < -0.4, `${bpId}: mochila atrás do corpo (z min ${box.min.z.toFixed(2)})`);
+    assert.ok(box.max.y > 1.8 && box.max.y < 1.95, `${bpId}: capacete no topo (${box.max.y.toFixed(2)}m)`);
+    assert.ok(fig.meshCount() <= 17, `${bpId}: peças fundidas, draw calls baixos`);
+    depthByLevel.push(box.min.z);
+    fig.pose(0.2, 1); // corrida com mochila+capacete sem quebrar
+    fig.setHelmet(1);
+    fig.setBackpack(backpackById('padrao'));
+    fig.pose(0.4, 0, 1);
+  }
+  assert.ok(depthByLevel[0] > depthByLevel[1] && depthByLevel[1] > depthByLevel[2],
+    `mochila cresce nv1<2<3 atrás (${depthByLevel.map((z) => z.toFixed(2)).join(' < ')})`);
+  const src = read('src/characters.ts');
+  assert.ok(src.includes('backpackPieces'), 'mochila realista segmentada atrás');
+  assert.ok(src.includes('helmetPieces'), 'capacete loot nv1/2/3');
+  assert.ok(!src.includes('capePieces'), 'sem capa no código');
 });
 
 test('três slots em cima: primária, secundária e corpo a corpo trocam', () => {

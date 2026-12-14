@@ -3,7 +3,7 @@
 
 export interface Vec3Like { x: number; y: number; z: number }
 
-export type WeaponId = 'pistola' | 'xm8' | 'rifle' | 'mp5' | 'mp40' | 'smg' | 'escopeta' | 'sniper';
+export type WeaponId = 'mini-uzi' | 'pistola' | 'xm8' | 'rifle' | 'mp5' | 'mp40' | 'smg' | 'escopeta' | 'sniper';
 export interface WeaponDef {
   id: WeaponId;
   name: string;
@@ -23,6 +23,13 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  'mini-uzi': {
+    // Arma inicial fraca do Battle Royale: cai com ela, 120 munições no
+    // total (20 no pente + 100 de reserva), sem munição infinita.
+    id: 'mini-uzi', name: 'Mini Uzi', icon: '🔫', damage: 9, pellets: 1,
+    fireInterval: 0.075, magazine: 20, reloadTime: 1.25, range: 85, spread: 0.038,
+    headshotMult: 1.5, auto: true, zoomFov: 45, color: 0x23272c, length: 0.46,
+  },
   pistola: {
     id: 'pistola', name: 'Pistola P9', icon: '🔫', damage: 16, pellets: 1,
     fireInterval: 0.28, magazine: 12, reloadTime: 1.1, range: 90, spread: 0.02,
@@ -67,6 +74,19 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
+/** Arma inicial do Battle Royale e munição total ao pousar. */
+export const STARTING_WEAPON_ID: WeaponId = 'mini-uzi';
+export const STARTING_AMMO_TOTAL = 120;
+export function startingWeaponSlot(): { id: WeaponId; ammo: number; reserve: number; attachments: [] } {
+  const def = WEAPONS[STARTING_WEAPON_ID];
+  return {
+    id: STARTING_WEAPON_ID,
+    ammo: def.magazine,
+    reserve: STARTING_AMMO_TOTAL - def.magazine,
+    attachments: [],
+  };
+}
+
 /** RNG determinístico (para loot/testes reproduzíveis). */
 export function makeRng(seed: number): () => number {
   let s = (seed ^ 0x9e3779b9) >>> 0;
@@ -88,18 +108,29 @@ export function rollWeapon(rng: () => number, luck = 0): WeaponId {
   return 'sniper';
 }
 
-export type LootKind = 'weapon' | 'ammo' | 'medkit' | 'vest' | 'coins' | 'crate' | 'grenade' | 'wall' | 'scope2' | 'scope4' | 'scope8';
+export type LootKind = 'weapon' | 'ammo' | 'medkit' | 'vest' | 'coins' | 'crate' | 'grenade' | 'wall' | 'scope2' | 'scope4' | 'scope8'
+  | 'helmet1' | 'helmet2' | 'helmet3';
+/** Capacete loot nível 1/2/3: reduz o dano de headshot. */
+export function helmetLevelOfKind(kind: LootKind): number {
+  return kind === 'helmet3' ? 3 : kind === 'helmet2' ? 2 : kind === 'helmet1' ? 1 : 0;
+}
+export function helmetHeadshotReduction(level: number): number {
+  return level >= 3 ? 0.55 : level === 2 ? 0.4 : level === 1 ? 0.25 : 0;
+}
 export function rollLootKind(rng: () => number): LootKind {
   const r = rng();
   if (r < 0.34) return 'weapon';
   if (r < 0.52) return 'ammo';
-  if (r < 0.66) return 'medkit';
-  if (r < 0.76) return 'vest';
-  if (r < 0.82) return 'grenade';
-  if (r < 0.88) return 'wall';
-  if (r < 0.92) return 'scope2';
-  if (r < 0.95) return 'scope4';
-  if (r < 0.965) return 'scope8';
+  if (r < 0.64) return 'medkit';
+  if (r < 0.72) return 'vest';
+  if (r < 0.78) return 'helmet1';
+  if (r < 0.825) return 'helmet2';
+  if (r < 0.85) return 'helmet3';
+  if (r < 0.885) return 'grenade';
+  if (r < 0.92) return 'wall';
+  if (r < 0.945) return 'scope2';
+  if (r < 0.965) return 'scope4';
+  if (r < 0.978) return 'scope8';
   return 'coins';
 }
 
@@ -110,7 +141,7 @@ export const WALL_HP = 240;
 export const WALL_DURATION = 18; // segundos até derreter
 export const WALL_START = 1; // começa a partida com 1 parede de gel
 export const WALL_MAX_CARRIED = 4; // máximo carregado
-export const WALL_RECHARGE_SECONDS = 28; // +1 parede automática a cada 28s
+export const WALL_RECHARGE_SECONDS = 50; // +1 parede de gel automática a cada 50s
 
 /** Dano da explosão com queda por distância (0 fora do raio). */
 export function explosionDamage(distance: number): number {

@@ -27,6 +27,7 @@ export interface WeaponModelSpec {
 }
 
 export const WEAPON_MODEL_SPECS: Record<WeaponId, WeaponModelSpec> = {
+  'mini-uzi': { lengthM: 0.46, grip: { x: 0, y: -0.04, z: -0.02 }, foregrip: { x: 0, y: -0.03, z: 0.13 }, stockZ: -0.2, muzzleZ: 0.26, railY: 0.075, parts: 34 },
   pistola: { lengthM: 0.22, grip: { x: 0, y: -0.03, z: -0.02 }, foregrip: { x: 0, y: -0.05, z: 0.02 }, stockZ: -0.09, muzzleZ: 0.13, railY: 0.055, parts: 18 },
   xm8: { lengthM: 0.84, grip: { x: 0, y: -0.04, z: -0.08 }, foregrip: { x: 0, y: -0.03, z: 0.24 }, stockZ: -0.34, muzzleZ: 0.5, railY: 0.11, parts: 46 },
   rifle: { lengthM: 0.92, grip: { x: 0, y: -0.04, z: -0.1 }, foregrip: { x: 0, y: -0.03, z: 0.26 }, stockZ: -0.38, muzzleZ: 0.54, railY: 0.09, parts: 44 },
@@ -237,6 +238,31 @@ function modelSniper(p: Parts): void {
   p.box('dark', 0.04, 0.11, 0.06, 0, -0.1, 0.02, 0.15); // carregador curto
 }
 
+function modelMiniUzi(p: Parts): void {
+  // Mini Uzi original por silhueta pública: receptor compacto, cano curto
+  // com porca, carregador reto dentro do punho e coronha dobrável fina.
+  p.box('dark', 0.052, 0.085, 0.3, 0, 0.015, 0.02); // receptor
+  p.box('body', 0.056, 0.028, 0.27, 0, 0.068, 0.01); // tampa superior
+  p.box('steel', 0.058, 0.012, 0.2, 0, -0.032, 0.04); // trilho inferior
+  p.cyl('steel', 0.011, 0.011, 0.11, 0, 0.035, 0.21); // cano curto
+  p.cyl('dark', 0.024, 0.024, 0.045, 0, 0.035, 0.175); // porca do cano
+  for (let i = 0; i < 3; i++) p.torus('steel', 0.025, 0.004, 0, 0.035, 0.16 + i * 0.016);
+  frontPost(p, 0.075, 0.145, true); // mira dianteira com anel
+  p.box('dark', 0.014, 0.045, 0.02, 0, 0.085, -0.105); // mira traseira
+  p.box('steel', 0.02, 0.018, 0.055, 0, 0.09, -0.01); // alavanca de armar superior
+  p.box('dark', 0.006, 0.035, 0.09, 0.029, 0.025, 0.02); // janela de ejeção
+  p.cyl('steel', 0.008, 0.008, 0.035, -0.04, 0.0, -0.05, 0, 8); // seletor lateral
+  p.box('rubber', 0.045, 0.14, 0.06, 0, -0.09, -0.02, 0.1); // punho
+  p.box('dark', 0.038, 0.22, 0.05, 0, -0.2, -0.005, 0.06); // carregador reto no punho
+  for (let i = 0; i < 3; i++) p.box('steel', 0.042, 0.01, 0.054, 0, -0.15 - i * 0.055, 0.0 + i * 0.003);
+  p.box('dark', 0.046, 0.018, 0.06, 0, -0.315, 0.005); // base do carregador
+  p.torus('dark', 0.03, 0.006, 0, -0.055, 0.045); // guarda-mato
+  p.box('steel', 0.008, 0.04, 0.01, 0, -0.05, 0.035, 0.25); // gatilho
+  for (const sx of [-0.024, 0.024]) p.cyl('steel', 0.006, 0.006, 0.17, sx, 0.01, -0.19);
+  p.box('rubber', 0.055, 0.1, 0.025, 0, -0.01, -0.285); // coronha dobrável
+  p.box('accent', 0.054, 0.014, 0.16, 0, -0.018, 0.08); // faixa do corpo
+}
+
 function modelPistol(p: Parts): void {
   p.box('dark', 0.04, 0.045, 0.2, 0, 0.035, 0.03); // ferrolho
   for (let i = 0; i < 4; i++) p.box('steel', 0.044, 0.04, 0.008, 0, 0.035, -0.055 + i * 0.016);
@@ -249,7 +275,7 @@ function modelPistol(p: Parts): void {
 }
 
 const BUILDERS: Record<WeaponId, (p: Parts) => void> = {
-  pistola: modelPistol, xm8: modelXm8, rifle: modelRifle,
+  'mini-uzi': modelMiniUzi, pistola: modelPistol, xm8: modelXm8, rifle: modelRifle,
   mp5: modelMp5, mp40: modelMp40, smg: modelSmg,
   escopeta: modelShotgun, sniper: modelSniper,
 };

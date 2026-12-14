@@ -1,4 +1,5 @@
-// Parte 11: skins graduais + gerenciador de download + personagens/HUD 2018.
+// Parte 11 (v34): sem skins — só mochilas realistas no gerenciador,
+// personagens de roupa padrão e HUD 2018.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,9 +7,11 @@ import * as THREE from 'three';
 import { Match } from '../src/match.ts';
 import { buildHero } from '../src/hero.ts';
 import {
-  OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, applyToEvents, claimEvent,
-  deleteSkinPack, downloadSkinPack, downloadedSkinKb, emptyEventsState,
-  isSkinDownloaded, skinPackCatalog, skinRarity, totalSkinKb,
+  BACKPACKS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, applyToEvents, backpackById,
+  claimEvent, cosmeticPrice, deleteSkinPack, downloadSkinPack,
+  downloadedSkinKb, emptyEventsState, eventDefs, isSkinDownloaded,
+  outfitById, skinPackCatalog, skinRarity, totalSkinKb, vehicleSkinById,
+  weaponSkinById,
 } from '../src/cosmetics.ts';
 import {
   HUD_BUTTONS, defaultHudLayout, sanitizeHudLayout,
@@ -23,34 +26,66 @@ globalThis.localStorage = {
   removeItem(k) { delete this.store[k]; },
 };
 
-test('skins novas: 6 personagens originais + arma/veículo, com raridade e preço em moedas', () => {
-  const styles = ['ninja', 'astronauta', 'pirata', 'cavaleiro', 'dj-neon', 'deserto'];
-  for (const style of styles) {
-    const outfit = OUTFITS.find((o) => o.style === style);
-    assert.ok(outfit, `skin ${style} existe`);
-    assert.ok(outfit.priceCoins > 0, `${style} comprável com moedas do jogo`);
-    assert.ok(['raro', 'epico', 'lendario'].includes(skinRarity(outfit)));
-    assert.ok(outfit.sizeKb > 0);
+test('sem skins: catálogos só padrão e 3 mochilas realistas nv1/2/3', () => {
+  // Arma, veículo e roupa: só o padrão, grátis, sem estilo de skin.
+  for (const [catalog, name] of [
+    [WEAPON_SKINS, 'arma'], [VEHICLE_SKINS, 'veículo'], [OUTFITS, 'roupa'],
+  ]) {
+    assert.deepEqual(catalog.map((i) => i.id), ['padrao'], `${name} só tem o padrão`);
+    assert.equal(catalog[0].priceCoins, 0);
+    assert.equal(catalog[0].priceGems, 0);
+    assert.equal(skinRarity(catalog[0]), 'comum');
   }
-  assert.ok(OUTFITS.length >= 12, `visuais: ${OUTFITS.length}`);
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'brasa-viva'));
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'tesouro-pirata'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'cromo-robo'));
-  const ids = skinPackCatalog().map((i) => `${i.kind}:${i.id}`);
+  assert.ok(!OUTFITS[0].style, 'roupa padrão sem estilo de skin');
+  // Id antigo de skin resolve para o padrão, nunca para a skin removida.
+  for (const legacy of ['ninja-nevoa', 'astronauta-orbital', 'robo-tempestade']) {
+    assert.equal(outfitById(legacy).id, 'padrao', `outfit ${legacy} vira padrão`);
+  }
+  assert.equal(weaponSkinById('brasa-viva').id, 'padrao');
+  assert.equal(vehicleSkinById('cromo-robo').id, 'padrao');
+  // O que sobrou de colecionável: 3 mochilas realistas, nível e preço crescentes.
+  assert.deepEqual(BACKPACKS.map((b) => [b.id, b.level]), [
+    ['padrao', 1], ['mochila-nv2', 2], ['mochila-nv3', 3],
+  ]);
+  for (const backpack of BACKPACKS) {
+    assert.equal(backpack.style, 'realista');
+    assert.match(backpack.name, new RegExp(`Mochila Nível ${backpack.level}`));
+  }
+  assert.equal(BACKPACKS[0].priceCoins, 0, 'nv1 grátis');
+  assert.ok(BACKPACKS[1].priceCoins > 0 && BACKPACKS[2].priceCoins > BACKPACKS[1].priceCoins,
+    'nv2/nv3 compráveis com moedas, nv3 mais cara');
+  assert.equal(skinRarity(BACKPACKS[1]), 'raro');
+  assert.equal(skinRarity(BACKPACKS[2]), 'epico');
+  assert.ok(BACKPACKS[1].sizeKb > 0 && BACKPACKS[2].sizeKb > BACKPACKS[1].sizeKb);
+  assert.match(cosmeticPrice(BACKPACKS[1]), /🪙/);
+  assert.equal(backpackById('ouro-nv3').id, 'padrao', 'mochila fantasia antiga não existe no catálogo');
+  // Catálogo do gerenciador: só mochilas, sem id duplicado.
+  const catalog = skinPackCatalog();
+  assert.ok(catalog.every((i) => i.kind === 'backpack'), 'gerenciador só lista mochilas');
+  assert.deepEqual(catalog.map((i) => i.id), ['padrao', 'mochila-nv2', 'mochila-nv3']);
+  const ids = catalog.map((i) => `${i.kind}:${i.id}`);
   assert.equal(new Set(ids).size, ids.length, 'sem id duplicado no catálogo');
 });
 
-test('personagem reformado: peças 3D, skins novas montam e mira usa duas mãos', async () => {
+test('personagem reformado: peças 3D, mochilas/capacete montam e mira usa duas mãos', async () => {
   const { parseHumanTemplate, createHumanFigure } = await import('../src/characters.ts');
   const buf = readFileSync(new URL('../public/models/atlas.glb', import.meta.url));
   const tpl = await parseHumanTemplate(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   const fig = createHumanFigure(tpl, 'm', {});
   const base = fig.meshCount();
   assert.ok(base >= 10 && base <= 17, `figura humana fundida (${base} meshes, FPS)`);
-  for (const outfit of OUTFITS.filter((o) => o.style)) {
-    fig.setOutfit(outfit);
-    assert.ok(fig.meshCount() >= 10, `${outfit.name} roupa completa`);
+  // Roupa é sempre a padrão; o que monta por cima é mochila nv1/2/3 e capacete.
+  fig.setOutfit(OUTFITS[0]);
+  assert.ok(fig.meshCount() >= 10, 'roupa padrão completa');
+  for (const backpack of BACKPACKS) {
+    fig.setBackpack(backpack);
+    assert.ok(fig.meshCount() >= 10, `${backpack.name} monta nas costas`);
   }
+  const withoutHelmet = fig.meshCount();
+  fig.setHelmet(3);
+  assert.ok(fig.meshCount() > withoutHelmet, 'capacete nv3 monta na cabeça');
+  fig.setHelmet(0);
+  fig.setBackpack(null);
   fig.setOutfit(null);
   fig.pose(1, 0, 1); // mirando: duas mãos na arma
   const src = readFileSync(new URL('../src/hero.ts', import.meta.url), 'utf8') + readFileSync(new URL('../src/characters.ts', import.meta.url), 'utf8');
@@ -61,29 +96,41 @@ test('personagem reformado: peças 3D, skins novas montam e mira usa duas mãos'
   assert.match(matchSrc, /bot-humano/);
 });
 
-test('gerenciador: apagar/baixar pacotes, tamanhos, padrão protegido e persistência', () => {
+test('gerenciador de mochilas: apagar/baixar, tamanhos, padrão protegido e persistência', () => {
   const p = loadOrCreateProfile('ErickSkins');
-  p.unlockedOutfits = [...new Set([...p.unlockedOutfits, 'ninja-nevoa'])];
-  p.outfit = 'ninja-nevoa';
+  p.unlockedBackpacks = [...new Set([...p.unlockedBackpacks, 'mochila-nv2', 'mochila-nv3'])];
+  p.backpack = 'mochila-nv3';
+  // Total gerenciável = mochilas nv2+nv3 (a nv1 padrão é protegida e não conta).
   const total = totalSkinKb();
+  assert.equal(total, BACKPACKS[1].sizeKb + BACKPACKS[2].sizeKb);
   assert.equal(downloadedSkinKb(p), total, 'tudo baixado no começo');
-  assert.equal(deleteSkinPack(p, 'outfit', 'padrao'), false, 'padrão nunca apaga');
-  assert.equal(deleteSkinPack(p, 'outfit', 'ninja-nevoa'), true);
-  assert.equal(isSkinDownloaded(p, 'outfit', 'ninja-nevoa'), false);
-  assert.ok(downloadedSkinKb(p) < total, 'jogo mais leve sem a skin');
-  assert.equal(deleteSkinPack(p, 'weapon', 'brasa-viva'), true);
-  assert.equal(deleteSkinPack(p, 'vehicle', 'cromo-robo'), true);
+  assert.equal(deleteSkinPack(p, 'backpack', 'padrao'), false, 'mochila padrão nunca apaga');
+  assert.equal(deleteSkinPack(p, 'backpack', 'mochila-nv2'), true);
+  assert.equal(isSkinDownloaded(p, 'backpack', 'mochila-nv2'), false);
+  assert.equal(downloadedSkinKb(p), total - BACKPACKS[1].sizeKb,
+    'jogo mais leve sem a mochila nv2');
+  assert.equal(deleteSkinPack(p, 'backpack', 'mochila-nv3'), true);
+  assert.equal(downloadedSkinKb(p), 0, 'sem mochila baixável ocupando espaço');
+  // Pacote de skin antiga não volta pelo gerenciador nem persiste no save.
+  deleteSkinPack(p, 'outfit', 'ninja-nevoa');
+  deleteSkinPack(p, 'weapon', 'brasa-viva');
+  deleteSkinPack(p, 'vehicle', 'cromo-robo');
   saveProfile(p);
   const again = loadOrCreateProfile('ErickSkins');
-  assert.deepEqual(again.disabledOutfits, ['ninja-nevoa'], 'apagada persiste');
-  assert.deepEqual(again.disabledWeaponSkins, ['brasa-viva']);
-  assert.deepEqual(again.disabledVehicleSkins, ['cromo-robo']);
-  assert.equal(downloadSkinPack(again, 'outfit', 'ninja-nevoa'), true, 'baixar reativa');
-  assert.equal(isSkinDownloaded(again, 'outfit', 'ninja-nevoa'), true);
+  assert.deepEqual(again.disabledBackpacks, ['mochila-nv2', 'mochila-nv3'],
+    'mochilas apagadas persistem');
+  assert.deepEqual(again.disabledOutfits, [], 'skin de roupa antiga não persiste');
+  assert.deepEqual(again.disabledWeaponSkins, [], 'skin de arma antiga não persiste');
+  assert.deepEqual(again.disabledVehicleSkins, [], 'skin de veículo antiga não persiste');
+  assert.equal(again.outfit, 'padrao');
+  assert.equal(downloadSkinPack(again, 'backpack', 'mochila-nv2'), true, 'baixar reativa');
+  assert.equal(isSkinDownloaded(again, 'backpack', 'mochila-nv2'), true);
+  assert.equal(downloadedSkinKb(again), BACKPACKS[1].sizeKb);
   saveProfile(again);
+  assert.deepEqual(loadOrCreateProfile('ErickSkins').disabledBackpacks, ['mochila-nv3']);
 });
 
-test('evento Semana das Skins entrega o Ninja uma vez por semana', () => {
+test('evento Semana da Bermuda paga moedas/gemas uma vez por semana, sem skin', () => {
   const now = new Date(2026, 11, 14, 12);
   const state = emptyEventsState(now);
   const input = {
@@ -91,9 +138,17 @@ test('evento Semana das Skins entrega o Ninja uma vez por semana', () => {
     rides: 0, wins: 0, zombieWaves: 0, onlineMatches: 0,
   };
   applyToEvents(state, input, now);
-  const claim = claimEvent(state, 'semana-skins', now);
-  assert.equal(claim.outfit, 'ninja-nevoa');
-  assert.equal(claimEvent(state, 'semana-skins', now), null, 'não paga duas vezes');
+  const claim = claimEvent(state, 'semana-bermuda', now);
+  assert.deepEqual(claim, { coins: 900, gems: 50 }, 'só moedas e gemas, sem traje/arma');
+  assert.equal(claimEvent(state, 'semana-bermuda', now), null, 'não paga duas vezes');
+  assert.equal(claimEvent(state, 'semana-skins', now), null,
+    'Semana das Skins não existe mais');
+  // Nenhum evento entrega skin: recompensa é só moeda/gema.
+  for (const def of eventDefs(now)) {
+    assert.ok(!('rewardWeaponSkin' in def), `${def.id} sem rewardWeaponSkin`);
+    assert.ok(!('rewardOutfit' in def), `${def.id} sem rewardOutfit`);
+    assert.ok(def.rewardCoins > 0 && def.rewardGems > 0, `${def.id} paga moedas/gemas`);
+  }
 });
 
 test('HUD 2018: armas empilhadas e soco são customizáveis e salvos', () => {
@@ -158,11 +213,16 @@ test('partida: soco acerta de perto e slots trocam de arma', () => {
   assert.equal(snap.slots[1].ammo, 32);
 });
 
-test('perfil moderno: banner, K/D, conquistas, skins em destaque, sem botão morto', () => {
+test('perfil moderno: banner, K/D, conquistas, mochilas em destaque, sem botão morto', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   for (const needle of ['pf-banner', 'BOOYAH / VITÓRIAS', 'K/D', 'CONQUISTAS E TAGS',
-    'Traje em destaque', 'data-profile-outfit', 'profile-shop', 'profile-skins', 'profile-vault']) {
+    'Mochilas realistas — toque para equipar', 'data-profile-backpack',
+    'profile-shop', 'profile-backpacks', 'profile-vault', 'openBackpackManager',
+    'Capacete Nível 1/2/3']) {
     assert.match(main, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), needle);
+  }
+  for (const gone of ['Traje em destaque', 'data-profile-outfit', 'profile-skins']) {
+    assert.ok(!main.includes(gone), `seção de skin removida: ${gone}`);
   }
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.pf-banner \{/);
@@ -170,12 +230,17 @@ test('perfil moderno: banner, K/D, conquistas, skins em destaque, sem botão mor
 });
 
 test('simulação completa: perfil/HUD salvos -> partida -> trocar arma/soco -> fim', () => {
-  // lobby/perfil: equipa skin nova e salva
+  // lobby/perfil: equipa mochila nv3 e salva; skin antiga volta ao padrão
   const p = loadOrCreateProfile('ErickFluxo');
+  p.unlockedBackpacks = [...new Set([...p.unlockedBackpacks, 'mochila-nv3'])];
+  p.backpack = 'mochila-nv3';
   p.unlockedOutfits = [...new Set([...p.unlockedOutfits, 'astronauta-orbital'])];
   p.outfit = 'astronauta-orbital';
   saveProfile(p);
-  assert.equal(loadOrCreateProfile('ErickFluxo').outfit, 'astronauta-orbital');
+  const reloaded = loadOrCreateProfile('ErickFluxo');
+  assert.equal(reloaded.backpack, 'mochila-nv3', 'mochila equipada persiste');
+  assert.equal(reloaded.outfit, 'padrao', 'skin antiga migra para a roupa padrão');
+  assert.deepEqual(reloaded.unlockedOutfits, ['padrao']);
   // config HUD: armas empilhadas + soco movidos e salvos
   const layout = defaultHudLayout();
   layout.weapons.dx = -4; layout.punch.dy = -6; layout.fire.scale = 115;

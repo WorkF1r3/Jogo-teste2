@@ -1,4 +1,4 @@
-// APK final único completo (Partes 1-16 num APK só): identidade e auditoria.
+// APK final único completo (v34): identidade e auditoria.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -19,22 +19,30 @@ function allSrc(dir = join(root, 'src')) {
 test('identidade final: package, versão, nome, landscape, minSdk', () => {
   const m = read('android/AndroidManifest.xml');
   assert.match(m, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(m, /android:versionCode="38"/);
-  assert.match(m, /android:versionName="33.0-helicoptero-aviao"/);
+  assert.match(m, /android:versionCode="39"/);
+  assert.match(m, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
   assert.match(m, /android:label="Ilha Bermuda"/);
   assert.match(m, /android:screenOrientation="sensorLandscape"/);
   assert.match(m, /android:minSdkVersion="26"/);
 });
 
-test('auditoria de conteúdo: tudo das Partes 1-16 presente', () => {
+test('auditoria de conteúdo v34: só Ilha Bermuda, sem skins, capacete/mochila/HUD', () => {
   const src = allSrc() + read('index.html');
   for (const needle of [
     'ERICK STUDIOS',           // splash/branding original
-    'Vale da Brasa',           // mapa Parte 10
-    'Terra Nova',              // mapa Parte 12
-    'Ilha Bermuda',            // mapa original
-    'v33.0 · Helicóptero e Avião',        // versão final
+    'Ilha Bermuda',            // mapa único
+    'v34.0 · Limpeza, Capacete e Mochila', // versão final
+    'ParaquedasRamAirRetangular', // paraquedas ram-air retangular
+    'helmet3',                 // capacete loot nível 3
+    'mini-uzi',                // arma inicial fraca
+    'openBackpackManager',     // gerenciador virou só de mochilas
+    'hudPreset',               // HUD 1 / HUD 2
   ]) assert.ok(src.includes(needle), `faltando: ${needle}`);
+  // Mapas removidos não voltam: nem nome, nem POIs próprios.
+  for (const gone of ['Vale da Brasa', 'Terra Nova', 'Ilha Aurora',
+    'VALE_POIS', 'TERRA_POIS', 'data-brmap']) {
+    assert.ok(!src.includes(gone), `mapa removido ainda presente: ${gone}`);
+  }
   // Modos e sistemas centrais existem nos módulos dedicados.
   for (const f of ['src/online.ts', 'src/onlineLogic.ts', 'src/zombieLogic.ts',
     'src/modesLogic.ts', 'src/cosmetics.ts', 'src/hudLayout.ts',

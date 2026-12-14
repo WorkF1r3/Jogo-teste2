@@ -6,6 +6,23 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v34 (limpeza + HUD)
+- Removidas TODAS as skins (personagem/arma/veículo) e mochilas fantasia;
+  roupa padrão feminina/masculina, capacete loot nv1/2/3 encaixado,
+  mochila realista nv1 pequena/nv2 média/nv3 grande. Save antigo migra
+  (skin volta padrão, mochila vira realista do mesmo nível, moedas ficam).
+- Só Ilha Bermuda: Vale/Terra/Aurora e seleção de mapa removidos;
+  CS/zumbi/treino em arenas/locais dentro da Bermuda.
+- Paraquedas ram-air retangular (células, cordas, tirantes, slider).
+- Mini Uzi inicial fraca: 20 no pente + 100 reserva = 120, sem infinita.
+- Parede de gel: +1 a cada 50s, máx. 4, HUD x/4 com contagem.
+- HUD formato do print (original): editor HUD 1/HUD 2, selecionar botão,
+  Transparência %, Tamanho %, arrastar tudo (atirar/gelo/granada/mapa/
+  equipe/microfone/aviso de abate/vivos-abates), salvar/resetar;
+  mapa grande com marca, zoom, equipe, rota e zona.
+- Próxima parte imediata: movimentação/mobilidade/animações realistas
+  (duas mãos na arma, deitar, nadar, suavidade sem deformar).
+
 ## Feito até a Parte 9
 - P1–P8: lobby, BR, veículos, Contra Squad, skins/eventos, ranqueada/clã,
   zumbis, online por sala. P8 corrigida (boot Android 8–10).

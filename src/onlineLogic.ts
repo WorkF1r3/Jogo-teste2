@@ -1,7 +1,7 @@
 // Parte 8: online com amigos — protocolo puro e testável em Node.
 // Transporte: WebRTC ponto a ponto (PeerJS) com sinalização pública gratuita;
 // um jogador é o anfitrião autoritativo. Sem conta, sem Firebase, sem servidor
-// próprio: só apelido/personagem/skins trafegam, e toda mensagem é validada
+// próprio: só apelido/personagem/mochila trafegam, e toda mensagem é validada
 // e limitada aqui antes de tocar no motor do jogo.
 
 export const ONLINE_VERSION = 14;
@@ -9,13 +9,13 @@ export const ONLINE_MAX_PLAYERS = 4;
 export const ONLINE_MAX_MESSAGE_BYTES = 24_000;
 
 export type OnlineModeId = 'br' | 'cs' | 'zombies';
-export type OnlineBrMapId = 'bermuda' | 'vale' | 'terra' | 'aurora';
+export type OnlineBrMapId = 'bermuda';
 
 export interface OnlineConfig {
   mode: OnlineModeId;
   csMap: 'vilarejo' | 'porto';
   zombieDifficulty: 'facil' | 'normal' | 'pesadelo';
-  /** Parte 13: mapa do Battle Royale online (esquadrão de amigos + bots = 50). */
+  /** Mapa único do Battle Royale online: Ilha Bermuda. */
   brMap: OnlineBrMapId;
 }
 
@@ -145,18 +145,14 @@ export function sanitizeChatText(raw: unknown): string {
 }
 
 const CHARACTER_IDS = ['vex', 'nina', 'rafa', 'iara'];
-const SKIN_ID_RE = /^[a-z0-9-]{1,24}$/;
+const BACKPACK_IDS = ['padrao', 'mochila-nv2', 'mochila-nv3'];
+function sanitizeBackpack(raw: unknown): string {
+  return typeof raw === 'string' && BACKPACK_IDS.includes(raw) ? raw : 'padrao';
+}
 
-export function sanitizeWeaponSkins(raw: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!raw || typeof raw !== 'object') return out;
-  for (const [weapon, skin] of Object.entries(raw as Record<string, unknown>)) {
-    if (['pistola', 'xm8', 'rifle', 'mp5', 'mp40', 'smg', 'escopeta', 'sniper'].includes(weapon)
-      && typeof skin === 'string' && SKIN_ID_RE.test(skin)) {
-      out[weapon] = skin;
-    }
-  }
-  return out;
+export function sanitizeWeaponSkins(_raw?: unknown): Record<string, string> {
+  void _raw; // v34: sem skins de arma
+  return {};
 }
 
 export function sanitizeConfig(raw: unknown): OnlineConfig {
@@ -166,7 +162,7 @@ export function sanitizeConfig(raw: unknown): OnlineConfig {
     csMap: r.csMap === 'porto' ? 'porto' : 'vilarejo',
     zombieDifficulty: r.zombieDifficulty === 'facil' || r.zombieDifficulty === 'pesadelo'
       ? r.zombieDifficulty : 'normal',
-    brMap: r.brMap === 'vale' || r.brMap === 'terra' || r.brMap === 'aurora' ? r.brMap : 'bermuda',
+    brMap: 'bermuda',
   };
 }
 
@@ -244,8 +240,8 @@ export function parseGuestMessage(raw: unknown): GuestMessage | null {
         name: sanitizeOnlineName(m.name),
         character: CHARACTER_IDS.includes(String(m.character)) ? String(m.character) : 'vex',
         jacket: Math.floor(clampNum(m.jacket, 0, 4, 0)),
-        outfit: typeof m.outfit === 'string' && SKIN_ID_RE.test(m.outfit) ? m.outfit : 'padrao',
-        backpack: typeof m.backpack === 'string' && SKIN_ID_RE.test(m.backpack) ? m.backpack : 'padrao',
+        outfit: 'padrao', // sem skin de personagem
+        backpack: sanitizeBackpack(m.backpack),
         clanTag: cleanText(m.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
         weaponSkins: sanitizeWeaponSkins(m.weaponSkins),
       };
@@ -287,8 +283,8 @@ function sanitizePlayers(raw: unknown): OnlinePlayerInfo[] {
       name: sanitizeOnlineName(p.name),
       character: CHARACTER_IDS.includes(String(p.character)) ? String(p.character) : 'vex',
       jacket: Math.floor(clampNum(p.jacket, 0, 4, 0)),
-      outfit: typeof p.outfit === 'string' && SKIN_ID_RE.test(p.outfit) ? p.outfit : 'padrao',
-      backpack: typeof p.backpack === 'string' && SKIN_ID_RE.test(p.backpack) ? p.backpack : 'padrao',
+      outfit: 'padrao', // sem skin de personagem
+      backpack: sanitizeBackpack(p.backpack),
       clanTag: cleanText(p.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
       host: p.host === true,
       ready: p.ready === true,
@@ -310,8 +306,8 @@ function sanitizeHumans(raw: unknown): OnlineHumanSetup[] {
       name: sanitizeOnlineName(h.name),
       character: CHARACTER_IDS.includes(String(h.character)) ? String(h.character) : 'vex',
       jacket: Math.floor(clampNum(h.jacket, 0, 4, 0)),
-      outfit: typeof h.outfit === 'string' && SKIN_ID_RE.test(h.outfit) ? h.outfit : 'padrao',
-      backpack: typeof h.backpack === 'string' && SKIN_ID_RE.test(h.backpack) ? h.backpack : 'padrao',
+      outfit: 'padrao', // sem skin de personagem
+      backpack: sanitizeBackpack(h.backpack),
       clanTag: cleanText(h.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
       team: h.team === 'enemy' ? 'enemy' as const : 'ally' as const,
       weaponSkins: sanitizeWeaponSkins(h.weaponSkins),

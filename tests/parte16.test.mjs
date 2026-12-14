@@ -1,74 +1,96 @@
-// Parte 16: polimento final pré-APK único — skins finais, varredura e textos.
+// Parte 16 (realidade v34): polimento final — sem skins, só Bermuda,
+// varredura e textos v34.0/versionCode 39.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildHero } from '../src/hero.ts';
 import { generateWorldBlueprint } from '../src/map/worldData.ts';
 import {
-  OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, deleteSkinPack, downloadSkinPack,
-  isSkinDownloaded, outfitById, skinPackCatalog,
+  BACKPACKS, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, backpackById, deleteSkinPack,
+  downloadSkinPack, isSkinDownloaded, outfitById, skinPackCatalog, vehicleSkinById,
+  weaponSkinById,
 } from '../src/cosmetics.ts';
+import { BR_MAPS, brMapById, resolveBrMap } from '../src/modesLogic.ts';
 
-test('skins Parte 16: catálogo, gerenciador e figura 3D', () => {
+test('sem skins v34: catálogo, gerenciador só mochilas e figura 3D', () => {
   for (const id of ['samurai-sakura', 'farao-areia', 'piloto-as', 'guardiao-floresta']) {
-    const o = outfitById(id);
-    assert.equal(o.id, id);
-    assert.ok(o.style, `${id} tem peças 3D próprias`);
+    assert.equal(outfitById(id).id, 'padrao', `${id} removida -> roupa padrão`);
     const hero = buildHero(0, 'vex');
-    hero.setOutfit({ color: o.color, accent: o.accent, style: o.style });
-    let meshes = 0;
-    hero.group.traverse((n) => { if (n.isMesh) meshes += 1; });
-    assert.ok(meshes >= 0, `${id}: figura detalhada (${meshes})`);
+    hero.setOutfitById(id);
+    hero.setBackpackById('mochila-nv3');
+    hero.setHelmet(3);
     hero.update(1.2, 1, 1);
     hero.update(2.4, 0, 0);
   }
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'sakura-samurai'));
-  assert.ok(WEAPON_SKINS.some((s) => s.id === 'areia-farao'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'aviao-caca-carro'));
-  assert.ok(VEHICLE_SKINS.some((s) => s.id === 'floresta-guardiao'));
-  const lists = { disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [] };
-  for (const [kind, id] of [['outfit', 'samurai-sakura'], ['weapon', 'sakura-samurai'], ['vehicle', 'aviao-caca-carro']]) {
-    assert.equal(deleteSkinPack(lists, kind, id), true);
-    assert.equal(isSkinDownloaded(lists, kind, id), false);
-    assert.equal(downloadSkinPack(lists, kind, id), true);
+  for (const id of ['sakura-samurai', 'areia-farao']) {
+    assert.equal(weaponSkinById(id).id, 'padrao', `${id} removida -> arma original`);
   }
+  for (const id of ['aviao-caca-carro', 'floresta-guardiao']) {
+    assert.equal(vehicleSkinById(id).id, 'padrao', `${id} removida -> pintura original`);
+  }
+  const lists = {
+    disabledOutfits: [], disabledWeaponSkins: [], disabledVehicleSkins: [], disabledBackpacks: [],
+  };
+  for (const id of ['mochila-nv2', 'mochila-nv3']) {
+    assert.equal(deleteSkinPack(lists, 'backpack', id), true, `apagar ${id}`);
+    assert.equal(isSkinDownloaded(lists, 'backpack', id), false);
+    assert.equal(downloadSkinPack(lists, 'backpack', id), true, `baixar ${id} de novo`);
+    assert.equal(backpackById(id).style, 'realista');
+  }
+  assert.equal(deleteSkinPack(lists, 'backpack', 'padrao'), false, 'nv1 padrão nunca apaga');
 });
 
-test('varredura: ids únicos e todo estilo de roupa tratado no herói', () => {
-  for (const list of [OUTFITS, WEAPON_SKINS, VEHICLE_SKINS]) {
+test('varredura v34: ids únicos, sem skin e roupa padrão/capacete/mochila no herói', () => {
+  for (const list of [OUTFITS, WEAPON_SKINS, VEHICLE_SKINS, BACKPACKS]) {
     const ids = list.map((i) => i.id);
     assert.equal(new Set(ids).size, ids.length, 'sem id duplicado');
     for (const i of list) assert.ok(i.name && i.icon && i.css, `${i.id} completo`);
   }
+  assert.deepEqual(OUTFITS.map((i) => i.id), ['padrao'], 'personagem sem skin');
+  assert.deepEqual(WEAPON_SKINS.map((i) => i.id), ['padrao'], 'arma sem skin');
+  assert.deepEqual(VEHICLE_SKINS.map((i) => i.id), ['padrao'], 'veículo sem skin');
+  assert.deepEqual(BACKPACKS.map((b) => [b.id, b.level, b.style]),
+    [['padrao', 1, 'realista'], ['mochila-nv2', 2, 'realista'], ['mochila-nv3', 3, 'realista']],
+    'só 3 mochilas realistas, sem fantasia/capa');
   const hero = readFileSync(new URL('../src/hero.ts', import.meta.url), 'utf8') + readFileSync(new URL('../src/characters.ts', import.meta.url), 'utf8');
-  for (const o of OUTFITS) {
-    if (o.style && o.style !== 'guerreiro') {
-      assert.match(hero, new RegExp(`(style ===|case) '${o.style}'`), `estilo ${o.style} desenhado`);
-    }
-  }
-  assert.ok(skinPackCatalog().length >= 55);
+  assert.match(hero, /outfitPieces/, 'roupa padrão desenhada');
+  assert.match(hero, /helmetPieces/, 'capacete loot nv1/2/3 desenhado');
+  assert.match(hero, /backpackPieces/, 'mochila realista desenhada');
+  assert.doesNotMatch(hero, /capePieces/, 'sem capa');
+  const catalog = skinPackCatalog();
+  assert.equal(catalog.length, 3, 'gerenciador só tem as 3 mochilas');
+  assert.ok(catalog.every((i) => i.kind === 'backpack'), 'nenhuma skin no gerenciador');
 });
 
-test('varredura: 3 mapas geram mundo são (POIs, estruturas, veículos)', () => {
-  for (const mapId of ['bermuda', 'vale', 'terra']) {
-    const bp = generateWorldBlueprint(2026, mapId);
-    assert.ok(bp.pois.length >= 8, `${mapId}: POIs`);
+test('varredura v34: só Ilha Bermuda gera mundo são (POIs, estruturas, veículos)', () => {
+  assert.deepEqual(BR_MAPS.map((m) => m.id), ['bermuda'], 'BR_MAPS só Bermuda');
+  const bermuda = generateWorldBlueprint(2026, 'bermuda');
+  for (const pedido of ['bermuda', 'vale', 'terra', 'aurora', 'hack']) {
+    assert.equal(brMapById(pedido).id, 'bermuda', `${pedido} -> Bermuda`);
+    assert.equal(resolveBrMap(pedido, () => 0.5).id, 'bermuda', 'resolve sempre Bermuda');
+    const bp = generateWorldBlueprint(2026, pedido);
+    assert.deepEqual(bp.pois.map((p) => p.name), bermuda.pois.map((p) => p.name),
+      `${pedido} gera os POIs da Bermuda`);
+    assert.ok(bp.pois.length >= 8, 'Bermuda: POIs');
     const names = bp.pois.map((p) => p.name);
-    assert.equal(new Set(names).size, names.length, `${mapId}: POI sem duplicar`);
-    assert.ok(bp.structures.length >= 30, `${mapId}: estruturas`);
-    assert.ok(bp.colliders.walls.length > 50, `${mapId}: colisores`);
-    assert.ok(bp.vehicles.length >= 5, `${mapId}: veículos`);
+    assert.equal(new Set(names).size, names.length, 'POI sem duplicar');
+    assert.ok(!names.includes('Usina da Lava') && !names.includes('Estádio Aurora'),
+      'locais dos mapas removidos não existem');
+    assert.ok(bp.structures.length >= 30, 'Bermuda: estruturas');
+    assert.ok(bp.colliders.walls.length > 50, 'Bermuda: colisores');
+    assert.ok(bp.vehicles.length >= 5, 'Bermuda: veículos');
     for (const poi of bp.pois) assert.doesNotMatch(poi.subtitle ?? '', /Parte \d+/);
   }
 });
 
-test('textos atualizados Parte 16 (versão, notícia, convite online)', () => {
+test('textos v34 (versão, notícia, convite online)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /v33.0 · Helicóptero e Avião/);
+  assert.match(main, /v34\.0 · Limpeza, Capacete e Mochila/);
   assert.doesNotMatch(main, /Parte 13 · BR online|Parte 10 no ar|\(Parte 13\)/);
   const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
-  assert.match(manifest, /versionCode="38"/);
-  assert.match(manifest, /33.0-helicoptero-aviao/);
+  assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
+  assert.match(manifest, /versionCode="39"/);
+  assert.match(manifest, /34\.0-limpeza-capacete-mochila-hud/);
   assert.match(manifest, /sensorLandscape/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 16: polimento final/);
