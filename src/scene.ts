@@ -1,0 +1,565 @@
+// Cena 3D nova (do zero): palco do lobby + exploração do mapa reaproveitado.
+// Do projeto antigo entra SÓ o mapa (src/map/*). Câmera, controles e partida
+// completa são das próximas partes; aqui o INICIAR já abre o mapa de verdade.
+import * as THREE from 'three';
+import { buildHero, type Hero } from './hero';
+import type { Settings } from './store';
+import { lookSensitivity } from './matchLogic';
+import { createProceduralTextures } from './map/textures';
+import { buildTerrainAndOcean } from './map/builders/terrainBuilder';
+import { buildAllStructures } from './map/builders/structuresBuilder';
+import { buildEnvironmentProps } from './map/builders/propsBuilder';
+import { buildBermudaBridge } from './map/builders/bridgeBuilder';
+import { buildZiplines } from './map/builders/ziplinesBuilder';
+import { buildLaunchPads } from './map/builders/launchpadsBuilder';
+import { buildVehicles, type VehiclesVisuals } from './map/builders/vehiclesBuilder';
+import { buildWorldColliders, generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight, DEFAULT_SPAWN, type WorldColliders } from './map/worldData';
+import type { BrMapId } from './modesLogic';
+import { getTerrainHeight } from './map/terrain';
+import { AUTO_START_STEP, estimateRefreshHz, frameIntervalMs, nextAutoQualityStep, qualityStepFor } from './perfLogic';
+
+export type SceneMode = 'off' | 'lobby' | 'map' | 'match';
+
+export interface MatchController {
+  update(dt: number, t: number): void;
+}
+
+// Parte 13: degraus de qualidade em perfLogic (inclui o automático por FPS).
+
+function makeSkyDome(top: number, horizon: number): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(900, 24, 12);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color(top) }, horizon: { value: new THREE.Color(horizon) } },
+    vertexShader: 'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'varying vec3 vP; uniform vec3 top; uniform vec3 horizon; void main(){ float h=clamp(normalize(vP).y*1.6+0.18,0.0,1.0); gl_FragColor=vec4(mix(horizon,top,pow(h,0.75)),1.0); }',
+  });
+  const dome = new THREE.Mesh(geo, mat);
+  dome.name = 'SkyDome';
+  dome.frustumCulled = false;
+  return dome;
+}
+
+export class GameScene {
+  mode: SceneMode = 'off';
+  hero: Hero;
+  // entrada do jogador (preenchida pela interface)
+  moveX = 0;
+  moveY = 0;
+  sprint = false;
+  private jumpQueued = false;
+
+  private renderer: THREE.WebGLRenderer;
+  readonly camera: THREE.PerspectiveCamera;
+  private lobbyScene = new THREE.Scene();
+  readonly mapScene = new THREE.Scene();
+  private clock = new THREE.Clock();
+  private raf = 0;
+  private settings: Settings;
+  private lobbyYaw = 0.5;
+  private lobbyBgTex: THREE.Texture | null = null; // v27: fundo exato do jogo-teste
+  private lobbyDrag = 0;
+
+  // mapa
+  private mapBuilt = false;
+  private builtMapId: BrMapId | null = null;
+  private mapGroup: THREE.Group | null = null;
+  colliders: WorldColliders | null = null;
+  vehicleVisuals: VehiclesVisuals | null = null;
+  private paintedVehicles = new Map<string, Array<{ mesh: THREE.Mesh; original: THREE.Material }>>();
+  private matchController: MatchController | null = null;
+  private terrainVisuals: ReturnType<typeof buildTerrainAndOcean> | null = null;
+  private propsVisuals: ReturnType<typeof buildEnvironmentProps> | null = null;
+  private player = { x: DEFAULT_SPAWN.x, y: 0, z: DEFAULT_SPAWN.z, vy: 0, yaw: DEFAULT_SPAWN.spawnYaw, pitch: 0.32, grounded: true };
+  private sun: THREE.DirectionalLight | null = null;
+  private mapHemi: THREE.HemisphereLight | null = null;
+  private night = false;
+  fps = 0;
+  private autoStep = AUTO_START_STEP;
+  private autoTimer = 0;
+  private fpsAcc = 0;
+  private fpsFrames = 0;
+  refreshHz = 0; // taxa real da tela/WebView detectada (60/90/120)
+  private rafIntervals: number[] = [];
+  private lastRafAt = 0;
+  private lastRenderAt = 0;
+  private vehicleCullTimer = 0;
+
+  constructor(canvas: HTMLCanvasElement, settings: Settings, jacket: number) {
+    this.settings = settings;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // Cores vivas estilo battle royale mobile 2019, sem custar FPS
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 2400);
+    this.hero = buildHero(jacket);
+    this.buildLobbyStage();
+    this.applySettings(settings);
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    const loop = (): void => {
+      this.raf = requestAnimationFrame(loop);
+      this.frame();
+    };
+    loop();
+  }
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const q = qualityStepFor(this.settings.quality, this.autoStep, this.settings.batterySaver);
+    // resolução absoluta por degrau: DPR alto não multiplica à toa (era causa de FPS baixo)
+    this.renderer.setPixelRatio(Math.min(q.pixelRatio, window.devicePixelRatio || 1));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+    this.fitLobbyBackground(w, h);
+  }
+
+  get currentSettings(): Settings { return this.settings; }
+
+  applySettings(s: Settings): void {
+    this.settings = s;
+    const q = qualityStepFor(s.quality, this.autoStep, s.batterySaver);
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (this.sun) {
+      this.sun.castShadow = q.shadows;
+      if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
+        this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+        this.sun.shadow.map?.dispose();
+        this.sun.shadow.map = null;
+      }
+    }
+    this.terrainVisuals?.setQuality(q.waterRealistic);
+    this.propsVisuals?.setDensity(q.density);
+    this.resize();
+  }
+
+  /** Recorte "cover" da arte do lobby (1376x768) para qualquer tela deitada,
+   *  igual ao object-cover do repo: sem distorcer a imagem. */
+  private fitLobbyBackground(w: number, h: number): void {
+    const tex = this.lobbyBgTex;
+    if (!tex || h <= 0) return;
+    const imgAspect = 1376 / 768;
+    const viewAspect = w / h;
+    if (viewAspect > imgAspect) {
+      const ry = imgAspect / viewAspect;
+      tex.repeat.set(1, ry);
+      tex.offset.set(0, (1 - ry) / 2);
+    } else {
+      const rx = viewAspect / imgAspect;
+      tex.repeat.set(rx, 1);
+      tex.offset.set((1 - rx) / 2, 0);
+    }
+  }
+
+  // ---------- palco do lobby (novo) ----------
+  private buildLobbyStage(): void {
+    const scene = this.lobbyScene;
+    // v27: fundo EXATO do lobby do repo jogo-teste (arena com portal violeta,
+    // o padrão do repo) atrás do personagem. Cor de reserva igual ao fallback
+    // do repo enquanto a arte carrega ou se ela falhar.
+    scene.background = new THREE.Color(0x090b14);
+    scene.fog = new THREE.Fog(0x090b14, 16, 46);
+    new THREE.TextureLoader().load('art/lobby.jpg', (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.lobbyBgTex = tex;
+      scene.background = tex;
+      this.fitLobbyBackground(window.innerWidth, window.innerHeight);
+    });
+
+    scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x1c2a1e, 1.08)); // Parte 15: lobby mais claro
+    const key = new THREE.DirectionalLight(0xfff2d8, 2.4);
+    key.position.set(4, 7, 5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    scene.add(key);
+    const rim = new THREE.PointLight(0xa855f7, 30, 18);
+    rim.position.set(-4, 3, -3);
+    scene.add(rim);
+    const rim2 = new THREE.PointLight(0xf59e0b, 22, 18);
+    rim2.position.set(4.5, 2.4, -2.5);
+    scene.add(rim2);
+
+    // chão invisível que só recebe a sombra (a arte do repo é o chão visual)
+    // + plataforma circular sob o personagem
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(16, 48),
+      new THREE.ShadowMaterial({ opacity: 0.35 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    const platform = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.55, 1.75, 0.22, 40),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.35 }),
+    );
+    platform.position.y = 0.11;
+    platform.receiveShadow = true;
+    scene.add(platform);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.58, 0.035, 10, 64),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.9 }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.23;
+    scene.add(ring);
+
+    this.hero.group.position.set(0, 0.22, 0);
+    scene.add(this.hero.group);
+  }
+
+  showLobby(): void {
+    this.mode = 'lobby';
+    if (this.hero.group.parent !== this.lobbyScene) {
+      this.lobbyScene.add(this.hero.group);
+      this.hero.group.position.set(0, 0.22, 0);
+      this.hero.group.rotation.set(0, 0, 0);
+      this.hero.group.scale.set(1, 1, 1);
+      this.hero.group.visible = true;
+    }
+  }
+
+  hide(): void {
+    this.mode = 'off';
+  }
+
+  dragLobby(dx: number): void {
+    this.lobbyDrag += dx * 0.008;
+  }
+
+  // ---------- mapa reaproveitado ----------
+  async buildMap(onProgress: (pct: number, label: string) => void, mapId: BrMapId = 'bermuda'): Promise<void> {
+    if (this.mapBuilt && this.builtMapId === mapId) {
+      onProgress(100, 'Mapa pronto!');
+      return;
+    }
+    // Troca de mapa: descarta o cenário anterior e gera o blueprint novo
+    // (estruturas/veículos/tirolesas/colisores) antes de reconstruir.
+    if (this.mapGroup) {
+      this.mapScene.remove(this.mapGroup);
+      this.mapGroup.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry?.dispose?.();
+          const m = mesh.material as THREE.Material | THREE.Material[];
+          if (Array.isArray(m)) m.forEach((x) => x.dispose?.()); else m?.dispose?.();
+        }
+      });
+      this.mapGroup = null;
+    }
+    this.mapBuilt = false;
+    this.paintedVehicles.clear();
+    generateWorldBlueprint(undefined, mapId);
+    const vale = mapId === 'vale';
+    const terra = mapId === 'terra';
+    const step = async (pct: number, label: string): Promise<void> => {
+      onProgress(pct, label);
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 10)));
+    };
+    const scene = this.mapScene;
+    const group = new THREE.Group();
+    this.mapGroup = group;
+    scene.add(group);
+    scene.background = new THREE.Color(vale ? 0xd9a06b : terra ? 0x7dd3fc : 0x87bfe8);
+    scene.fog = new THREE.Fog(vale ? 0xd9b48a : terra ? 0xcfe8f7 : 0xbcd9ee, 260, 1350);
+    group.add(makeSkyDome(vale ? 0x7c4a2d : terra ? 0x2f7fd0 : 0x2b6cb0, vale ? 0xf2c184 : 0xd9ecf7));
+    if (this.mapHemi) scene.remove(this.mapHemi);
+    if (this.sun) { scene.remove(this.sun); scene.remove(this.sun.target); }
+    this.mapHemi = new THREE.HemisphereLight(vale ? 0xffd9b0 : terra ? 0xe0f2fe : 0xcfe8ff, vale ? 0x4a2c1a : terra ? 0x365314 : 0x3d5a34, 1.08);
+    scene.add(this.mapHemi);
+    const sun = new THREE.DirectionalLight(vale ? 0xffd2a0 : terra ? 0xfff7ed : 0xfff3da, 2.65);
+    sun.position.set(180, 260, 120);
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -70;
+    sun.shadow.camera.right = 70;
+    sun.shadow.camera.top = 70;
+    sun.shadow.camera.bottom = -70;
+    sun.shadow.camera.far = 700;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.6;
+    sun.shadow.radius = 2;
+    scene.add(sun);
+    scene.add(sun.target);
+    this.sun = sun;
+
+    await step(12, 'Gerando texturas da ilha...');
+    const textures = createProceduralTextures(this.renderer);
+    await step(30, 'Montando terreno e oceano...');
+    this.terrainVisuals = buildTerrainAndOcean(textures, false, new THREE.Vector3(0.55, 0.8, 0.35).normalize(), mapId);
+    group.add(this.terrainVisuals.group);
+    await step(52, 'Levantando casas e prédios...');
+    group.add(buildAllStructures(textures).group);
+    await step(68, 'Plantando árvores e grama...');
+    this.propsVisuals = buildEnvironmentProps(textures);
+    group.add(this.propsVisuals.group);
+    await step(80, 'Ligando pontes, tirolesas e lançadores...');
+    if (mapId === 'bermuda') group.add(buildBermudaBridge(textures));
+    group.add(buildZiplines().group);
+    group.add(buildLaunchPads().group);
+    await step(90, 'Estacionando veículos...');
+    this.vehicleVisuals = buildVehicles(textures);
+    group.add(this.vehicleVisuals.root);
+    this.colliders = buildWorldColliders();
+    // troncos/pedras/barris/postes: os colisores nascem no propsBuilder e
+    // precisam entrar aqui, senão dá para atravessar árvore e pedra
+    if (this.propsVisuals) this.colliders.cylinders.push(...this.propsVisuals.colliders);
+    this.applySettings(this.settings);
+    if (this.night) this.setNightMode(true);
+    this.mapBuilt = true;
+    this.builtMapId = mapId;
+    await step(100, 'Mapa pronto!');
+  }
+
+  /** Parte 7: noite da Noite dos Infectados (fundo, neblina, lua e luz ambiente). */
+  setNightMode(on: boolean): void {
+    this.night = on;
+    const scene = this.mapScene;
+    if (on) {
+      scene.background = new THREE.Color(0x070d1f);
+      scene.fog = new THREE.Fog(0x0a1226, 60, 420);
+      if (this.mapHemi) {
+        this.mapHemi.color.set(0x3b4a7a);
+        this.mapHemi.groundColor.set(0x0d1a12);
+        this.mapHemi.intensity = 0.42;
+      }
+      if (this.sun) {
+        this.sun.color.set(0x93b8ff);
+        this.sun.intensity = 0.55;
+      }
+    } else {
+      const vale = this.builtMapId === 'vale';
+      const terra = this.builtMapId === 'terra';
+      scene.background = new THREE.Color(vale ? 0xd9a06b : terra ? 0x7dd3fc : 0x87bfe8);
+      scene.fog = new THREE.Fog(vale ? 0xd9b48a : terra ? 0xcfe8f7 : 0xbcd9ee, 260, 1350);
+      if (this.mapHemi) {
+        this.mapHemi.color.set(vale ? 0xffd9b0 : terra ? 0xe0f2fe : 0xcfe8ff);
+        this.mapHemi.groundColor.set(vale ? 0x4a2c1a : terra ? 0x365314 : 0x3d5a34);
+        this.mapHemi.intensity = 1.05;
+      }
+      if (this.sun) {
+        this.sun.color.set(vale ? 0xffd2a0 : terra ? 0xfff7ed : 0xfff3da);
+        this.sun.intensity = 2.6;
+      }
+    }
+  }
+
+  /**
+   * Parte 5: pinta a carroceria do veículo com a skin equipada (cosmético).
+   * Troca só os materiais físicos da carroceria por clones coloridos e
+   * guarda os originais para restaurar ao sair. Null restaura.
+   */
+  paintVehicle(id: string, paint: { body: number; emissive: number; emissiveIntensity: number } | null): void {
+    const previous = this.paintedVehicles.get(id);
+    if (previous) {
+      for (const { mesh, original } of previous) mesh.material = original;
+      this.paintedVehicles.delete(id);
+    }
+    if (!paint || !this.vehicleVisuals) return;
+    const rig = this.vehicleVisuals.rigs.get(id);
+    if (!rig) return;
+    const painted: Array<{ mesh: THREE.Mesh; original: THREE.Material }> = [];
+    rig.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.Material;
+      // carroceria usa MeshPhysicalMaterial; vidro/rodas/detalhes usam outros
+      if (!(material instanceof THREE.MeshPhysicalMaterial)) return;
+      const clone = material.clone();
+      clone.color.setHex(paint.body);
+      clone.emissive.setHex(paint.emissive);
+      clone.emissiveIntensity = paint.emissiveIntensity;
+      painted.push({ mesh, original: material });
+      mesh.material = clone;
+    });
+    if (painted.length > 0) this.paintedVehicles.set(id, painted);
+  }
+
+  enterMap(): void {
+    this.mode = 'map';
+    const p = this.player;
+    p.x = DEFAULT_SPAWN.x;
+    p.z = DEFAULT_SPAWN.z;
+    p.yaw = DEFAULT_SPAWN.spawnYaw;
+    p.pitch = 0.32;
+    p.vy = 0;
+    p.y = getTerrainHeight(p.x, p.z);
+    this.mapScene.add(this.hero.group);
+  }
+
+  enterMatch(controller: MatchController): void {
+    this.mode = 'match';
+    this.matchController = controller;
+  }
+
+  exitMatch(): void {
+    this.matchController = null;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.sprint = false;
+  }
+
+  /** Altura de apoio (terreno, telhados, pontes) para a partida. */
+  supportHeight(x: number, y: number, z: number): number {
+    if (!this.colliders) return getTerrainHeight(x, z);
+    return sampleSupportHeight(x, y, z, this.colliders).y;
+  }
+
+  /** Empurra para fora de paredes, móveis, troncos, pedras e veículos. */
+  collideWalls(pos: { x: number; y: number; z: number }, radius = 0.42): void {
+    if (!this.colliders) return;
+    resolveWorldCollisions(pos, this.colliders, radius);
+  }
+
+  queueJump(): void {
+    this.jumpQueued = true;
+  }
+
+  look(dx: number, dy: number): void {
+    const sens = lookSensitivity(this.settings.sensitivity);
+    this.player.yaw -= dx * sens;
+    this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + dy * sens, -0.25, 1.15);
+  }
+
+  private frame(): void {
+    const now = performance.now();
+    if (this.lastRafAt > 0 && this.rafIntervals.length < 240) {
+      this.rafIntervals.push(now - this.lastRafAt);
+      if (this.rafIntervals.length === 120) this.refreshHz = estimateRefreshHz(this.rafIntervals);
+    }
+    this.lastRafAt = now;
+    // frame pacing: renderiza no máximo na meta escolhida (60/90/120)
+    const target = this.settings.batterySaver
+      ? Math.min(this.settings.frameRate, 90)
+      : this.settings.frameRate;
+    if (now - this.lastRenderAt < frameIntervalMs(target) - 1.5) return;
+    this.lastRenderAt = now;
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(0.05, rawDt);
+    const t = this.clock.elapsedTime;
+    this.fpsAcc += rawDt; // FPS real (sem teto que escondia travada)
+    this.fpsFrames++;
+    if (this.fpsAcc >= 0.5) {
+      this.fps = Math.round(this.fpsFrames / this.fpsAcc);
+      this.fpsAcc = 0;
+      this.fpsFrames = 0;
+      if (this.settings.quality === 'auto' && this.mode === 'match') {
+        this.autoTimer += 0.5;
+        if (this.autoTimer >= 0.75) {
+          this.autoTimer = 0;
+          const next = nextAutoQualityStep(
+            this.autoStep, this.fps, this.settings.frameRate, this.settings.batterySaver,
+          );
+          if (next !== this.autoStep) {
+            this.autoStep = next;
+            this.applySettings(this.settings);
+          }
+        }
+      }
+    }
+    if (this.mode === 'off') return;
+
+    if (this.mode === 'lobby') {
+      this.lobbyYaw += dt * 0.25 + this.lobbyDrag;
+      this.lobbyDrag *= 0.85;
+      this.hero.group.rotation.y = this.lobbyYaw;
+      this.hero.update(t, 0);
+      const sway = Math.sin(t * 0.4) * 0.25;
+      this.camera.position.set(sway, 2.0, 6.1);
+      this.camera.lookAt(0, 1.32, 0);
+      this.renderer.render(this.lobbyScene, this.camera);
+      return;
+    }
+
+    if (this.mode === 'match') {
+      this.matchController?.update(dt, t);
+      this.vehicleCullTimer += dt;
+      if (this.vehicleCullTimer > 0.3 && this.vehicleVisuals) {
+        this.vehicleCullTimer = 0;
+        const cp = this.camera.position;
+        for (const rig of this.vehicleVisuals.rigs.values()) {
+          const dx = rig.group.position.x - cp.x;
+          const dz = rig.group.position.z - cp.z;
+          rig.group.visible = dx * dx + dz * dz < 300 * 300;
+        }
+      }
+      this.terrainVisuals?.updateWater(t);
+      this.propsVisuals?.updateFoliage(t);
+      if (this.sun) {
+        const p = this.camera.position;
+        this.sun.position.set(p.x + 180, p.y + 260, p.z + 120);
+        this.sun.target.position.set(p.x, 0, p.z);
+      }
+      this.renderer.render(this.mapScene, this.camera);
+      return;
+    }
+
+    // --- exploração do mapa (terceira pessoa) ---
+    const p = this.player;
+    const speed = this.sprint ? 10.5 : 6.8;
+    const sin = Math.sin(p.yaw);
+    const cos = Math.cos(p.yaw);
+    // moveY: frente (+), moveX: direita (+), relativos à câmera
+    const vx = (-sin * this.moveY + cos * this.moveX) * speed;
+    const vz = (-cos * this.moveY - sin * this.moveX) * speed;
+    const moving = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    if (moving > 0.05) {
+      p.x = THREE.MathUtils.clamp(p.x + vx * dt, -630, 630);
+      p.z = THREE.MathUtils.clamp(p.z + vz * dt, -630, 630);
+      this.collideWalls(p);
+    }
+    const support = this.colliders
+      ? sampleSupportHeight(p.x, p.y, p.z, this.colliders).y
+      : getTerrainHeight(p.x, p.z);
+    if (this.jumpQueued && p.grounded) {
+      p.vy = 8.6;
+      p.grounded = false;
+    }
+    this.jumpQueued = false;
+    const terrainHere = getTerrainHeight(p.x, p.z);
+    if (terrainHere < -0.95 && p.y < 0.45 && support <= 0.25) {
+      // nadando na exploração: flutua na superfície, não anda no fundo
+      p.y += (-1.25 - p.y) * Math.min(1, dt * 3.5);
+      p.vy = 0;
+      p.grounded = false;
+    } else if (!p.grounded || p.y > support + 0.02) {
+      p.vy -= 24 * dt;
+      p.y += p.vy * dt;
+      if (p.y <= support) {
+        p.y = support;
+        p.vy = 0;
+        p.grounded = true;
+      }
+    } else {
+      p.y = support;
+      p.grounded = true;
+    }
+
+    this.hero.group.position.set(p.x, p.y, p.z);
+    if (moving > 0.05) {
+      const targetYaw = Math.atan2(vx, vz);
+      let d = targetYaw - this.hero.group.rotation.y;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.hero.group.rotation.y += d * Math.min(1, dt * 12);
+    }
+    this.hero.update(t, moving * (this.sprint ? 1 : 0.75));
+
+    const camDist = 6.2;
+    const camY = p.y + 1.7 + Math.sin(p.pitch) * camDist;
+    const camX = p.x + Math.sin(p.yaw) * Math.cos(p.pitch) * camDist;
+    const camZ = p.z + Math.cos(p.yaw) * Math.cos(p.pitch) * camDist;
+    const floorY = getTerrainHeight(camX, camZ) + 0.5;
+    this.camera.position.set(camX, Math.max(camY, floorY), camZ);
+    this.camera.lookAt(p.x, p.y + 1.55, p.z);
+    if (this.sun) {
+      this.sun.position.set(p.x + 180, p.y + 260, p.z + 120);
+      this.sun.target.position.set(p.x, p.y, p.z);
+    }
+    this.terrainVisuals?.updateWater(t);
+    this.propsVisuals?.updateFoliage(t);
+    this.renderer.render(this.mapScene, this.camera);
+  }
+}

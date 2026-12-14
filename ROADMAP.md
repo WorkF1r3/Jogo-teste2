@@ -1,0 +1,203 @@
+# Roadmap Ilha Bermuda (pedidos do Erick, parte por parte)
+
+Regras fixas: branding ERICK STUDIOS / Ilha Bermuda original (sem nome/logo/
+personagens/skins/mapa/assets da Garena); mesmo package/assinatura, instala
+por cima preservando progresso; landscape; otimizado p/ celular; testes
+automatizados a cada parte; assets grátis só com licença livre verificada e
+registrada aqui — sem certeza, procedural/original.
+
+## Feito até a Parte 9
+- P1–P8: lobby, BR, veículos, Contra Squad, skins/eventos, ranqueada/clã,
+  zumbis, online por sala. P8 corrigida (boot Android 8–10).
+- P9: sensibilidade (causa: HUD sem pointer-events), colisão física completa
+  (paredes/móveis/árvores/pedras/veículos), lunetas 2x/4x/8x com visor preto
+  e retículo por arma, parede de gel (começa 1, recarga 28s, máx 4),
+  lobby estilo 2019 + perfil moderno, HUD customizável, skins Robô
+  Tempestade e Guerreiro da Ilha, gerenciador de skins (apagar/baixar),
+  CS com barreira vermelha + zona + arena Torre do Relógio (recorte do mapa),
+  zona segura visível ~20min, 50 jogadores com LOD de bots, locais novos
+  Mercado da Ilha e Vila do Farol, otimização (pixel ratio, LOD).
+
+## Feito na Parte 10
+- Mapa novo original "Vale da Brasa" (feel industrial/vulcânico compacto,
+  10 locais nomeados, ~44 estruturas com colisão, veículos/tirolesas/
+  lançadores, loot, zona própria, 50 jogadores) + seleção de mapa no lobby
+  BR (Ilha Bermuda / Vale da Brasa / aleatório, preferência salva) +
+  minimapa por mapa + tema cinza/brasa. Tudo procedural, nenhum asset de
+  terceiros. APK v11.0-parte10, versionCode 16, mesmo package/assinatura.
+
+## Feito na Parte 11
+- 6 skins novas originais (Ninja da Névoa, Astronauta Orbital, Pirata da
+  Tempestade, Cavaleiro da Aurora, DJ Neon, Soldado do Deserto) + arma
+  (Brasa Viva, Sombra Ninja, Tesouro Pirata, Órbita Zero) + veículo (Cromo
+  Robô, Areia do Deserto, Aurora do Cavaleiro), raridade/preço em moedas,
+  evento Semana das Skins. Gerenciador ⬇️ completo (personagem/arma/veículo,
+  tamanhos, baixar/apagar/baixar todas/apagar todas, estado salvo; sem
+  servidor, pacotes locais ativáveis — honesto na tela).
+- Personagens/bots reformados estilo 2018: proporção humana, rosto com
+  olhos, cabelo em mechas, roupa em camadas, cotovelos/joelhos, corrida e
+  mira com duas mãos. HUD 2018: armas empilhadas (cima/baixo) à direita com
+  nome/munição, botão de soco 👊 com dano (também online), itens, vida
+  segmentada; armas e soco customizáveis no editor de HUD.
+- Perfil refeito moderno: banner com skin, nível, Booyah/K/D, conquistas,
+  patente/guilda, skins em destaque equipáveis, atalhos sem botão morto.
+- APK v12.0-parte11, versionCode 17, mesmo package/assinatura, 113 testes.
+
+## Feito na Parte 12
+- Mapa novo original "Terra Nova" (cidade moderna vertical: Centro Aurora,
+  Torre Horizonte, Bairro do Vidro, Shopping Cristal, Porto Novo, Parque
+  Neon, Jardim do Sul, Campus Aurora, Estação Central, Mirante do
+  Amanhecer, Vila Clara; ~49 estruturas com colisão, 14 veículos,
+  7 tirolesas, 7 lançadores, loot, zona própria, 50 jogadores) + seleção
+  de mapa com 3 mapas/aleatório + minimapa/tema por mapa (céu azul,
+  parque verde). Personagem/bots com joelheira/cotoveleira. Tudo
+  procedural. APK v13.0-parte12, versionCode 18, mesmo package/assinatura,
+  117 testes.
+
+## Feito na Parte 13
+- Battle Royale online em sala privada por código: esquadrão de até 4
+  humanos + bots completando 50, mapas selecionáveis (Bermuda/Vale/Terra
+  Nova), avião/paraquedas, loot, zona, parede de gel com recarga, chat/
+  pronto, queda/reconexão de convidado (vira bot e volta), host sair
+  encerra com aviso, resultado/recompensa por jogador sem duplicar.
+  Protocolo v13 (todos com o mesmo APK). Registro real na sinalização
+  pública testado entre dois pares de teste; partida entre dois celulares
+  reais ainda não testada.
+- FPS/otimização: qualidade Automática (ajusta resolução/sombras/
+  densidade pelo FPS real) além de Baixo/Médio/Alto/Ultra, contador FPS
+  opcional, LOD de bots por qualidade, snapshot de rede compacto.
+- APK v14.0-parte13, versionCode 19, mesmo package/assinatura.
+
+## Feito na Parte 14
+- Convidado dirige veículo/lancha no BR online: entra/sai pelo botão de
+  contexto, anfitrião simula (host autoritativo), velocímetro no HUD,
+  veículo ocupado não é roubado, cair da conexão libera o veículo, sem
+  tiro no volante. CS/zumbis não têm veículos. Protocolo v14 (mesmo APK).
+- 4 skins novas originais (Bombeiro da Ilha, Mergulhador do Abismo,
+  Cowboy do Sertão, Espião Sombra) + arma (Trovão Azul, Rosa Choque) +
+  veículo (Táxi da Ilha, Resgate Vermelho), gerenciador baixar/apagar.
+- Personagem/bots: colete tático, luvas, respiração no idle, HUD/lobby
+  estilo 2018 mais limpo (velocímetro, slots). Mapa refinado: Posto de
+  Resgate do Farol + Armazém Norte do Mercado + 2 veículos, com colisão.
+- APK v15.0-parte14, versionCode 20, mesmo package/assinatura.
+
+## Feito na Parte 15
+- 4 skins novas originais (Viking do Gelo, Médico de Campo, Gladiador da
+  Arena, Ciborgue 2099) com peças 3D próprias + arma (Veneno Verde, Ouro
+  Negro) + veículo (Viatura Neon, Lava Viva), gerenciador baixar/apagar.
+- Personagem/bots: faixa na calça, munhequeira, colar, rolo na mochila,
+  sobrancelha e bolsos de colete nos bots. HUD/lobby/perfil estilo 2018
+  mais vivo (slots arma cima/baixo, soco, sombras/brilho), cores do jogo
+  mais vivas (exposição 1.18, lobby mais claro).
+- Locais novos bem elaborados: Usina da Lava (Vale da Brasa) e Estádio
+  Aurora (Terra Nova), 5 estruturas cada com colisão, loot, veículos,
+  tirolesa e lançador ligando ao resto do mapa, nome no minimapa.
+- Bug corrigido: textos ainda diziam "20 sobreviventes" (agora 50).
+- APK v16.0-parte15, versionCode 21, mesmo package/assinatura.
+
+## Feito na Parte 16 (polimento final pré-compilação)
+- Varredura completa: textos desatualizados corrigidos (versão no lobby
+  ainda dizia Parte 13, notícia Parte 10, convite online Parte 13,
+  subtítulos de POI com "(Parte 15)"), ids de cosméticos únicos, todo
+  estilo de roupa desenhado no herói, 3 mapas gerando mundo são.
+- 4 skins finais originais (Samurai Sakura, Faraó da Areia, Piloto Ás,
+  Guardião da Floresta) com peças 3D próprias + arma (Sakura Samurai,
+  Areia do Faraó) + veículo (Caça da Ilha, Floresta do Guardião),
+  gerenciador baixar/apagar. HUD/lobby polimento final estilo 2018.
+- APK v17.0-parte16, versionCode 22, mesmo package/assinatura, 138 testes.
+
+## APK FINAL ÚNICO COMPLETO ✅
+- Pedido do Erick em 2026-12-13 ("no final compila tudo e deixa um APK
+  só") cumprido: `Ilha-Bermuda-Completo.apk` (430 KB, v18.0-completo,
+  versionCode 23, package com.erick.ilhbermuda.parte1, label
+  "Ilha Bermuda", minSdk 26, landscape sensorLandscape verificado no
+  APK, mesma assinatura das Partes 1–16, zipalign/apksigner OK).
+  Instala por cima preservando apelido/moedas/progresso.
+- Contém tudo das Partes 1–16: splash ERICK STUDIOS, convidado, lobby
+  2019, perfil moderno, sensibilidade, HUD customizável arma cima/
+  baixo/soco, lunetas 2x/4x/8x, parede de gel com recarga, colisão,
+  3 mapas com seleção, 50 jogadores, zona ~20min, CS barreira
+  vermelha, zumbis, treino, ranqueada, clã, eventos, todas as skins +
+  gerenciador baixar/apagar, online BR/CS/zumbis por código, qualidade
+  automática/FPS. 140/140 testes automatizados.
+- Não testado em aparelho real nem entre dois celulares; visual
+  procedural tem limite vs Free Fire profissional.
+
+## Próximo passo (só com veredito do Erick no aparelho)
+1. FPS/visual/sensibilidade guiados pelo teste real dele.
+2. Modelo .glb com esqueleto/animação de licença livre verificada se
+   valer; mais skins/mapas graduais. Sem copiar assets da Garena.
+
+## v21 (2026-12-14) — veredito do Erick no Ace 2 Pro
+FPS bom (não regredir). Corrigido: personagem KayKit anão -> escala adulta
+alongada ~1,95m + armadura futurista original (colete/visor/ombreiras);
+água bugada (andava sobre ela) -> nadar/mergulhar com oxigênio e botões
+no HUD; sensibilidade separada geral/ADS/2x/4x/8x; HUD refeito no
+layout FF2019. 154/154 testes. Aguardando novo veredito no aparelho:
+escala do personagem, nado, sensibilidade, HUD e FPS/Hz.
+
+## v22 (2026-12-14) — veredito do Erick na v21
+KayKit alongado continuava anão/capa errada -> personagem procedural
+humanoide adulto original (~1,86m, ~7 cabeças, ombros largos, colete/
+visor futurista), bots na mesma proporção, capa segmentada atrás fluindo
+(mochila escondida), modelos .glb chibi removidos do pacote. HUD: três
+slots em cima (primária/secundária/corpo a corpo, toque troca, online
+slot2) e botão de atirar fixo que aperta e arrasta pra cima subindo a
+mira pra capa/headshot (captura de ponteiro, sem soltar o tiro).
+159/159 testes. Não testado no aparelho; aguardando veredito/screenshot.
+
+## v23 (2026-12-14) — referência do Erick
+Feminina/masculino humanos adultos CC0 (Grab3D), ~1,79/1,80m, roupa da
+referência (top branco, shorts bege, cinto, tênis preto). Erick: "ficou
+melhor". 162/162 testes.
+
+## v24 (2026-12-14) — todos humanos, roupas e mochilas
+Pedido: tirar todos os personagens quadrados e botar os humanos novos
+em todos. Herói, bots BR/CS, online, treino e zumbis usam Aurora/Atlas
+com roupa completa por skin (24 visuais) e mochilas personalizadas
+nível 1/2/3 (10 estilos, loja/perfil/gerenciador baixar-apagar, online
+leva roupa+mochila). Peças fundidas por osso: herói <=17 meshes, bot
+LOD <=16. Lobby/tela inicial do repo jogo-teste e armas realistas 3D
+(XM8/MP5/MP40 originais/licença livre) ficam para as partes seguintes,
+nesta ordem. Aguardando veredito no Ace 2 Pro.
+
+## v25 (2026-12-14) — tela inicial/carregamento/lobby do repo jogo-teste
+Layout/fluxo portados do TitleScreen/LobbyScreen do repo do Erick
+(recriado em código nosso vanilla, sem React/Tailwind e sem copiar
+arquivos do repo): splash ERICK STUDIOS, carregamento com etapas do
+repo, login convidado sobre key art, lobby com placa de identidade
+carmesim, moedas/gemas, BERMUDA MAX, banner de evento rotativo,
+menu esquerdo LOJA/MENU PREMIUM/PASSE DE ELITE/MISSÕES/EVENTOS,
+lista de amigos à direita, chat/Pose/3D, barra B|COFRE|ARMAS|
+PREDEFINIÇÃO|LAB|MAPA, card BR RANQUEADO, cubo 1/2/4 e DECOLAR.
+Ligado aos dados/modos/personagem v24 existentes; partida/HUD/
+sensibilidade/mapa intactos. 169/169 testes. Próxima parte: armas
+realistas 3D XM8/MP5/MP40 (originais/licença livre) seguradas de
+forma realista. Aguardando veredito no Ace 2 Pro.
+
+## v28 (2026-12-14) — perfil igual ao repo jogo-teste
+Erick: ao apertar em perfil, abrir o mesmo perfil do diretório dele,
+editável, com ranking igual ao de lá, parecido com Free Fire sem cópia.
+Perfil refeito tela cheia sobre o personagem 3D (antes era modal com
+palco emoji): faixa superior moedas/gemas/patente, menu lateral com as
+8 abas do repo trocando o corpo do cartão, palco central com emblemas
+e ações, cartão à direita com banner dourado, avatar/nível/apelido
+editável/curtidas/UID, medalhas CS/BR alternáveis, bio+tags editáveis
+e salvas, sequência de login, vitrine de arma com arte do repo
+comprimida, medalhões do passe. ÁLBUM: banner/tema/avatar/guilda/
+traje/mochilas. Dados reais, nenhuma aba morta, landscape sem corte.
+188/188 testes. Não testado no Ace 2 Pro.
+
+## v29 (2026-12-14) — configurações igual ao repo jogo-teste
+Erick: ao apertar em configurações, abrir a mesma tela do diretório
+dele, estilo Free Fire bem feito. Configurações reconstruídas no
+formato do SettingsModal.tsx do repo: cabeçalho escuro com borda
+amarela, conta local com ID copiável, HUD personalizado com tamanho/
+opacidade, interruptores vida/vivos-abates/controles e prévia ao vivo,
+predefinições de qualidade, grade de otimização (meta FPS 60/90/120,
+economia de bateria, mostrar FPS), sensibilidade geral/ADS/lunetas,
+mira assistida, joystick, áudio volume/música/mudo, idioma PT-BR,
+restaurar padrão/concluir. Tamanho e visibilidade do HUD novos em
+Settings e aplicados à partida. Tudo salvo e valendo na hora,
+landscape sem corte, nenhum botão morto. Só configurações: resto
+v28/FPS/personagens/lobby/perfil intactos.

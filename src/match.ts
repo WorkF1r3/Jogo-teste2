@@ -1,0 +1,7377 @@
+// Motor da partida (Partes 2-3), construído do zero sobre o mapa
+// reaproveitado: avião, paraquedas, loot, bots, combate com mira que gruda,
+// zona segura, airdrop, veículos/barcos, tirolesas, lançadores, granada e
+// Parede Tempestade. Sem assets/nomes de terceiros.
+import * as THREE from 'three';
+import type { Hero } from './hero';
+import type { Settings } from './store';
+import { getTerrainHeight, WATER_LEVEL } from './map/terrain.ts';
+import {
+  POIS, VEHICLES, ZIPLINES, LAUNCH_PADS,
+  buildWorldColliders, createVehicleStates, stepGroundVehicle, syncDynamicVehicleColliders,
+  findNearbyVehicle, findNearbyZipline, findNearbyLaunchPad,
+  findSafeVehicleExitPoint, sampleZiplinePoint, getZiplineLength,
+  applyVehicleWeaponDamage, getVehicleColliderDims,
+  type VehicleState, type WorldColliders,
+} from './map/worldData.ts';
+import type { ZiplineDef } from './map/types.ts';
+import { characterById, EMPTY_STATS, type CharacterDef, type CharacterId, type MatchStats } from './progression.ts';
+import {
+  ATTACHMENT_IDS, CS_BUY_SECONDS, CS_KILL_COINS, CS_MAX_COINS, CS_ROUND_SECONDS,
+  CS_ROUNDS_TO_WIN, CS_START_COINS, csBotLoadout, csCoinsAfterRound, csShopItem,
+  magazineCapacity, recoilMult, reticleFor, scopeLabel, scopeZoom, scopedFov, spreadMult, trainingAccuracy,
+  resolveBrMap, trainingChallengeReward, trainingHitPoints,
+  type AttachmentId, type BrMapChoice, type BrMapDef, type CsResult, type CsShopItemId, type GameModeId,
+  type TrainingResult,
+} from './modesLogic.ts';
+import {
+  WEAPONS, BOT_NAMES, ZONE_PHASES, ZONE_START_RADIUS,
+  WALL_DURATION, WALL_HP, WALL_MAX_CARRIED, WALL_RECHARGE_SECONDS, WALL_START, explosionDamage,
+  aimAssistCone, aimAssistSlowdown, applyAimAssist, angleBetween, lookSensitivity,
+  lookSensitivityForMode, sensitivityModeFor, isDeepWater, swimStep,
+  SWIM_SPEED, SWIM_SPRINT_SPEED, OXYGEN_MAX,
+  damageAtDistance, makeRng, resultPlacement, rollLootKind, rollWeapon,
+  type LootKind, type MatchResult, type Vec3Like, type WeaponDef, type WeaponId,
+} from './matchLogic.ts';
+import { botDifficultyForPoints } from './meta.ts';
+import {
+  ZOMBIES, ZOMBIE_BARRICADE_HP, ZOMBIE_DOWN_SECONDS, ZOMBIE_FINAL_WAVE,
+  ZOMBIE_HEADSHOT_KILL_BONUS, ZOMBIE_HIT_POINTS, ZOMBIE_REPAIR_POINTS,
+  ZOMBIE_REVIVE_SECONDS, ZOMBIE_START_POINTS, isBossWave, rollMystery,
+  rollZombieKind, zombieDifficultyById, zombieShopItem, zombieStats,
+  zombieWavePlan, type ZombieDifficulty, type ZombieKind, type ZombieResult,
+  type ZombieShopItemId,
+} from './zombieLogic.ts';
+import {
+  BACKPACKS, OUTFITS, WEAPON_SKINS, backpackById, csFacingYaw, csSpawnXZ,
+  outfitById, resolveCsMap, vehicleSkinById, weaponSkinById,
+  type CsMapChoice, type CsMapDef, type EquippedWeaponSkins,
+} from './cosmetics.ts';
+import { mergeStaticGroupMeshes } from './map/builders/meshOptimizer.ts';
+import { buildWeaponMesh, WEAPON_MODEL_SPECS } from './weapons.ts';
+import {
+  createHumanFigure, loadHumanTemplates,
+  type Gender, type HumanFigure, type HumanTemplate,
+} from './characters.ts';
+import {
+  EMPTY_REMOTE_INPUT, type OnlineHumanSetup, type RemoteInput,
+} from './onlineLogic.ts';
+
+export type MatchPhase = 'prep' | 'plane' | 'falling' | 'chute' | 'ground' | 'ended';
+export type Stance = 'stand' | 'crouch' | 'prone';
+
+export interface MatchHost {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  hero: Hero;
+  getSettings(): Settings;
+  supportHeight(x: number, y: number, z: number): number;
+  collideWalls(pos: { x: number; y: number; z: number }, radius?: number): void;
+  walls(): Array<{ minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }>;
+  colliders?(): WorldColliders | null;
+  vehicleVisuals?(): {
+    updateVisual(state: VehicleState): void;
+    setDestroyed(id: string, destroyed: boolean): void;
+  } | null;
+  /** Parte 5: pinta/restaura a carroceria com a skin de veículo equipada. */
+  paintVehicle?(id: string, paint: { body: number; emissive: number; emissiveIntensity: number } | null): void;
+  onSnapshot(s: MatchSnapshot): void;
+  onEvent(e: MatchEvent): void;
+  onEnd(r: MatchResult): void;
+  onCsEnd?(r: CsResult): void;
+  onTrainingEnd?(r: TrainingResult): void;
+  onZombieEnd?(r: ZombieResult): void;
+  onQuit?(): void;
+  sfx(name: string, arg?: string | boolean): void;
+}
+
+export type MatchEvent =
+  | { type: 'hit'; damage: number; headshot: boolean; killed: boolean; x: number; y: number }
+  | { type: 'hurt'; fromAngle: number }
+  | { type: 'feed'; text: string }
+  | { type: 'banner'; title: string; sub: string }
+  | { type: 'toast'; text: string };
+
+export interface WeaponSlot { id: WeaponId; ammo: number; reserve: number; attachments: AttachmentId[] }
+export interface MatchSnapshot {
+  phase: MatchPhase;
+  prepLeft: number;
+  altitude: number;
+  alive: number;
+  total: number;
+  kills: number;
+  hp: number;
+  shield: number;
+  medkits: number;
+  coins: number;
+  slots: Array<{ icon: string; name: string; ammo: number; reserve: number; attachments: AttachmentId[]; skin: string; skinName: string } | null>;
+  activeSlot: number;
+  reloading: boolean;
+  scoped: boolean;
+  scopeZoom: number; // 0 ferro, 2/4/8 luneta
+  scopeLabel: string;
+  reticle: string;
+  wallRechargeLeft: number; // segundos p/ próxima parede de gel (0 = cheia)
+  stance: Stance;
+  healing: boolean;
+  swimming: boolean;
+  underwater: boolean;
+  oxygen: number; // 0..100
+  prompt: string | null;
+  player: { x: number; z: number; yaw: number };
+  zone: { x: number; z: number; radius: number; tx: number; tz: number; tradius: number; timer: number; label: string; outside: boolean };
+  airdrop: { x: number; z: number; landed: boolean } | null;
+  shots: Array<{ x: number; z: number; t: number }>;
+  allies: Array<{ x: number; z: number; name: string; hp: number; downed?: boolean }>;
+  // Parte 3
+  grenades: number;
+  walls: number;
+  context: { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null;
+  driving: { name: string; kind: string; speedKmh: number; hp: number; maxHp: number; skin: string; skinName: string } | null;
+  ziplining: boolean;
+  vehicles: Array<{ x: number; z: number; kind: string; destroyed: boolean }>;
+  // Parte 4
+  gameMode: GameModeId;
+  // Parte 10: mapa BR atual + locais (minimapa correto por mapa)
+  brMap: { id: string; name: string; pois: Array<{ name: string; x: number; z: number }> };
+  cs: {
+    round: number; scoreUs: number; scoreThem: number;
+    phase: 'buy' | 'fight' | 'roundEnd' | 'ended'; timer: number;
+    coins: number; deaths: number; aliveUs: number; aliveThem: number; barrierActive: boolean;
+    vest: boolean; ownedAttachments: AttachmentId[];
+    mapId: string; mapName: string;
+  } | null;
+  training: {
+    score: number; hits: number; shots: number; headshots: number; accuracy: number;
+    challengeActive: boolean; challengeLeft: number; challengeDuration: number;
+    attachments: AttachmentId[];
+  } | null;
+  // Parte 6: Ranqueada + habilidade ativa da Iara + tag do clã
+  ranked: boolean;
+  clanTag: string;
+  ability: { icon: string; name: string; cooldownLeft: number; cooldown: number; activeLeft: number } | null;
+  revealed: Array<{ x: number; z: number; name: string; hp: number }>;
+  // Parte 8: online com amigos (sala por código, anfitrião autoritativo)
+  online: {
+    role: 'host' | 'guest'; code: string; pingMs: number | null;
+    players: Array<{ name: string; host: boolean; connected: boolean }>;
+    hostPaused: boolean;
+  } | null;
+  // Parte 7: Noite dos Infectados
+  zombie: {
+    phase: 'break' | 'wave' | 'ended';
+    wave: number; timer: number; remaining: number; aliveZombies: number;
+    points: number; pointsEarned: number; difficulty: ZombieDifficulty;
+    difficultyName: string; endless: boolean;
+    playerDowned: boolean; downTimer: number;
+    reviveProgress: number; reviveTarget: string | null;
+    nearStation: string | null; nearBarricade: string | null;
+    barricades: Array<{ side: string; hp: number; maxHp: number; alive: boolean }>;
+    stations: Array<{ id: string; x: number; z: number; label: string }>;
+    zombies: Array<{ x: number; z: number; kind: ZombieKind; boss: boolean }>;
+    boss: { name: string; hp: number; maxHp: number } | null;
+  } | null;
+}
+
+interface LootItem {
+  kind: LootKind;
+  weapon?: WeaponId;
+  amount: number;
+  pos: THREE.Vector3;
+  group: THREE.Group;
+  taken: boolean;
+  airdrop?: boolean;
+}
+
+export interface Bot {
+  name: string;
+  team: 'ally' | 'enemy';
+  pos: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  shield: number;
+  alive: boolean;
+  state: 'plane' | 'falling' | 'chute' | 'ground';
+  target: THREE.Vector3;
+  weapon: WeaponDef | null;
+  skill: number;
+  group: THREE.Group;
+  chute: THREE.Group;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+  weaponMesh: THREE.Group;
+  figure?: HumanFigure; // v24: modelo humano novo (sem quadrado)
+  gender?: Gender; outfitId?: string; backpackId?: string;
+  nameSprite: THREE.Sprite | null;
+  jumpAt: number;
+  landTime: number;
+  think: number;
+  fireCd: number;
+  burst: number;
+  reaction: number;
+  strafeDir: number;
+  strafeTimer: number;
+  zonePoint: THREE.Vector3;
+  combatBot: Bot | null;
+  combatPlayer: boolean;
+  healTimer: number;
+  vy: number;
+  grenades: number;
+  grenadeCd: number;
+  // Parte 4
+  csCoins: number;
+  csKills: number;
+  csDeaths: number;
+  csShield: number;
+  walls: number;
+  wallCd: number;
+  csWaypoint: THREE.Vector3;
+  training?: 'static' | 'moving' | 'dummy';
+  basePos?: THREE.Vector3;
+  moveRange?: number;
+  moveSpeed?: number;
+  respawnAt?: number;
+  weaponSkin: string; // Parte 5: skin cosmética da arma do bot
+  hasPulse: boolean; // Parte 6: bot com Pulso Sonda simples
+  pulseCd: number;
+  // Parte 8: humano remoto na vaga (anfitrião) / entidade espelhada (convidado)
+  netId?: string;
+  human?: HumanState;
+  netTarget?: { x: number; y: number; z: number; yaw: number };
+  netWeaponKey?: string;
+  netCharacter?: string; netOutfit?: string; netBackpack?: string;
+  // Parte 7: infectados + derrubado/resgate
+  zombie?: ZombieKind;
+  zombieMaxHp?: number;
+  zombieSpeed?: number;
+  zombieDamage?: number;
+  zombieBarricadeDamage?: number;
+  zombiePoints?: number;
+  zombieSide?: 'oeste' | 'leste';
+  downed?: boolean;
+  downTimer?: number;
+  reviveProgress?: number;
+  attackCd?: number;
+  spitCd?: number;
+  chargeCd?: number;
+  chargeState?: 'none' | 'telegraph' | 'dash';
+  chargeTimer?: number;
+  chargeDir?: THREE.Vector3;
+}
+
+/** Parte 8: estado de um jogador humano remoto simulado pelo anfitrião. */
+export interface HumanState {
+  id: string;
+  name: string;
+  character: CharacterDef;
+  jacket: number;
+  outfit: string;
+  backpack: string;
+  clanTag: string;
+  weaponSkins: Record<string, string>;
+  connected: boolean;
+  input: RemoteInput;
+  lastSeq: number;
+  slots: Array<WeaponSlot | null>;
+  activeSlot: number;
+  medkits: number;
+  grenades: number;
+  wallItems: number;
+  stance: Stance;
+  scoped: boolean;
+  pitch: number;
+  vy: number;
+  grounded: boolean;
+  jumpQueued: boolean;
+  fireCd: number;
+  reloadLeft: number;
+  healLeft: number;
+  grenadeCd: number;
+  wallCd: number;
+  abilityCd: number;
+  pulseLeft: number;
+  csVest: boolean;
+  csReady: boolean;
+  csRoundsWon: number;
+  zPoints: number;
+  pointsEarned: number;
+  kills: number;
+  revives: number;
+  downs: number;
+  reviveProgress: number;
+  repairAcc: number;
+  wallRechargeT: number; // Parte 13: recarga da parede de gel do convidado (BR)
+  driving: VehicleState | null; // Parte 14: veículo que o convidado dirige (host simula)
+  coinsCollected: number;
+  prevFiring: boolean;
+  stats: MatchStats;
+  events: Array<Record<string, unknown>>;
+}
+
+export interface NetEntity {
+  id: string; name: string; team: 'ally' | 'enemy' | 'zombie';
+  human: boolean; character: string; jacket: number; outfit?: string; backpack?: string;
+  x: number; y: number; z: number; yaw: number; pitch: number;
+  hp: number; maxHp: number; shield: number;
+  alive: boolean; downed: boolean;
+  weapon: string | null; weaponSkin: string;
+  zombieKind: string | null; scale: number; stance: Stance;
+  state?: 'plane' | 'falling' | 'chute' | 'ground'; // Parte 13: BR online
+}
+
+export interface NetSnapshot {
+  t: number;
+  entities: NetEntity[];
+  self: Record<string, unknown>;
+  cs: MatchSnapshot['cs'];
+  zombie: MatchSnapshot['zombie'];
+  iceWalls: Array<{ id: number; x: number; y: number; z: number; yaw: number; hp: number }>;
+  projectiles: Array<{ x: number; y: number; z: number; acid: boolean }>;
+  tracers: Array<{ fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; color: number }>;
+  events: Array<Record<string, unknown>>;
+  hostPaused: boolean;
+  ended: boolean;
+  /** Parte 13: estado do Battle Royale online (zona/avião/loot/veículos). */
+  br: {
+    phase: MatchPhase;
+    plane: { x: number; y: number; z: number; yaw: number };
+    zone: { x: number; z: number; radius: number; tx: number; tz: number;
+      tradius: number; timer: number; active: boolean; shrinking: boolean };
+    alive: number;
+    lootTaken: number[];
+    vehicles: Array<{ id: string; x: number; y: number; z: number; yaw: number;
+      hp: number; destroyed: boolean; occupied: boolean; speed: number }>;
+    airdrop: { x: number; y: number; z: number; landed: boolean } | null;
+  } | null;
+}
+
+const TOTAL_PLAYERS = 50; // mínimo pedido: 50 por partida BR
+const PLANE_Y = 175;
+const clamp = THREE.MathUtils.clamp;
+const lerp = THREE.MathUtils.lerp;
+
+function mat(color: number, rough = 0.7): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.08 });
+}
+function boxMesh(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+function buildParachute(color: number): THREE.Group {
+  const g = new THREE.Group();
+  const canopy = new THREE.Mesh(
+    new THREE.SphereGeometry(1.9, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.6, side: THREE.DoubleSide }),
+  );
+  canopy.scale.y = 0.55;
+  canopy.position.y = 3.1;
+  canopy.castShadow = true;
+  g.add(canopy);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x1f2937 });
+  const pts: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    pts.push(Math.cos(a) * 1.8, 3.05, Math.sin(a) * 1.8, 0, 1.35, 0);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  g.add(new THREE.LineSegments(geo, lineMat));
+  g.visible = false;
+  return g;
+}
+
+const BOT_COLORS = [0xdc2626, 0x2563eb, 0x16a34a, 0xd97706, 0x7c3aed, 0x0891b2, 0xdb2777, 0x65a30d];
+const SKIN_TONES = [0xc98a5e, 0x8d5a3b, 0xe8b48c, 0x6b4230];
+
+export class Match {
+  phase: MatchPhase = 'prep';
+  paused = false;
+  time = 0;
+  kills = 0;
+
+  // jogador
+  playerPos = new THREE.Vector3(0, PLANE_Y, 0);
+  yaw = 0;
+  pitch = 0.3;
+  hp = 200;
+  shield = 0;
+  medkits = 0;
+  grenades = 0;
+  wallItems = WALL_START;
+  private wallRechargeT = 0;
+  stats: MatchStats = { ...EMPTY_STATS };
+  character: CharacterDef = characterById('vex');
+  coinsCollected = 0;
+  slots: Array<WeaponSlot | null> = [null, null];
+  activeSlot = 0;
+  stance: Stance = 'stand';
+
+  bots: Bot[] = [];
+  loot: LootItem[] = [];
+  zone = {
+    x: 0, z: 70, radius: ZONE_START_RADIUS,
+    tx: 0, tz: 70, tradius: ZONE_START_RADIUS,
+    phaseIndex: -1, timer: 0, shrinking: false, dps: 0, active: false,
+    fromX: 0, fromZ: 70, fromR: ZONE_START_RADIUS,
+  };
+
+  private host: MatchHost;
+  private rng: () => number;
+  private root = new THREE.Group();
+  private playerGroup = new THREE.Group();
+  private playerWeapon = new THREE.Group();
+  private playerChute = buildParachute(0xdc2626);
+  private plane = new THREE.Group();
+  private planeDir = new THREE.Vector3(1, 0, 0);
+  private planePos = new THREE.Vector3();
+  private planeT = 0;
+  private prepLeft = 3.5;
+  private nickname: string;
+  private mode: 'solo' | 'duo' | 'squad';
+  readonly gameMode: GameModeId;
+  readonly brMap: BrMapDef;
+  // Parte 4: Contra Squad
+  private csPhase: 'buy' | 'fight' | 'roundEnd' | 'ended' = 'buy';
+  private csRound = 1;
+  private csScoreUs = 0;
+  private csScoreThem = 0;
+  private csTimer = CS_BUY_SECONDS;
+  private csCoins = CS_START_COINS;
+  private csDeaths = 0;
+  private csVest = false;
+  private csEndDelay = -1;
+  private csResult: CsResult | null = null;
+  // Parte 4: Treino de Mira
+  private training = {
+    score: 0, hits: 0, shots: 0, headshots: 0,
+    challengeActive: false, challengeLeft: 0, challengeDuration: 0,
+  };
+  private trainingBest30 = 0;
+  private trainingBest60 = 0;
+  // Parte 5: skins equipadas + mapa do Contra Squad
+  // Parte 6
+  readonly ranked: boolean;
+  readonly clanTag: string;
+  private difficulty = botDifficultyForPoints(0);
+  private abilityCd = 0;
+  private pulseLeft = 0;
+  readonly weaponSkins: EquippedWeaponSkins;
+  readonly vehicleSkinId: string;
+  readonly csMap: CsMapDef;
+  private arenaWalls: Array<{ minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number; shootThrough?: boolean; barrier?: boolean }> = [];
+  private csBarrierGroup: THREE.Group | null = null;
+  /** Barreira vermelha das bases ativa só na fase de compra do CS. */
+  get csBarrierActive(): boolean { return this.gameMode === 'cs' && this.csPhase === 'buy'; }
+
+  private moveX = 0;
+  private moveY = 0;
+  private sprint = false;
+  private jumpQueued = false;
+  private vy = 0;
+  private grounded = false;
+  private swimming = false;
+  private underwater = false;
+  private oxygen = OXYGEN_MAX;
+  private swimVert = 0; // +1 subir, -1 mergulhar (botões do HUD/teclas)
+  private fallVel = new THREE.Vector3();
+  private firing = false;
+  private fireCd = 0;
+  private reloadLeft = 0;
+  private healLeft = 0;
+  private scoped = false;
+  private recoil = 0;
+  private facing = 0;
+  private landedAt = -1;
+  private endSent = false;
+  private endDelay = -1;
+  private endResult: MatchResult | null = null;
+  private snapshotTimer = 0;
+  private lootVisTimer = 0;
+  private zoneTick = 0;
+  private airdrop: { pos: THREE.Vector3; group: THREE.Group; chute: THREE.Group; landed: boolean; spawned: boolean } | null = null;
+  private tracers: Array<{ mesh: THREE.Mesh; life: number }> = [];
+  private recentShots: Array<{ x: number; z: number; t: number }> = [];
+  // Parte 3: veículos / tirolesa / lançador / granada / parede
+  vehicles: VehicleState[] = [];
+  private collidersCache: WorldColliders | null = null;
+  private driving: VehicleState | null = null;
+  private ziplineRide: { zip: ZiplineDef; reverse: boolean; t: number; length: number } | null = null;
+  private launchVel: THREE.Vector3 | null = null;
+  private noFallDamage = false;
+  private grenadeCd = 0;
+  private wallCd = 0;
+  private projectiles: Array<{
+    pos: THREE.Vector3; vel: THREE.Vector3; fuse: number; mesh: THREE.Mesh;
+    owner: 'player' | Bot;
+  }> = [];
+  private iceWalls: Array<{
+    id: number;
+    pos: THREE.Vector3; yaw: number; hp: number; life: number; mesh: THREE.Group;
+    aabb: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
+  }> = [];
+  private effects: Array<{ mesh: THREE.Mesh; life: number; maxLife: number; grow: number }> = [];
+  private arcLine: THREE.Line | null = null;
+  private allyCatchTimer = 0;
+  // Parte 7: Noite dos Infectados
+  readonly zombieDifficulty: ZombieDifficulty;
+  private zPhase: 'break' | 'wave' | 'ended' = 'break';
+  private zWave = 0;
+  private zWavesCleared = 0;
+  private zTimer = 12;
+  private zQueue = 0;
+  private zSpawnTimer = 0;
+  private zPoints = ZOMBIE_START_POINTS;
+  private zPointsEarned = 0;
+  private zRevives = 0;
+  private zDowns = 0;
+  private zEndless = false;
+  private zResult: ZombieResult | null = null;
+  private zEndDelay = -1;
+  private playerDowned = false;
+  private playerDownTimer = 0;
+  private reviveHeld = false;
+  private playerReviveProgress = 0;
+  private repairHeld = false;
+  private repairPointAcc = 0;
+  private barricades: Array<{
+    side: 'oeste' | 'leste'; x: number; z: number; hp: number; maxHp: number;
+    alive: boolean; mesh: THREE.Group;
+    aabb: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
+  }> = [];
+  private zStations: Array<{ id: 'armas' | 'itens' | 'surpresa'; x: number; z: number; label: string }> = [];
+  private acidProjectiles: Array<{ pos: THREE.Vector3; vel: THREE.Vector3; mesh: THREE.Mesh; owner: Bot }> = [];
+  private lantern: THREE.PointLight | null = null;
+  // Parte 8: online com amigos
+  readonly netRole: 'offline' | 'host' | 'guest';
+  readonly netSelfId: string;
+  netInfo: MatchSnapshot['online'] = null;
+  netEndResults = new Map<string, unknown>();
+  netEnded = false;
+  private netHumans: OnlineHumanSetup[] = [];
+  private netBotCounter = 0;
+  private netTracerQueue: NetSnapshot['tracers'] = [];
+  private netWallCounter = 0;
+  private pendingActions: string[] = [];
+  private pendingBuys: string[] = [];
+  private mirrorState: NetSnapshot | null = null;
+  private mirrorWalls = new Map<number, THREE.Group>();
+  private mirrorProjectiles: THREE.Mesh[] = [];
+  private mirrorEnded = false;
+  private mirrorBrPhase: MatchPhase = 'ground';
+  private botFrame = 0;
+  private humanTemplates: Map<Gender, HumanTemplate> | null = null;
+  private zoneWall: THREE.Mesh;
+  private zoneRing: THREE.Mesh;
+  private disposed = false;
+
+  constructor(host: MatchHost, opts: {
+    nickname: string; mode: 'solo' | 'duo' | 'squad'; seed?: number;
+    character?: CharacterId; gameMode?: GameModeId; brMap?: BrMapChoice;
+    trainingBest30?: number; trainingBest60?: number;
+    weaponSkins?: EquippedWeaponSkins; vehicleSkin?: string; csMap?: CsMapChoice;
+    rankedPoints?: number | null; clanTag?: string;
+    zombieDifficulty?: ZombieDifficulty;
+    // Parte 8: online — humanos da sala (inclui o anfitrião) e papel local
+    online?: { role: 'host' | 'guest'; selfId: string; humans: OnlineHumanSetup[] };
+  }) {
+    this.host = host;
+    this.nickname = opts.nickname;
+    this.mode = opts.mode;
+    this.gameMode = opts.gameMode ?? 'br';
+    this.brMap = resolveBrMap(opts.brMap ?? 'bermuda', makeRng((opts.seed ?? 1) ^ 0x10a9));
+    // Zona inicial no centro/tamanho do mapa escolhido
+    this.zone.x = this.brMap.center.x; this.zone.z = this.brMap.center.z;
+    this.zone.tx = this.brMap.center.x; this.zone.tz = this.brMap.center.z;
+    this.zone.fromX = this.brMap.center.x; this.zone.fromZ = this.brMap.center.z;
+    this.zone.radius = this.brMap.zoneRadius;
+    this.zone.tradius = this.brMap.zoneRadius;
+    this.zone.fromR = this.brMap.zoneRadius;
+    this.trainingBest30 = opts.trainingBest30 ?? 0;
+    this.trainingBest60 = opts.trainingBest60 ?? 0;
+    this.character = characterById(opts.character);
+    this.weaponSkins = opts.weaponSkins ?? {};
+    this.vehicleSkinId = vehicleSkinById(opts.vehicleSkin).id;
+    this.csMap = resolveCsMap(opts.csMap, makeRng((opts.seed ?? 1) ^ 0x5eed));
+    this.ranked = !opts.online && opts.rankedPoints !== null && opts.rankedPoints !== undefined
+      && this.gameMode !== 'training' && this.gameMode !== 'zombies';
+    this.zombieDifficulty = zombieDifficultyById(opts.zombieDifficulty).id;
+    this.netRole = opts.online?.role ?? 'offline';
+    this.netSelfId = opts.online?.selfId ?? 'host';
+    this.netHumans = opts.online?.humans ?? [];
+    this.difficulty = botDifficultyForPoints(this.ranked ? (opts.rankedPoints ?? 0) : 0);
+    this.clanTag = (opts.clanTag ?? '').slice(0, 4);
+    if (this.clanTag) this.nickname = `[${this.clanTag}] ${this.nickname}`;
+    this.shield = this.character.startShield;
+    this.rng = makeRng(opts.seed ?? Math.floor(Math.random() * 1e9));
+    host.scene.add(this.root);
+    // v24: modelos humanos para todos (bots/online/zumbis); até carregar
+    // o grupo fica vazio — nenhum personagem quadrado aparece.
+    loadHumanTemplates().then((templates) => {
+      this.humanTemplates = templates;
+      for (const bot of this.bots) this.attachBotFigure(bot);
+    }).catch(() => { /* tenta de novo na próxima partida */ });
+
+    // rota do avião: atravessa a ilha perto do centro
+    const angle = this.rng() * Math.PI * 2;
+    this.planeDir.set(Math.sin(angle), 0, Math.cos(angle));
+    const perp = new THREE.Vector3(this.planeDir.z, 0, -this.planeDir.x);
+    const offset = (this.rng() - 0.5) * (this.brMap.id !== 'bermuda' ? 160 : 220);
+    if (this.brMap.id !== 'bermuda') {
+      this.planePos.set(this.brMap.center.x, 0, this.brMap.center.z)
+        .add(perp.multiplyScalar(offset)).addScaledVector(this.planeDir, -430);
+    } else {
+      this.planePos.copy(perp.multiplyScalar(offset)).addScaledVector(this.planeDir, -560);
+    }
+    this.planePos.y = PLANE_Y;
+    this.yaw = Math.atan2(-this.planeDir.x, -this.planeDir.z);
+    this.facing = this.yaw + Math.PI;
+
+    this.buildPlane();
+    this.root.add(this.plane);
+
+    // jogador
+    this.playerGroup.add(host.hero.group);
+    host.hero.group.position.set(0, 0, 0);
+    host.hero.group.rotation.set(0, 0, 0);
+    host.hero.group.scale.set(1, 1, 1);
+    host.hero.group.visible = false;
+    this.playerWeapon.position.set(0.24, 1.34, 0.34); // punho na mão direita
+    this.playerGroup.add(this.playerWeapon);
+    this.playerGroup.add(this.playerChute);
+    this.playerPos.copy(this.planePos);
+    this.root.add(this.playerGroup);
+
+    // zona visual
+    this.zoneWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 150, 64, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x0ea5e9, transparent: true, opacity: 0.34,
+        side: THREE.DoubleSide, depthWrite: false,
+      }),
+    );
+    this.zoneWall.position.set(this.zone.x, 75, this.zone.z);
+    this.zoneWall.scale.set(this.zone.radius, 1, this.zone.radius);
+    this.zoneWall.visible = false; // começa sem zona; aparece ao marcar a 1ª bola
+    this.root.add(this.zoneWall);
+    this.zoneRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.985, 1, 64),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.zoneRing.rotation.x = -Math.PI / 2;
+    this.zoneRing.position.set(this.zone.x, 1.2, this.zone.z);
+    this.zoneRing.scale.set(this.zone.radius, this.zone.radius, 1);
+    this.zoneRing.visible = false;
+    this.root.add(this.zoneRing);
+
+    if (this.gameMode === 'br') {
+      this.spawnBots();
+      this.spawnLoot();
+      this.resetVehicles();
+      this.buildAirdrop();
+    } else {
+      // Contra Squad / Treino / Infectados: sem avião, zona, loot ou veículos.
+      this.plane.visible = false;
+      this.zoneWall.visible = false;
+      this.zoneRing.visible = false;
+      this.phase = 'ground';
+      this.host.hero.group.visible = true;
+      this.grounded = true;
+      if (this.gameMode === 'cs') this.setupContraSquad();
+      else if (this.gameMode === 'zombies') this.setupZombies();
+      else this.setupTraining();
+    }
+    if (this.netRole === 'host') this.assignOnlineHumans();
+    else if (this.netRole === 'guest') this.setupMirror();
+    this.emitSnapshot();
+  }
+
+  /* ================= construção ================= */
+  private buildPlane(): void {
+    const body = mat(0xe2e8f0, 0.35);
+    const accent = mat(0xdc2626, 0.4);
+    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 30, 18), body);
+    fuselage.rotation.x = Math.PI / 2;
+    fuselage.castShadow = true;
+    this.plane.add(fuselage);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6, 18), body);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.z = 18;
+    this.plane.add(nose);
+    const stripe = boxMesh(4.24, 0.7, 24, accent, 0, 0.55, 0);
+    this.plane.add(stripe);
+    const wing = boxMesh(34, 0.45, 5.5, body, 0, -0.4, 1);
+    this.plane.add(wing);
+    this.plane.add(boxMesh(11, 0.4, 3.4, body, 0, 1.1, -14.5));
+    this.plane.add(boxMesh(0.45, 5.2, 3.6, accent, 0, 3.2, -14.5));
+    for (const sx of [-8.5, 8.5]) {
+      const engine = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 4.4, 14), mat(0x334155, 0.4));
+      engine.rotation.x = Math.PI / 2;
+      engine.position.set(sx, -1.5, 2.6);
+      this.plane.add(engine);
+    }
+    this.plane.position.copy(this.planePos);
+    this.plane.rotation.y = Math.atan2(this.planeDir.x, this.planeDir.z);
+  }
+
+  private buildBotFigure(colorIdx: number): Pick<Bot, 'group' | 'legL' | 'legR' | 'armL' | 'armR' | 'weaponMesh'> {
+    // v24: bot é o modelo humano novo (feminina/masculino), roupa
+    // completa da skin e mochila personalizada — sem quadrado.
+    const group = new THREE.Group();
+    group.name = 'bot-humano';
+    const gender: Gender = colorIdx % 2 === 0 ? 'f' : 'm';
+    const outfit = OUTFITS[1 + (Math.abs(colorIdx) % (OUTFITS.length - 1))];
+    const backpack = BACKPACKS[Math.abs(colorIdx * 3 + 1) % BACKPACKS.length];
+    group.userData.gender = gender;
+    group.userData.outfitId = outfit.id;
+    group.userData.backpackId = backpack.id;
+    const dummy = (): THREE.Mesh => new THREE.Mesh() as THREE.Mesh;
+    const weaponMesh = new THREE.Group();
+    weaponMesh.position.set(0.22, 1.34, 0.34); // punho na mão direita do bot
+    group.add(weaponMesh);
+    return { group, legL: dummy(), legR: dummy(), armL: dummy(), armR: dummy(), weaponMesh };
+  }
+
+  /** Anexa o modelo humano ao bot quando os .glb chegam (ou na hora). */
+  private attachBotFigure(bot: Bot): void {
+    if (!this.humanTemplates) return;
+    if (bot.figure && (bot.figure.group.userData.zombieKind ?? null) !== (bot.zombie ?? null)) {
+      bot.figure.group.removeFromParent();
+      bot.figure = undefined;
+    }
+    if (bot.figure) return;
+    const gender = (bot.gender ?? bot.group.userData.gender ?? 'f') as Gender;
+    const outfitId = bot.outfitId ?? bot.group.userData.outfitId ?? 'padrao';
+    const backpackId = bot.backpackId ?? bot.group.userData.backpackId ?? 'padrao';
+    const template = this.humanTemplates.get(gender);
+    if (!template) return;
+    const fig = createHumanFigure(template, gender, {
+      outfit: outfitId === 'padrao' ? null : outfitById(outfitId),
+      backpack: backpackById(backpackId),
+      lod: true,
+      zombieKind: bot.zombie ?? null,
+    });
+    fig.group.userData.zombieKind = bot.zombie ?? null;
+    bot.figure = fig;
+    bot.gender = gender;
+    bot.outfitId = outfitId;
+    bot.backpackId = backpackId;
+    bot.group.add(fig.group);
+  }
+
+  private poseBot(bot: Bot, t: number, moving: number, aiming = 0, swimming = false): void {
+    if (bot.figure) bot.figure.pose(t, moving, aiming, swimming);
+  }
+
+  private makeNameSprite(bot: Bot): THREE.Sprite | null {
+    if (typeof document === 'undefined') return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 72;
+      const tex = new THREE.CanvasTexture(canvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true }));
+      sprite.scale.set(3.4, 0.96, 1);
+      sprite.position.y = 2.25;
+      sprite.userData.canvas = canvas;
+      bot.group.add(sprite);
+      this.drawNameSprite(bot, sprite);
+      return sprite;
+    } catch {
+      return null;
+    }
+  }
+
+  private drawNameSprite(bot: Bot, sprite: THREE.Sprite): void {
+    const canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, 256, 72);
+    ctx.font = '900 27px Arial';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,.9)';
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = bot.team === 'ally' ? '#4ade80' : bot.zombie ? '#a3e635' : '#ffffff';
+    ctx.fillText(bot.name, 128, 30);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(0,0,0,.65)';
+    ctx.fillRect(48, 42, 160, 13);
+    ctx.fillStyle = bot.hp > 80 ? '#4ade80' : bot.hp > 35 ? '#facc15' : '#ef4444';
+    ctx.fillRect(50, 44, 156 * clamp(bot.hp / Math.max(200, bot.zombieMaxHp ?? 200), 0, 1), 9);
+    const tex = (sprite.material as THREE.SpriteMaterial).map;
+    if (tex) tex.needsUpdate = true;
+  }
+
+  private spawnBots(count = TOTAL_PLAYERS - 1, allyCount = this.mode === 'duo' ? 1 : this.mode === 'squad' ? 3 : 0): void {
+    const names = [...BOT_NAMES].sort(() => this.rng() - 0.5);
+    for (let i = 0; i < count; i++) {
+      const team: Bot['team'] = i < allyCount ? 'ally' : 'enemy';
+      // Contra Squad: azul = seu time, vermelho = rival
+      const fig = this.buildBotFigure(
+        this.gameMode === 'cs' ? (team === 'ally' ? 1 : 0) : i + (team === 'ally' ? 2 : 0));
+      const chute = buildParachute(BOT_COLORS[i % BOT_COLORS.length]);
+      fig.group.add(chute);
+      fig.group.visible = false;
+      this.root.add(fig.group);
+      const poi = POIS[Math.floor(this.rng() * POIS.length)];
+      const bot: Bot = {
+        name: names[i],
+        team,
+        pos: this.planePos.clone(),
+        yaw: this.rng() * Math.PI * 2,
+        hp: 200, shield: 0, alive: true, state: 'plane',
+        target: new THREE.Vector3(poi.x + (this.rng() - 0.5) * 70, 0, poi.z + (this.rng() - 0.5) * 70),
+        weapon: null,
+        skill: 0.75 + this.rng() * 0.6 + (team === 'enemy' ? this.difficulty.skillBonus : this.difficulty.skillBonus * 0.5),
+        ...fig,
+        chute,
+        nameSprite: null,
+        jumpAt: team === 'ally' ? 0.32 + i * 0.05 : 0.06 + this.rng() * 0.86,
+        landTime: -1,
+        think: this.rng() * 0.4,
+        fireCd: 0, burst: 0, reaction: 0,
+        strafeDir: this.rng() > 0.5 ? 1 : -1,
+        strafeTimer: 0,
+        zonePoint: new THREE.Vector3(poi.x, 0, poi.z),
+        combatBot: null, combatPlayer: false,
+        healTimer: 0, vy: 0, grenades: this.rng() > 0.55 ? 1 : 0, grenadeCd: 6 + this.rng() * 14,
+        csCoins: CS_START_COINS, csKills: 0, csDeaths: 0, csShield: 0,
+        walls: 0, wallCd: 0, csWaypoint: new THREE.Vector3(205, 0, 112),
+        weaponSkin: WEAPON_SKINS[1 + Math.floor(this.rng() * (WEAPON_SKINS.length - 2))].id,
+        hasPulse: this.rng() < 0.25, pulseCd: 18 + this.rng() * 30,
+        netId: `b${this.netBotCounter++}`,
+      };
+      bot.nameSprite = this.makeNameSprite(bot);
+      this.bots.push(bot);
+      this.attachBotFigure(bot);
+    }
+  }
+
+  private lootMesh(kind: LootKind, weapon?: WeaponId): THREE.Group {
+    const g = new THREE.Group();
+    if (kind === 'weapon' && weapon) {
+      const wm = buildWeaponMesh(WEAPONS[weapon]);
+      wm.rotation.y = this.rng() * Math.PI * 2;
+      wm.position.y = 0.32;
+      g.add(wm);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.045, 8, 28),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.1;
+      g.add(ring);
+    } else if (kind === 'crate') {
+      g.add(boxMesh(0.95, 0.62, 0.95, mat(0x365314, 0.7), 0, 0.32, 0));
+      g.add(boxMesh(1.0, 0.14, 1.0, mat(0xfacc15, 0.5), 0, 0.68, 0));
+    } else {
+      const colors: Record<string, number> = {
+        ammo: 0xd97706, medkit: 0xf8fafc, vest: 0x2563eb, coins: 0xfacc15,
+        grenade: 0x365314, wall: 0x7dd3fc, scope2: 0x155e75, scope4: 0x0e7490, scope8: 0x164e63,
+      };
+      g.add(boxMesh(0.52, 0.36, 0.52, mat(colors[kind] ?? 0x94a3b8, 0.55), 0, 0.24, 0));
+      if (kind === 'medkit') {
+        g.add(boxMesh(0.34, 0.1, 0.12, mat(0xdc2626, 0.5), 0, 0.44, 0));
+        g.add(boxMesh(0.12, 0.1, 0.34, mat(0xdc2626, 0.5), 0, 0.44, 0));
+      }
+      if (kind === 'grenade') {
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), mat(0x3f6212, 0.45));
+        ball.position.y = 0.55;
+        ball.castShadow = true;
+        g.add(ball);
+        g.add(boxMesh(0.1, 0.16, 0.1, mat(0xfacc15, 0.4), 0, 0.82, 0));
+      }
+      if (kind === 'wall') {
+        const ice = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.62, 0.16),
+          new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.85, emissive: 0x0369a1, emissiveIntensity: 0.5 }),
+        );
+        ice.position.y = 0.55;
+        g.add(ice);
+      }
+      if (kind === 'coins') {
+        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 18), mat(0xfacc15, 0.3));
+        coin.rotation.x = Math.PI / 2.4;
+        coin.position.y = 0.55;
+        g.add(coin);
+      }
+    }
+    return g;
+  }
+
+  private addLoot(kind: LootKind, x: number, z: number, weapon?: WeaponId, amount = 0, airdrop = false): LootItem {
+    const groundY = Math.max(getTerrainHeight(x, z), 0.15);
+    const group = this.lootMesh(kind, weapon);
+    group.position.set(x, groundY, z);
+    this.root.add(group);
+    const item: LootItem = {
+      kind, weapon, amount,
+      pos: new THREE.Vector3(x, groundY, z),
+      group, taken: false, airdrop,
+    };
+    this.loot.push(item);
+    return item;
+  }
+
+  private spawnLoot(): void {
+    // Loot concentrado nos locais nomeados (dentro/perto das casas) + espalhado.
+    for (const poi of POIS) {
+      const count = poi.category === 'urban' || poi.category === 'village' ? 16 : 12;
+      for (let i = 0; i < count; i++) {
+        const a = this.rng() * Math.PI * 2;
+        const r = 4 + this.rng() * 42;
+        const x = poi.x + Math.cos(a) * r;
+        const z = poi.z + Math.sin(a) * r;
+        if (getTerrainHeight(x, z) < 0.4) continue;
+        const kind = rollLootKind(this.rng);
+        this.addLoot(kind, x, z, kind === 'weapon' ? rollWeapon(this.rng) : undefined,
+          kind === 'coins' ? 30 + Math.floor(this.rng() * 70) : kind === 'vest' ? (this.rng() > 0.6 ? 100 : 50) : 0);
+      }
+      // garante arma perto de cada local de pouso
+      this.addLoot('weapon', poi.x + (this.rng() - 0.5) * 14, poi.z + (this.rng() - 0.5) * 14,
+        rollWeapon(this.rng, 0.08));
+      this.addLoot('medkit', poi.x + (this.rng() - 0.5) * 18, poi.z + (this.rng() - 0.5) * 18);
+      this.addLoot('grenade', poi.x + (this.rng() - 0.5) * 20, poi.z + (this.rng() - 0.5) * 20);
+      this.addLoot('wall', poi.x + (this.rng() - 0.5) * 20, poi.z + (this.rng() - 0.5) * 20);
+    }
+    for (let i = 0; i < 70; i++) {
+      const b = this.brMap.bounds;
+      const x = this.brMap.id !== 'bermuda'
+        ? b.minX + 40 + this.rng() * (b.maxX - b.minX - 80)
+        : (this.rng() - 0.5) * 760;
+      const z = this.brMap.id !== 'bermuda'
+        ? b.minZ + 40 + this.rng() * (b.maxZ - b.minZ - 80)
+        : 60 + (this.rng() - 0.5) * 760;
+      if (getTerrainHeight(x, z) < 1) continue;
+      const kind = rollLootKind(this.rng);
+      this.addLoot(kind, x, z, kind === 'weapon' ? rollWeapon(this.rng) : undefined,
+        kind === 'coins' ? 25 + Math.floor(this.rng() * 60) : kind === 'vest' ? 50 : 0);
+    }
+  }
+
+  private buildAirdrop(): void {
+    const group = new THREE.Group();
+    group.add(boxMesh(1.7, 1.25, 1.7, mat(0xb91c1c, 0.55), 0, 0.65, 0));
+    group.add(boxMesh(1.78, 0.22, 1.78, mat(0xfacc15, 0.45), 0, 1.38, 0));
+    const chute = buildParachute(0xf59e0b);
+    chute.scale.setScalar(1.7);
+    chute.position.y = 0.6;
+    group.add(chute);
+    group.visible = false;
+    this.root.add(group);
+    this.airdrop = { pos: new THREE.Vector3(), group, chute, landed: false, spawned: false };
+  }
+
+  /* ================= Parte 3: veículos, tirolesa, lançador ================= */
+  private colliders(): WorldColliders {
+    const fromHost = this.host.colliders?.();
+    const cols = fromHost ?? (this.collidersCache ??= buildWorldColliders());
+    // veículo parado/movido é sólido para quem está a pé (menos o que dirige)
+    if (this.vehicles.length) {
+      syncDynamicVehicleColliders(cols, this.vehicles, this.driving?.def.id ?? null);
+    }
+    return cols;
+  }
+
+  private resetVehicles(): void {
+    this.vehicles = createVehicleStates(VEHICLES);
+    // A lancha do canal nasce dentro do colisor do porto no mapa;
+    // reposiciona em água aberta logo ao sul para poder navegar.
+    const canalBoat = this.vehicles.find((v) => v.def.id === 'boat-sentosa');
+    if (canalBoat) {
+      canalBoat.x = -168;
+      canalBoat.z = 218;
+      canalBoat.y = WATER_LEVEL + 0.15;
+    }
+    const visuals = this.host.vehicleVisuals?.();
+    if (visuals) {
+      for (const v of this.vehicles) {
+        visuals.setDestroyed(v.def.id, false);
+        visuals.updateVisual(v);
+      }
+    }
+  }
+
+  /** Colisão sólida completa (paredes, móveis, troncos, pedras, veículos). */
+  private collideSolid(pos: { x: number; y: number; z: number }): void {
+    this.colliders(); // sincroniza veículos na posição atual
+    this.host.collideWalls(pos);
+  }
+
+  get isDriving(): boolean { return this.driving !== null; }
+  get isZiplining(): boolean { return this.ziplineRide !== null; }
+
+  /** Ação contextual perto do jogador (veículo/tirolesa/lançador/sair). */
+  contextAction(): { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null {
+    if (this.gameMode !== 'br') return null;
+    if (this.phase !== 'ground' || this.hp <= 0) return null;
+    if (this.driving) return { kind: 'exit', label: `🚪 Sair do ${this.driving.def.name}` };
+    if (this.ziplineRide || this.launchVel) return null;
+    const p = this.playerPos;
+    const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
+      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+    if (nearVeh) {
+      const icon = nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
+      return { kind: 'vehicle', label: `${icon} Entrar: ${nearVeh.vehicle.def.name}` };
+    }
+    const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
+    if (nearZip) return { kind: 'zipline', label: `🛝 Usar tirolesa → ${nearZip.direction === 'forward' ? nearZip.zip.toLabel : nearZip.zip.fromLabel}` };
+    const nearPad = findNearbyLaunchPad(p.x, p.y, p.z, 4.6);
+    if (nearPad) return { kind: 'launcher', label: '🚀 Usar lançador (voa para onde você mira)' };
+    return null;
+  }
+
+  interact(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('interact'); return; }
+    if (this.gameMode !== 'br') return;
+    if (this.paused || this.phase !== 'ground') return;
+    if (this.driving) { this.exitVehicle(); return; }
+    if (this.ziplineRide || this.launchVel) return;
+    const p = this.playerPos;
+    const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
+      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+    if (nearVeh) { this.enterVehicle(nearVeh.vehicle); return; }
+    const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
+    if (nearZip) { this.startZipline(nearZip.zip, nearZip.direction === 'reverse'); return; }
+    const nearPad = findNearbyLaunchPad(p.x, p.y, p.z, 4.6);
+    if (nearPad) this.useLauncher();
+  }
+
+  enterVehicle(v: VehicleState): void {
+    if (v.destroyed || v.sunkInWater || v.def.kind === 'helicopter' || v.occupied) return;
+    this.driving = v;
+    v.occupied = true;
+    v.seatIndex = 0;
+    this.scoped = false;
+    this.firing = false;
+    this.stance = 'stand';
+    this.yaw = v.yaw + Math.PI;
+    this.stats.vehicleUses += 1;
+    // Parte 5: aplica a pintura equipada enquanto dirige
+    const paint = vehicleSkinById(this.vehicleSkinId);
+    if (paint.id !== 'padrao') {
+      this.host.paintVehicle?.(v.def.id, {
+        body: paint.body, emissive: paint.emissive, emissiveIntensity: paint.emissiveIntensity,
+      });
+    }
+    this.host.sfx('tone', 'engine');
+    this.toast(v.def.kind === 'boat'
+      ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
+      : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`);
+    this.emitSnapshot();
+  }
+
+  exitVehicle(): void {
+    const v = this.driving;
+    if (!v) return;
+    this.host.paintVehicle?.(v.def.id, null); // restaura a cor original
+    v.occupied = false;
+    this.driving = null;
+    const exit = findSafeVehicleExitPoint(v, this.colliders());
+    this.playerPos.set(exit.x, Math.max(exit.y, 0.15), exit.z);
+    this.playerPos.y = Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15);
+    this.vy = 0;
+    this.grounded = true;
+    const hero = this.host.hero;
+    hero.group.rotation.x = 0;
+    hero.group.position.set(0, 0, 0);
+    hero.group.scale.set(1, 1, 1);
+    this.playerWeapon.visible = true;
+    this.emitSnapshot();
+  }
+
+  startZipline(zip: ZiplineDef, reverse: boolean): void {
+    this.ziplineRide = { zip, reverse, t: 0, length: Math.max(10, getZiplineLength(zip)) };
+    this.scoped = false;
+    this.firing = false;
+    this.stats.ziplineUses += 1;
+    this.host.sfx('tone', 'zip');
+    this.toast('🛝 Na tirolesa! Toque em ⬆ pular para soltar no meio');
+    this.emitSnapshot();
+  }
+
+  releaseZipline(withJump: boolean): void {
+    const ride = this.ziplineRide;
+    if (!ride) return;
+    const a = sampleZiplinePoint(ride.zip, ride.t, ride.reverse);
+    const b = sampleZiplinePoint(ride.zip, Math.min(1, ride.t + 0.03), ride.reverse);
+    const dir = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize();
+    this.launchVel = dir.multiplyScalar(ride.zip.speed * 0.55);
+    this.launchVel.y = withJump ? 3.5 : -0.5;
+    this.noFallDamage = true;
+    this.ziplineRide = null;
+    this.emitSnapshot();
+  }
+
+  useLauncher(): void {
+    const dir = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.launchVel = dir.multiplyScalar(37);
+    this.launchVel.y = 27;
+    this.noFallDamage = true;
+    this.grounded = false;
+    this.stats.launcherUses += 1;
+    this.host.sfx('tone', 'launch');
+    this.banner('🚀 Lançado!', 'Controle o voo com o joystick · pouso sem dano');
+    this.emitSnapshot();
+  }
+
+  /* ================= Parte 3: granada e Parede Tempestade ================= */
+  throwGrenade(): void {
+    if (this.netRole === 'guest') { this.setGrenadeAim(false); this.pendingActions.push('grenade'); return; }
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide) return;
+    if (this.grenadeCd > 0) return;
+    if (this.grenades <= 0) {
+      this.toast(this.gameMode === 'zombies' ? 'Sem granadas — compre na estação de itens 💣' : 'Sem granadas — procure loot nas casas 💣');
+      return;
+    }
+    this.grenades -= 1;
+    this.host.hero.playAction('throw');
+    this.grenadeCd = 0.7;
+    this.stats.grenadesUsed += 1;
+    this.setGrenadeAim(false);
+    const origin = this.headPos().add(new THREE.Vector3(-Math.sin(this.yaw) * 0.6, 0.15, -Math.cos(this.yaw) * 0.6));
+    const vel = this.aimDirection().multiplyScalar(25);
+    vel.y += 8.5;
+    this.spawnGrenade(origin, vel, 'player');
+    this.host.sfx('tone', 'throw');
+    this.emitSnapshot();
+  }
+
+  /** Mostra o arco de trajetória enquanto segura o botão da granada. */
+  setGrenadeAim(on: boolean): void {
+    if (this.arcLine) {
+      this.arcLine.removeFromParent();
+      this.arcLine.geometry.dispose();
+      this.arcLine = null;
+    }
+    if (!on || this.grenades <= 0 || this.phase !== 'ground' || this.driving) return;
+    const origin = this.headPos().add(new THREE.Vector3(-Math.sin(this.yaw) * 0.6, 0.15, -Math.cos(this.yaw) * 0.6));
+    const vel = this.aimDirection().multiplyScalar(25);
+    vel.y += 8.5;
+    const pts: THREE.Vector3[] = [];
+    const pos = origin.clone();
+    const v = vel.clone();
+    for (let i = 0; i < 34; i++) {
+      pts.push(pos.clone());
+      v.y -= 22 * 0.055;
+      pos.addScaledVector(v, 0.055);
+      if (pos.y < getTerrainHeight(pos.x, pos.z)) break;
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    this.arcLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9 }));
+    this.root.add(this.arcLine);
+  }
+
+  private spawnGrenade(origin: THREE.Vector3, vel: THREE.Vector3, owner: 'player' | Bot): void {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.5 }),
+    );
+    mesh.position.copy(origin);
+    mesh.castShadow = true;
+    this.root.add(mesh);
+    this.projectiles.push({ pos: origin.clone(), vel: vel.clone(), fuse: 2.4, mesh, owner });
+  }
+
+  placeWall(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('wall'); return; }
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide || this.launchVel) return;
+    if (this.wallCd > 0) return;
+    if (this.wallItems <= 0) {
+      this.toast(this.gameMode === 'zombies' ? 'Sem parede de gel — compre na estação ou espere recarregar 🧊' : 'Sem parede de gel — ela recarrega sozinha, aguenta aí 🧊');
+      return;
+    }
+    this.wallItems -= 1;
+    this.wallCd = 0.6;
+    this.stats.wallsPlaced += 1;
+    this.placeWallAt(this.playerPos, this.yaw + Math.PI);
+    this.host.sfx('tone', 'wall');
+    this.toast('🧊 Parede de gel colocada!');
+    this.emitSnapshot();
+  }
+
+  /** Coloca a parede 2,5m à frente de quem usa (jogador ou bot). */
+  placeWallAt(from: THREE.Vector3, facingYaw: number): void {
+    const fwd = new THREE.Vector3(Math.sin(facingYaw), 0, Math.cos(facingYaw));
+    const pos = from.clone().addScaledVector(fwd, 2.5);
+    pos.y = Math.max(this.host.supportHeight(pos.x, from.y + 1, pos.z), 0.1);
+    const yaw = facingYaw;
+    const group = new THREE.Group();
+    const ice = new THREE.Mesh(
+      new THREE.BoxGeometry(3.4, 2.25, 0.35),
+      new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc, roughness: 0.15, metalness: 0.1,
+        transparent: true, opacity: 0.82, emissive: 0x0369a1, emissiveIntensity: 0.35,
+      }),
+    );
+    ice.position.y = 1.12;
+    ice.castShadow = true;
+    group.add(ice);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.3, emissive: 0x38bdf8, emissiveIntensity: 0.5 });
+    group.add(boxMesh(3.55, 0.14, 0.42, frameMat, 0, 2.3, 0));
+    group.add(boxMesh(3.55, 0.14, 0.42, frameMat, 0, 0.07, 0));
+    group.add(boxMesh(0.14, 2.25, 0.42, frameMat, -1.72, 1.12, 0));
+    group.add(boxMesh(0.14, 2.25, 0.42, frameMat, 1.72, 1.12, 0));
+    group.position.copy(pos);
+    group.rotation.y = yaw;
+    this.root.add(group);
+    const hw = Math.abs(Math.cos(yaw)) * 1.72 + Math.abs(Math.sin(yaw)) * 0.2;
+    const hd = Math.abs(Math.sin(yaw)) * 1.72 + Math.abs(Math.cos(yaw)) * 0.2;
+    this.iceWalls.push({
+      id: this.netWallCounter++,
+      pos, yaw, hp: WALL_HP, life: WALL_DURATION, mesh: group,
+      aabb: {
+        minX: pos.x - hw, maxX: pos.x + hw,
+        minY: pos.y, maxY: pos.y + 2.35,
+        minZ: pos.z - hd, maxZ: pos.z + hd,
+      },
+    });
+  }
+
+  private damageIceWall(wall: (typeof this.iceWalls)[number], damage: number): void {
+    wall.hp -= damage;
+    const ice = wall.mesh.children[0] as THREE.Mesh;
+    const m = ice.material as THREE.MeshStandardMaterial;
+    m.opacity = 0.45 + 0.37 * Math.max(0, wall.hp / WALL_HP);
+    if (wall.hp <= 0) {
+      wall.mesh.removeFromParent();
+      this.iceWalls = this.iceWalls.filter((w) => w !== wall);
+      this.toast('🧊 Parede Tempestade destruída!');
+    }
+  }
+
+  private collideIce(pos: { x: number; y: number; z: number }, radius = 0.42): void {
+    const boxes = [...this.iceWalls.map((w) => w.aabb),
+      ...this.arenaWalls.filter((w) => !w.barrier || this.csBarrierActive)];
+    for (const w of boxes) {
+      if (pos.y + 1.6 < w.minY || pos.y > w.maxY) continue;
+      if (pos.x > w.minX - radius && pos.x < w.maxX + radius && pos.z > w.minZ - radius && pos.z < w.maxZ + radius) {
+        const pushL = pos.x - (w.minX - radius);
+        const pushR = w.maxX + radius - pos.x;
+        const pushB = pos.z - (w.minZ - radius);
+        const pushF = w.maxZ + radius - pos.z;
+        const m = Math.min(pushL, pushR, pushB, pushF);
+        if (m === pushL) pos.x = w.minX - radius;
+        else if (m === pushR) pos.x = w.maxX + radius;
+        else if (m === pushB) pos.z = w.minZ - radius;
+        else pos.z = w.maxZ + radius;
+      }
+    }
+  }
+
+  private explosionEffect(pos: THREE.Vector3, big = false): void {
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 18, 14),
+      new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.85, depthWrite: false }),
+    );
+    sphere.position.copy(pos).add(new THREE.Vector3(0, 0.7, 0));
+    this.root.add(sphere);
+    this.effects.push({ mesh: sphere, life: 0.45, maxLife: 0.45, grow: big ? 16 : 11 });
+    const flash = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 14, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0.95, depthWrite: false }),
+    );
+    flash.position.copy(sphere.position);
+    this.root.add(flash);
+    this.effects.push({ mesh: flash, life: 0.22, maxLife: 0.22, grow: big ? 9 : 6 });
+  }
+
+  explode(pos: THREE.Vector3, owner: 'player' | Bot): void {
+    this.explosionEffect(pos);
+    this.host.sfx('explosion');
+    this.recentShots.push({ x: pos.x, z: pos.z, t: this.time });
+    const ownerBot = owner === 'player' ? null : owner;
+    // bots
+    for (const bot of [...this.bots]) {
+      if (!bot.alive || bot.state !== 'ground') continue;
+      if (ownerBot && bot === ownerBot) continue;
+      if (owner === 'player' && bot.team === 'ally') continue; // sem fogo amigo nos parceiros
+      if (ownerBot && ownerBot.team === 'ally' && bot.team === 'ally') continue;
+      if (ownerBot?.human && bot.human && ownerBot.team === bot.team) continue; // sem fogo amigo online
+      const dist = bot.pos.clone().add(new THREE.Vector3(0, 1, 0)).distanceTo(pos);
+      const dmg = explosionDamage(dist);
+      if (dmg > 0) {
+        this.damageBot(bot, dmg, owner === 'player', false, ownerBot?.name ?? 'Granada', ownerBot ?? undefined);
+      }
+    }
+    // jogador (inclusive dano próprio reduzido)
+    if (this.phase === 'ground' && this.hp > 0 && !(ownerBot && ownerBot.team === 'ally')) {
+      // granada de humano rival também machuca o anfitrião (com crédito)
+      const dist = this.playerPos.clone().add(new THREE.Vector3(0, 1, 0)).distanceTo(pos);
+      const dmg = explosionDamage(dist) * (owner === 'player' ? 0.55 : 1);
+      if (dmg > 0) this.damagePlayer(dmg, owner === 'player' ? 'Sua granada' : `${ownerBot?.name ?? 'Rival'} (granada)`, pos, ownerBot ?? undefined);
+    }
+    // veículos e paredes
+    for (const v of [...this.vehicles]) {
+      if (v.destroyed) continue;
+      const dist = Math.hypot(v.x - pos.x, v.y + 0.8 - pos.y, v.z - pos.z);
+      const dmg = explosionDamage(dist) * 1.7;
+      if (dmg > 0) this.damageVehicle(v, dmg, owner === 'player');
+    }
+    for (const wall of [...this.iceWalls]) {
+      const dist = wall.pos.clone().add(new THREE.Vector3(0, 1.1, 0)).distanceTo(pos);
+      const dmg = explosionDamage(dist) * 1.6;
+      if (dmg > 0) this.damageIceWall(wall, dmg);
+    }
+    if (this.gameMode === 'zombies') {
+      for (const bar of this.barricades) {
+        const dist = Math.hypot(bar.x - pos.x, bar.z - pos.z);
+        const dmg = explosionDamage(dist);
+        if (dmg > 0) this.damageBarricade(bar, dmg * 0.6);
+      }
+    }
+    this.emitSnapshot();
+  }
+
+  damageVehicle(v: VehicleState, damage: number, byPlayer: boolean): void {
+    if (v.destroyed) return;
+    const wasDriving = this.driving === v;
+    const res = applyVehicleWeaponDamage(v, damage);
+    const visuals = this.host.vehicleVisuals?.();
+    visuals?.updateVisual(v);
+    if (!res.destroyedNow) return;
+    visuals?.setDestroyed(v.def.id, true);
+    const pos = new THREE.Vector3(v.x, v.y + 0.6, v.z);
+    this.explosionEffect(pos, true);
+    this.host.sfx('explosion');
+    this.feed(`💥 ${v.def.name} explodiu!`);
+    if (wasDriving) {
+      this.exitVehicle();
+      this.damagePlayer(28, 'Explosão do veículo', pos);
+      this.banner('💥 Veículo destruído!', 'Você foi ejetado da explosão');
+    }
+    // Parte 14: convidado dirigindo também é ejetado pelo anfitrião
+    for (const bot of this.bots) {
+      if (bot.human?.driving === v) {
+        this.exitHumanVehicle(bot);
+        this.damageBot(bot, 28, false, false, 'Explosão do veículo');
+        this.netEventTo(bot.human, {
+          type: 'banner', title: '💥 Veículo destruído!', sub: 'Você foi ejetado da explosão',
+        });
+      }
+    }
+    // dano em área da explosão do veículo
+    for (const bot of [...this.bots]) {
+      if (!bot.alive || bot.state !== 'ground') continue;
+      const dist = bot.pos.distanceTo(pos);
+      const dmg = explosionDamage(dist) * 0.8;
+      if (dmg > 0 && !(byPlayer && bot.team === 'ally')) {
+        this.damageBot(bot, dmg, byPlayer, false, 'Explosão');
+      }
+    }
+    if (!wasDriving && this.phase === 'ground' && this.hp > 0) {
+      const dist = this.playerPos.distanceTo(pos);
+      const dmg = explosionDamage(dist) * 0.8;
+      if (dmg > 0) this.damagePlayer(dmg, 'Explosão', pos);
+    }
+    this.emitSnapshot();
+  }
+
+  /* ================= entrada do jogador ================= */
+  setMove(x: number, y: number): void { this.moveX = x; this.moveY = y; }
+  setSprint(v: boolean): void { this.sprint = v; }
+  /** Botões de nado do HUD: +1 subir à superfície, -1 mergulhar, 0 flutuar. */
+  setSwimVert(v: number): void { this.swimVert = Math.max(-1, Math.min(1, v)); }
+  get isSwimming(): boolean { return this.swimming; }
+  queueJump(): void {
+    if (this.swimming) { this.swimVert = 1; return; }
+    if (this.netRole === 'guest') { this.pendingActions.push('jump'); this.jumpQueued = true; return; }
+    if (this.ziplineRide) { this.releaseZipline(true); return; }
+    this.jumpQueued = true;
+  }
+  setPaused(v: boolean): void { this.paused = v; this.firing = false; }
+
+  look(dx: number, dy: number): void {
+    if (this.phase === 'prep' || this.phase === 'plane' || this.phase === 'ended' || this.paused) return;
+    const s = this.host.getSettings();
+    const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
+    let sens = lookSensitivityForMode(s, sensitivityModeFor(this.scoped, zoom));
+    // Mira que gruda: desacelera o arrasto perto do alvo + magnetismo suave.
+    const target = this.bestAimTarget();
+    if (target && s.aimAssist > 0) {
+      sens *= aimAssistSlowdown(s.aimAssist, target.angle);
+      const a = s.aimAssist / 100;
+      // magnetismo proporcional ao arrastar: evento pequeno não puxa
+      // sozinho (a 120Hz isso virava mira grudenta/estranha)
+      const pull = a * 0.045 * Math.min(1, Math.hypot(dx, dy) / 55);
+      let dyaw = target.yawTo - this.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      this.yaw += dyaw * pull;
+      this.pitch += (target.pitchTo - this.pitch) * pull;
+    }
+    this.yaw -= dx * sens;
+    this.pitch = clamp(this.pitch + dy * sens, -0.55, 1.2);
+  }
+
+  jumpFromPlane(): void {
+    if (this.netRole === 'guest') {
+      // Parte 13: convidado pede o pulo ao anfitrião e já cai localmente
+      if (this.mirrorBrPhase !== 'plane') return;
+      this.pendingActions.push('jump-plane');
+      this.mirrorBrPhase = 'falling';
+      this.phase = 'falling';
+      this.fallVel.set(0, -4, 0);
+      this.host.hero.group.visible = true;
+      this.banner('Você pulou!', 'Use o joystick para mirar o pouso');
+      this.emitSnapshot();
+      return;
+    }
+    if (this.phase !== 'plane') return;
+    this.phase = 'falling';
+    this.playerPos.copy(this.planePos).add(new THREE.Vector3(0, -3, 0));
+    this.fallVel.copy(this.planeDir).multiplyScalar(34);
+    this.fallVel.y = -4;
+    this.host.hero.group.visible = true;
+    // parceiros (duo/esquadrão) pulam junto e miram perto de você
+    for (const bot of this.bots) {
+      if (bot.team === 'ally' && bot.state === 'plane') {
+        bot.jumpAt = Math.min(bot.jumpAt, this.planeT + 0.005);
+        bot.target.set(
+          this.playerPos.x + this.planeDir.x * 90 + (this.rng() - 0.5) * 36,
+          0,
+          this.playerPos.z + this.planeDir.z * 90 + (this.rng() - 0.5) * 36,
+        );
+      }
+    }
+    this.host.sfx('tone', 'jump');
+    this.banner('Você pulou!', 'Use o joystick para mirar o pouso · abra o paraquedas');
+    this.emitSnapshot();
+  }
+
+  deployChute(): void {
+    if (this.phase !== 'falling') return;
+    this.phase = 'chute';
+    this.playerChute.visible = true;
+    this.host.sfx('pickup');
+    this.emitSnapshot();
+  }
+
+  toggleCrouch(): void {
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    this.stance = this.stance === 'crouch' ? 'stand' : 'crouch';
+    if (this.netRole === 'guest') this.pendingActions.push('crouch');
+    this.emitSnapshot();
+  }
+  toggleProne(): void {
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    this.stance = this.stance === 'prone' ? 'stand' : 'prone';
+    if (this.netRole === 'guest') this.pendingActions.push('prone');
+    this.emitSnapshot();
+  }
+  toggleScope(): void {
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    this.scoped = !this.scoped;
+    if (this.netRole === 'guest') this.pendingActions.push('scope');
+    this.host.sfx('click');
+    this.emitSnapshot();
+  }
+  get isScoped(): boolean { return this.scoped; }
+
+  setFiring(v: boolean): void {
+    if (this.netRole === 'guest') {
+      const was = this.firing;
+      this.firing = v && !this.playerDowned && this.hp > 0 && !this.paused;
+      if (this.firing && !was) {
+        const slot = this.slots[this.activeSlot];
+        if (slot) this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${slot.id}:sil` : slot.id);
+      }
+      return;
+    }
+    if (this.playerDowned) { this.firing = false; return; }
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') { this.firing = false; return; }
+    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide) { this.firing = false; return; }
+    const was = this.firing;
+    this.firing = v;
+    if (v && !was) this.tryFire(true);
+  }
+
+  /** Soco/corpo a corpo (botão 👊 do HUD): funciona com ou sem arma. */
+  punchLeft = 0;
+  punch(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('punch'); return; }
+    if (this.phase !== 'ground' || this.paused || this.hp <= 0 || this.playerDowned
+      || this.driving || this.ziplineRide || this.fireCd > 0) return;
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    this.fireCd = 0.45;
+    this.punchLeft = 0.32;
+    this.host.hero.playAction('punch');
+    this.scoped = false;
+    this.host.sfx('tone', 'punch');
+    const origin = this.headPos();
+    const dir = this.aimDirection();
+    let best: Bot | null = null; let bestDist = 2.7;
+    for (const bot of this.bots) {
+      if (!bot.alive || bot.team !== 'enemy') continue;
+      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+      const dist = origin.distanceTo(chest);
+      if (dist < bestDist
+        && angleBetween(dir as Vec3Like, chest.clone().sub(origin) as Vec3Like) < 0.75) {
+        best = bot; bestDist = dist;
+      }
+    }
+    if (best) this.damageBot(best, 18, true, false);
+    this.emitSnapshot();
+  }
+
+  reload(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('reload'); return; }
+    const slot = this.slots[this.activeSlot];
+    if (!slot || this.reloadLeft > 0) return;
+    const def = WEAPONS[slot.id];
+    if (slot.ammo >= magazineCapacity(slot.id, slot.attachments ?? []) || slot.reserve <= 0) return;
+    this.scoped = false; // recarregar sai da luneta
+    this.reloadLeft = def.reloadTime * this.character.reloadMult
+      * (this.gameMode === 'training' ? 0.35 : 1); // Vex + treino rápido
+    this.host.hero.playAction('reload');
+    this.host.sfx('reload');
+    this.emitSnapshot();
+  }
+
+  /** Slots do HUD: 0 arma de cima, 1 arma de baixo, 2 corpo a corpo. */
+  switchWeapon(index: number): void {
+    if (this.netRole === 'guest') {
+      if (index === 2 || this.slots[index]) {
+        this.pendingActions.push(index === 0 ? 'slot0' : index === 1 ? 'slot1' : 'slot2');
+        this.activeSlot = index; // espelho local imediato; host confirma
+      }
+      return;
+    }
+    if (index === this.activeSlot) return;
+    if (index !== 2 && !this.slots[index]) return;
+    this.activeSlot = index;
+    this.scoped = false; // trocar de arma sai da luneta
+    this.reloadLeft = 0;
+    this.refreshPlayerWeapon();
+    this.host.sfx('click');
+    this.emitSnapshot();
+  }
+
+  heal(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('heal'); return; }
+    if (this.phase !== 'ground' || this.healLeft > 0 || this.driving || this.ziplineRide || this.playerDowned) return;
+    if (this.medkits <= 0) {
+      this.toast(this.gameMode === 'zombies'
+        ? 'Sem kit médico — compre na estação de itens 🩹'
+        : 'Sem kit médico — procure loot nas casas.');
+      return;
+    }
+    if (this.hp >= 200) { this.toast('Vida cheia!'); return; }
+    this.medkits -= 1;
+    this.healLeft = 3;
+    this.host.sfx('pickup');
+    this.emitSnapshot();
+  }
+
+  quit(): void {
+    if (this.endSent) return;
+    if (this.gameMode === 'training') {
+      this.endSent = true;
+      this.phase = 'ended';
+      this.host.onQuit?.();
+      return;
+    }
+    if (this.gameMode === 'cs') {
+      this.finishCs(true);
+      return;
+    }
+    if (this.gameMode === 'zombies') {
+      this.finishZombies(false, true);
+      return;
+    }
+    this.finishMatch({
+      placement: this.aliveCount(), totalPlayers: TOTAL_PLAYERS,
+      kills: this.kills, coinsCollected: this.coinsCollected, won: false, quit: true,
+    }, true);
+  }
+
+  /** Parte 6: Pulso Sonda da Iara — revela rivais próximos no minimapa. */
+  useAbility(): boolean {
+    if (this.netRole === 'guest') { this.pendingActions.push('ability'); return true; }
+    const ability = this.character.activeAbility;
+    if (!ability || this.phase !== 'ground' || this.hp <= 0 || this.abilityCd > 0) return false;
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return false;
+    this.abilityCd = ability.cooldown;
+    this.pulseLeft = ability.duration;
+    this.stats.abilityUses = (this.stats.abilityUses ?? 0) + 1;
+    const found = this.revealedEnemies().length;
+    this.host.sfx('tone', 'wall');
+    this.toast(found > 0
+      ? `📡 Pulso Sonda: ${found} ${this.gameMode === 'zombies' ? 'infectado' : 'rival'}${found === 1 ? '' : 'is'} no minimapa!`
+      : `📡 Pulso Sonda: nenhum ${this.gameMode === 'zombies' ? 'infectado' : 'rival'} por perto.`);
+    this.emitSnapshot();
+    return true;
+  }
+
+  private revealedEnemies(): Bot[] {
+    if (this.pulseLeft <= 0) return [];
+    const radius = this.character.activeAbility?.radius ?? 90;
+    return this.bots.filter((b) => b.alive && b.team === 'enemy' && !b.training
+      && b.pos.distanceTo(this.playerPos) <= radius);
+  }
+
+  /** Bots com pulso: aliado revela rivais; rival sente você e vem atrás. */
+  private updateBotPulse(dt: number): void {
+    if (this.phase !== 'ground' || this.hp <= 0) return;
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    for (const bot of this.bots) {
+      if (!bot.alive || !bot.hasPulse || bot.training || bot.zombie || bot.downed) continue;
+      bot.pulseCd -= dt;
+      if (bot.pulseCd > 0) continue;
+      bot.pulseCd = 40 + this.rng() * 25;
+      const dist = bot.pos.distanceTo(this.playerPos);
+      if (bot.team === 'ally') {
+        if (dist < 120) {
+          this.pulseLeft = Math.max(this.pulseLeft, 4);
+          if (!this.character.activeAbility) this.toast(`📡 ${bot.name} usou o Pulso Sonda!`);
+        }
+      } else if (dist <= 70) {
+        bot.combatPlayer = true;
+        bot.combatBot = null;
+        bot.reaction = Math.min(bot.reaction || 0.6, 0.6);
+        this.toast(`📡 ${bot.name} sentiu você com o Pulso Sonda!`);
+      }
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.driving) { this.driving.occupied = false; this.driving = null; }
+    this.root.removeFromParent();
+    this.host.camera.fov = 58;
+    this.host.camera.updateProjectionMatrix();
+  }
+
+  /* ================= utilidades ================= */
+  aliveCount(): number {
+    return (this.hp > 0 ? 1 : 0) + this.bots.filter((b) => b.alive).length;
+  }
+  private enemiesAlive(): number {
+    return this.bots.filter((b) => b.alive && b.team === 'enemy').length;
+  }
+  private banner(title: string, sub: string): void {
+    this.host.onEvent({ type: 'banner', title, sub });
+    this.netBroadcastEvent({ type: 'banner', title, sub });
+  }
+  private toast(text: string): void {
+    this.host.onEvent({ type: 'toast', text });
+  }
+  private feed(text: string): void {
+    this.host.onEvent({ type: 'feed', text });
+    this.netBroadcastEvent({ type: 'feed', text });
+  }
+  /** Parte 8: evento para todos os convidados (banner/feed). */
+  private netBroadcastEvent(e: Record<string, unknown>): void {
+    if (this.netRole !== 'host') return;
+    for (const bot of this.bots) {
+      if (bot.human && bot.human.events.length < 32) bot.human.events.push(e);
+    }
+  }
+  private netEventTo(human: HumanState, e: Record<string, unknown>): void {
+    if (human.events.length < 32) human.events.push(e);
+  }
+
+  private aimDirection(): THREE.Vector3 {
+    const p = this.pitch - this.recoil; // recoil chuta a mira para cima
+    return new THREE.Vector3(
+      -Math.sin(this.yaw) * Math.cos(p),
+      -Math.sin(p),
+      -Math.cos(this.yaw) * Math.cos(p),
+    ).normalize();
+  }
+  private headPos(): THREE.Vector3 {
+    const h = this.stance === 'prone' ? 0.55 : this.stance === 'crouch' ? 1.2 : 1.62;
+    return this.playerPos.clone().add(new THREE.Vector3(0, h, 0));
+  }
+
+  /** Melhor alvo inimigo dentro/near do cone da mira que gruda. */
+  private bestAimTarget(): { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3 } | null {
+    if (this.phase !== 'ground') return null;
+    const s = this.host.getSettings();
+    const cone = Math.max(aimAssistCone(s.aimAssist), 0.001);
+    const origin = this.headPos();
+    const dir = this.aimDirection();
+    let best: { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3 } | null = null;
+    for (const bot of this.bots) {
+      if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
+      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.25 * bot.group.scale.x, 0));
+      const to = chest.clone().sub(origin);
+      const dist = to.length();
+      if (dist > 240) continue;
+      const angle = angleBetween(dir as Vec3Like, to as Vec3Like);
+      if (angle > cone * 1.7) continue;
+      if (this.segmentBlocked(origin, chest)) continue;
+      if (!best || angle < best.angle) {
+        const yawTo = Math.atan2(-to.x, -to.z);
+        const pitchTo = Math.asin(clamp(-to.y / Math.max(1, dist), -1, 1));
+        best = { bot, angle, yawTo, pitchTo, point: chest };
+      }
+    }
+    return best;
+  }
+
+  private rayAabb(origin: THREE.Vector3, dir: THREE.Vector3, w: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }): number {
+    let tmin = 0;
+    let tmax = Infinity;
+    const axes: Array<[number, number, number, number]> = [
+      [origin.x, dir.x, w.minX, w.maxX],
+      [origin.y, dir.y, w.minY, w.maxY],
+      [origin.z, dir.z, w.minZ, w.maxZ],
+    ];
+    for (const [o, d, lo, hi] of axes) {
+      if (Math.abs(d) < 1e-8) {
+        if (o < lo || o > hi) return Infinity;
+      } else {
+        let t1 = (lo - o) / d;
+        let t2 = (hi - o) / d;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) return Infinity;
+      }
+    }
+    return tmin;
+  }
+
+  private wallHitDistance(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
+    let best = maxDist;
+    for (const w of [...this.host.walls(),
+      ...this.arenaWalls.filter((x) => !x.barrier || this.csBarrierActive)]) {
+      if ((w as { shootThrough?: boolean }).shootThrough) continue; // barricada: bloqueia passagem, não tiros
+      // descarte rápido por distância do centro
+      const cx = (w.minX + w.maxX) / 2 - origin.x;
+      const cz = (w.minZ + w.maxZ) / 2 - origin.z;
+      if (cx * cx + cz * cz > (best + 30) * (best + 30)) continue;
+      const t = this.rayAabb(origin, dir, w);
+      if (t > 0.1 && t < best) best = t;
+    }
+    return best;
+  }
+
+  private segmentBlocked(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    const dir = b.clone().sub(a);
+    const dist = dir.length();
+    if (dist < 0.01) return false;
+    dir.divideScalar(dist);
+    if (this.wallHitDistance(a, dir, dist) < dist - 0.6) return true;
+    for (const wall of this.iceWalls) {
+      const t = this.rayAabb(a, dir, wall.aabb);
+      if (t > 0.1 && t < dist - 0.6) return true;
+    }
+    const steps = Math.min(24, Math.max(4, Math.floor(dist / 6)));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      const z = a.z + (b.z - a.z) * t;
+      if (y < getTerrainHeight(x, z) + 0.25) return true;
+    }
+    return false;
+  }
+
+  private raySphere(origin: THREE.Vector3, dir: THREE.Vector3, center: THREE.Vector3, radius: number): number {
+    const oc = origin.clone().sub(center);
+    const b = oc.dot(dir);
+    const c = oc.lengthSq() - radius * radius;
+    const disc = b * b - c;
+    if (disc < 0) return Infinity;
+    const t = -b - Math.sqrt(disc);
+    return t > 0 ? t : Infinity;
+  }
+
+  private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffd34d): void {
+    const len = from.distanceTo(to);
+    if (len < 0.5) return;
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, len, 5),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+    );
+    mesh.position.copy(from).add(to).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    this.root.add(mesh);
+    this.tracers.push({ mesh, life: 0.09 });
+    if (this.netRole === 'host' && this.netTracerQueue.length < 40) {
+      this.netTracerQueue.push({
+        fx: from.x, fy: from.y, fz: from.z, tx: to.x, ty: to.y, tz: to.z, color,
+      });
+    }
+  }
+
+  private muzzleWorld(): THREE.Vector3 {
+    const v = new THREE.Vector3();
+    const flash = this.playerWeapon.getObjectByName('muzzle-flash');
+    if (flash) flash.getWorldPosition(v);
+    else v.copy(this.headPos());
+    return v;
+  }
+
+  private refreshPlayerWeapon(): void {
+    this.playerWeapon.clear();
+    const slot = this.slots[this.activeSlot];
+    if (slot) {
+      // punho da arma encaixado na mão direita; coronha perto do ombro
+      const grip = WEAPON_MODEL_SPECS[slot.id].grip;
+      this.playerWeapon.position.set(0.24 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
+    }
+    if (slot) this.playerWeapon.add(buildWeaponMesh(WEAPONS[slot.id], this.weaponSkins[slot.id] ?? 'padrao', slot.attachments ?? []));
+  }
+
+  /* ================= combate do jogador ================= */
+  private tryFire(firstPress = false): void {
+    if (this.phase !== 'ground' || this.paused || this.hp <= 0) return;
+    if (this.fireCd > 0 || this.reloadLeft > 0 || this.healLeft > 0) return;
+    const slot = this.slots[this.activeSlot];
+
+    if (!slot) {
+      // soco
+      this.fireCd = 0.45;
+      this.host.sfx('tone', 'punch');
+      const origin = this.headPos();
+      const dir = this.aimDirection();
+      for (const bot of this.bots) {
+        if (!bot.alive || bot.team !== 'enemy') continue;
+        const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+        if (origin.distanceTo(chest) < 2.6 && angleBetween(dir as Vec3Like, chest.clone().sub(origin) as Vec3Like) < 0.7) {
+          this.damageBot(bot, 14, true, false);
+          break;
+        }
+      }
+      return;
+    }
+
+    const def = WEAPONS[slot.id];
+    if (!def.auto && !firstPress) return;
+    if (slot.ammo <= 0) {
+      this.host.sfx('tone', 'empty');
+      this.reload();
+      this.fireCd = 0.3;
+      return;
+    }
+    slot.ammo -= 1;
+    this.host.hero.playAction('shoot');
+    if (this.gameMode === 'training') {
+      this.training.shots += 1;
+      slot.reserve = 9999; // munição infinita no treino
+    }
+    this.fireCd = def.fireInterval;
+    this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
+    this.recentShots.push({ x: this.playerPos.x, z: this.playerPos.z, t: this.time });
+
+    const flash = this.playerWeapon.getObjectByName('muzzle-flash');
+    if (flash) {
+      flash.visible = true;
+      setTimeout(() => { flash.visible = false; }, 45);
+    }
+    this.recoil = Math.min(0.05, this.recoil + (def.id === 'sniper' || def.id === 'escopeta' ? 0.035 : 0.012) * recoilMult(slot.attachments ?? []));
+
+    const settings = this.host.getSettings();
+    const origin = this.host.camera.position.clone();
+    let baseDir = this.aimDirection();
+
+    // Mira que gruda: puxa o tiro para o alvo dentro do cone.
+    let assistStuck = false;
+    const target = this.bestAimTarget();
+    if (target && settings.aimAssist > 0) {
+      const head = target.bot.pos.clone().add(new THREE.Vector3(0, 1.73 * target.bot.group.scale.x, 0));
+      const chest = target.bot.pos.clone().add(new THREE.Vector3(0, 1.12 * target.bot.group.scale.x, 0));
+      const headAngle = angleBetween(baseDir as Vec3Like, head.clone().sub(origin) as Vec3Like);
+      // arrastar pra capa: mira mais perto da cabeça que do peito já puxa p/ headshot
+      const aimPoint = headAngle < target.angle ? head : chest;
+      const assisted = applyAimAssist(
+        baseDir as Vec3Like,
+        aimPoint.clone().sub(origin) as Vec3Like,
+        settings.aimAssist,
+      );
+      assistStuck = assisted.stuck;
+      baseDir = new THREE.Vector3(assisted.dir.x, assisted.dir.y, assisted.dir.z);
+    }
+
+    const moving = Math.hypot(this.moveX, this.moveY) > 0.15;
+    // cabeça adulta é menor: com a assistência grudada a dispersão cai,
+    // senão arrastar pra capa vira loteria (a 0% continua errando)
+    const spread = def.spread * (this.scoped ? 0.3 : 1) * spreadMult(slot.attachments ?? [], this.scoped) * (moving ? 1.5 : 1)
+      * (this.stance === 'crouch' ? 0.7 : this.stance === 'prone' ? 0.5 : 1)
+      * (assistStuck ? 1 - 0.6 * (settings.aimAssist / 100) : 1);
+
+    for (let pellet = 0; pellet < def.pellets; pellet++) {
+      const dir = baseDir.clone();
+      if (spread > 0) {
+        const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const right = new THREE.Vector3().crossVectors(dir, up).normalize();
+        const trueUp = new THREE.Vector3().crossVectors(right, dir).normalize();
+        dir.addScaledVector(right, (this.rng() - 0.5) * 2 * spread)
+          .addScaledVector(trueUp, (this.rng() - 0.5) * 2 * spread)
+          .normalize();
+      }
+      this.fireRay(origin, dir, def);
+    }
+    if (slot.ammo === 0) this.reload();
+    this.emitSnapshot();
+  }
+
+  private fireRay(origin: THREE.Vector3, dir: THREE.Vector3, def: WeaponDef): void {
+    let bestDist = def.range;
+    let hitBot: Bot | null = null;
+    let headshot = false;
+    for (const bot of this.bots) {
+      if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
+      const bs = bot.group.scale.x;
+      const headC = bot.pos.clone().add(new THREE.Vector3(0, 1.73 * bs, 0));
+      const bodyC = bot.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0));
+      const tHead = this.raySphere(origin, dir, headC, 0.3 * bs);
+      const tBody = this.raySphere(origin, dir, bodyC, 0.52 * bs);
+      const t = Math.min(tHead, tBody);
+      if (t < bestDist) {
+        bestDist = t;
+        hitBot = bot;
+        headshot = tHead <= tBody;
+      }
+    }
+    // Parte 3: Parede Tempestade e veículos também recebem tiros
+    let hitWall: (typeof this.iceWalls)[number] | null = null;
+    let iceDist = Infinity;
+    for (const wall of this.iceWalls) {
+      const t = this.rayAabb(origin, dir, wall.aabb);
+      if (t > 0.3 && t < iceDist) { iceDist = t; hitWall = wall; }
+    }
+    let hitVehicle: VehicleState | null = null;
+    let vehicleDist = Infinity;
+    for (const v of this.vehicles) {
+      if (v.destroyed) continue;
+      const dims = getVehicleColliderDims(v.def.kind);
+      const center = new THREE.Vector3(v.x, v.y + dims.h * 0.55, v.z);
+      const t = this.raySphere(origin, dir, center, Math.max(dims.hw, dims.hl) * 0.92);
+      if (t > 0.5 && t < vehicleDist) { vehicleDist = t; hitVehicle = v; }
+    }
+    const wallDist = Math.min(this.wallHitDistance(origin, dir, bestDist), iceDist, vehicleDist);
+    // terreno
+    let terrainDist = Infinity;
+    const steps = 40;
+    for (let i = 1; i <= steps; i++) {
+      const t = (bestDist * i) / steps;
+      const p = origin.clone().addScaledVector(dir, t);
+      if (p.y < getTerrainHeight(p.x, p.z)) { terrainDist = t; break; }
+    }
+    const endDist = Math.min(bestDist, wallDist, terrainDist);
+    const end = origin.clone().addScaledVector(dir, endDist);
+    this.tracer(this.muzzleWorld(), end);
+
+    if (!hitBot || bestDist > wallDist) {
+      // acertou parede de gelo ou veículo (o que estiver mais perto)
+      if (hitWall && iceDist <= vehicleDist && iceDist <= terrainDist && iceDist < def.range) {
+        const dmg = damageAtDistance(def, iceDist);
+        this.damageIceWall(hitWall, dmg);
+        this.host.sfx('hit', false);
+        return;
+      }
+      if (hitVehicle && vehicleDist <= terrainDist && vehicleDist < def.range) {
+        const dmg = damageAtDistance(def, vehicleDist) * 1.15;
+        this.damageVehicle(hitVehicle, dmg, true);
+        const proj = end.clone().project(this.host.camera);
+        this.host.onEvent({
+          type: 'hit', damage: Math.round(dmg), headshot: false, killed: hitVehicle.destroyed,
+          x: (proj.x * 0.5 + 0.5) * 100, y: (-proj.y * 0.5 + 0.5) * 100,
+        });
+        this.host.sfx('hit', false);
+        return;
+      }
+    }
+    if (hitBot && bestDist <= wallDist && bestDist <= terrainDist) {
+      if (headshot) this.stats.headshots += 1;
+      const dmg = damageAtDistance(def, bestDist) * (headshot ? def.headshotMult : 1);
+      const killed = this.damageBot(hitBot, dmg, true, headshot);
+      const proj = end.clone().project(this.host.camera);
+      this.host.onEvent({
+        type: 'hit', damage: Math.round(dmg), headshot, killed,
+        x: (proj.x * 0.5 + 0.5) * 100, y: (-proj.y * 0.5 + 0.5) * 100,
+      });
+      this.host.sfx('hit', headshot);
+    }
+  }
+
+  /** Aplica dano num bot. Retorna true se morreu. */
+  damageBot(bot: Bot, damage: number, byPlayer: boolean, headshot = false, killerName?: string, attacker?: Bot): boolean {
+    if (!bot.alive) return false;
+    if (this.gameMode === 'training' && bot.training) {
+      // alvo do treino: pontua, cai e renasce — sem feed nem abate de partida
+      const dist = this.playerPos.distanceTo(bot.pos);
+      const pts = trainingHitPoints(damage, headshot, dist);
+      this.training.score += pts;
+      this.training.hits += 1;
+      if (headshot) { this.training.headshots += 1; this.stats.headshots += 1; }
+      this.stats.damageDealt += damage;
+      bot.hp -= damage;
+      const down = bot.hp <= 0;
+      if (down) {
+        bot.alive = false;
+        bot.respawnAt = this.time + 1.4;
+        bot.group.rotation.x = -Math.PI / 2;
+        bot.group.position.y = bot.pos.y + 0.3;
+      }
+      this.emitSnapshot();
+      return down;
+    }
+    if (this.gameMode === 'zombies' && bot.zombie) {
+      if (byPlayer) {
+        this.stats.damageDealt += Math.min(damage, bot.hp);
+        this.addZombiePoints(ZOMBIE_HIT_POINTS);
+      }
+      if (attacker?.human) {
+        attacker.human.stats.damageDealt += Math.min(damage, bot.hp);
+        this.addHumanZombiePoints(attacker.human, ZOMBIE_HIT_POINTS);
+      }
+      bot.hp -= damage;
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+      if (bot.hp > 0) return false;
+      bot.hp = 0;
+      bot.alive = false;
+      bot.group.rotation.x = -Math.PI / 2;
+      bot.group.position.y = bot.pos.y + 0.35 * bot.group.scale.x;
+      if (bot.nameSprite) bot.nameSprite.visible = false;
+      const def = ZOMBIES[bot.zombie];
+      if (attacker?.human) {
+        attacker.human.kills += 1;
+        if (headshot) attacker.human.stats.headshots += 1;
+        this.addHumanZombiePoints(attacker.human, (bot.zombiePoints ?? def.points)
+          + (headshot ? ZOMBIE_HEADSHOT_KILL_BONUS : 0));
+      }
+      if (byPlayer) {
+        this.kills += 1;
+        this.addZombiePoints((bot.zombiePoints ?? def.points)
+          + (headshot ? ZOMBIE_HEADSHOT_KILL_BONUS : 0));
+        if (bot.zombie === 'chefao') {
+          this.banner('👹 CHEFÃO DO CAIS DERROTADO!', `+${bot.zombiePoints ?? def.points} pontos · a horda recua...`);
+          this.host.sfx('victory');
+        }
+      } else if (bot.zombie === 'chefao') {
+        this.feed(`👹 ${killerName ?? 'Seu esquadrão'} derrubou o Chefão do Cais!`);
+        this.host.sfx('victory');
+      }
+      this.emitSnapshot();
+      return true;
+    }
+    if (this.gameMode === 'zombies' && bot.team === 'ally') {
+      if (bot.downed) return false;
+      let dmgAlly = damage;
+      if (bot.shield > 0) {
+        const absorbed = Math.min(bot.shield, dmgAlly);
+        bot.shield -= absorbed;
+        dmgAlly -= absorbed;
+      }
+      bot.hp -= dmgAlly;
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+      if (bot.hp > 0) return false;
+      bot.hp = 0;
+      bot.downed = true;
+      if (bot.human) {
+        bot.human.downs += 1;
+        this.netEventTo(bot.human, { type: 'banner', title: '🆘 VOCÊ CAIU!', sub: `Seus aliados vêm te resgatar — aguente ${ZOMBIE_DOWN_SECONDS}s` });
+        this.netEventTo(bot.human, { type: 'sfx', name: 'warning' });
+      }
+      bot.downTimer = ZOMBIE_DOWN_SECONDS;
+      bot.reviveProgress = 0;
+      bot.combatBot = null;
+      bot.group.rotation.x = -Math.PI / 2;
+      bot.group.position.y = bot.pos.y + 0.35;
+      this.feed(`🆘 ${bot.name} caiu! Resgate em ${ZOMBIE_DOWN_SECONDS}s`);
+      this.banner(`🆘 ${bot.name} caiu!`, 'Segure o botão de resgate perto dele');
+      this.host.sfx('warning');
+      this.checkZombieDefeat();
+      this.emitSnapshot();
+      return true;
+    }
+    if (byPlayer) this.stats.damageDealt += Math.min(damage, bot.hp + bot.shield);
+    if (attacker?.human) attacker.human.stats.damageDealt += Math.min(damage, bot.hp + bot.shield);
+    if (bot.human) this.netEventTo(bot.human, { type: 'hurt', fromAngle: 0 });
+    let dmg = damage;
+    if (bot.shield > 0) {
+      const absorbed = Math.min(bot.shield, dmg);
+      bot.shield -= absorbed;
+      dmg -= absorbed;
+    }
+    bot.hp -= dmg;
+    if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+    if (bot.hp > 0) return false;
+    bot.hp = 0;
+    bot.alive = false;
+    bot.group.rotation.x = -Math.PI / 2;
+    bot.group.position.y = bot.pos.y + 0.35;
+    bot.chute.visible = false;
+    if (bot.nameSprite) bot.nameSprite.visible = false;
+    // caixa de loot do eliminado (só Battle Royale)
+    if (bot.state === 'ground' && this.gameMode === 'br') {
+      this.addLoot('crate', bot.pos.x + 0.8, bot.pos.z + 0.4, bot.weapon?.id, 40 + Math.floor(this.rng() * 60));
+    }
+    const killer = byPlayer ? this.nickname : (killerName ?? 'Zona');
+    this.feed(`💀 ${killer} eliminou ${bot.name}${headshot ? ' (headshot!)' : ''}`);
+    if (byPlayer) {
+      this.kills += 1;
+      if (this.gameMode === 'cs') {
+        this.csCoins = Math.min(CS_MAX_COINS, this.csCoins + CS_KILL_COINS);
+        this.toast(`Abate! +${CS_KILL_COINS} 🪙 do round (${this.kills} no total)`);
+      } else {
+        this.toast(`Abate confirmado! ${this.kills} no total`);
+      }
+    }
+    if (attacker?.human) {
+      attacker.human.kills += 1;
+      if (headshot) attacker.human.stats.headshots += 1;
+      this.netEventTo(attacker.human, {
+        type: 'toast',
+        text: this.gameMode === 'cs'
+          ? `Abate! +${CS_KILL_COINS} 🪙 do round (${attacker.human.kills} no total)`
+          : `Abate confirmado! ${attacker.human.kills} no total`,
+      });
+    }
+    if (this.gameMode === 'cs') {
+      bot.csDeaths += 1;
+      const killerBot = attacker ?? this.bots.find((b) => b.name === killerName);
+      if (killerBot) {
+        killerBot.csKills += 1;
+        killerBot.csCoins = Math.min(CS_MAX_COINS, killerBot.csCoins + CS_KILL_COINS);
+      }
+      this.csCheckRoundEnd();
+    } else {
+      setTimeout(() => { bot.group.visible = false; }, 6000);
+      this.checkWin();
+      // Parte 13: esquadrão inteiro caiu (anfitrião já morto) = derrota
+      if (this.netRole === 'host' && this.gameMode === 'br' && this.hp <= 0
+        && !this.endSent && this.enemiesAlive() > 0
+        && !this.bots.some((b) => b.alive && b.team === 'ally')) {
+        this.finishMatch({
+          placement: resultPlacement(this.aliveCount(), this.enemiesAlive()),
+          totalPlayers: TOTAL_PLAYERS,
+          kills: this.kills, coinsCollected: this.coinsCollected,
+          won: false, quit: false,
+        });
+      }
+    }
+    this.emitSnapshot();
+    return true;
+  }
+
+  /** Aplica dano no jogador (bots, zona, queda). */
+  damagePlayer(damage: number, sourceName = 'Zona', fromPos?: THREE.Vector3, attacker?: Bot): void {
+    if (this.phase === 'ended') return;
+    if (this.gameMode === 'zombies' && this.playerDowned) return;
+    if (this.hp <= 0) return;
+    if (this.driving && sourceName !== 'Zona' && sourceName !== 'Queda'
+      && !sourceName.startsWith('Explosão') && !sourceName.startsWith('Sua granada')) {
+      const vehicle = this.driving;
+      this.damageVehicle(vehicle, damage * 1.4, false);
+      damage *= 0.3;
+      if (this.hp <= 0) return;
+    }
+    let dmg = damage;
+    if (this.shield > 0 && sourceName !== 'Zona' && sourceName !== 'Queda') {
+      const absorbed = Math.min(this.shield, dmg);
+      this.shield -= absorbed;
+      dmg -= absorbed;
+    }
+    this.hp -= dmg;
+    if (attacker?.human) attacker.human.stats.damageDealt += damage;
+    if (sourceName !== 'Zona') this.host.sfx('hurt');
+    let fromAngle = 0;
+    if (fromPos) {
+      const to = Math.atan2(-(fromPos.x - this.playerPos.x), -(fromPos.z - this.playerPos.z));
+      fromAngle = to - this.yaw;
+    }
+    this.host.onEvent({ type: 'hurt', fromAngle });
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.feed(`💀 ${sourceName} eliminou ${this.nickname}`);
+      if (this.gameMode === 'cs') {
+        this.csDeaths += 1;
+        const killerBot = attacker ?? this.bots.find((b) => b.name === sourceName);
+        if (attacker?.human) {
+          attacker.human.kills += 1;
+          this.netEventTo(attacker.human, { type: 'toast', text: `Abate! +${CS_KILL_COINS} 🪙 do round (${attacker.human.kills} no total)` });
+        }
+        if (killerBot) {
+          killerBot.csKills += 1;
+          killerBot.csCoins = Math.min(CS_MAX_COINS, killerBot.csCoins + CS_KILL_COINS);
+        }
+        this.firing = false;
+        this.scoped = false;
+        if (!this.host.hero.playAction('death')) this.host.hero.group.rotation.x = -Math.PI / 2;
+        this.banner('Você caiu neste round 💀', 'Assista seu time — você volta no próximo round');
+        this.csCheckRoundEnd();
+      } else if (this.gameMode === 'zombies') {
+        this.playerDowned = true;
+        this.playerDownTimer = ZOMBIE_DOWN_SECONDS;
+        this.zDowns += 1;
+        this.firing = false;
+        this.scoped = false;
+        if (!this.host.hero.playAction('death')) this.host.hero.group.rotation.x = -Math.PI / 2;
+        this.feed(`🆘 ${sourceName} derrubou ${this.nickname}`);
+        this.banner('🆘 VOCÊ CAIU!', `Seus aliados vêm te resgatar — aguente ${ZOMBIE_DOWN_SECONDS}s`);
+        this.host.sfx('warning');
+        this.checkZombieDefeat();
+      } else if (this.gameMode === 'br') {
+        const squadAlive = this.bots.some((b) => b.alive && b.team === 'ally');
+        if (this.netRole === 'host' && squadAlive && this.enemiesAlive() > 0) {
+          // Parte 13: anfitrião caiu, mas o esquadrão continua — especta
+          this.firing = false;
+          this.scoped = false;
+          if (!this.host.hero.playAction('death')) this.host.hero.group.rotation.x = -Math.PI / 2;
+          this.banner('Você caiu 💀', 'Assista seu esquadrão — a partida continua!');
+        } else {
+          this.finishMatch({
+            placement: resultPlacement(this.aliveCount(), this.enemiesAlive()),
+            totalPlayers: TOTAL_PLAYERS,
+            kills: this.kills, coinsCollected: this.coinsCollected, won: false, quit: false,
+          });
+        }
+      }
+    }
+    this.emitSnapshot();
+  }
+
+  private checkWin(): void {
+    if (this.gameMode !== 'br') return;
+    if (this.phase !== 'ground' || this.endSent) return;
+    if (this.hp <= 0 && this.netRole !== 'host') return;
+    if (this.enemiesAlive() === 0
+      && (this.hp > 0 || this.bots.some((b) => b.alive && b.team === 'ally'))) {
+      this.finishMatch({
+        placement: 1, totalPlayers: TOTAL_PLAYERS,
+        kills: this.kills, coinsCollected: this.coinsCollected, won: true, quit: false,
+      });
+    }
+  }
+
+  /** Parte 13: resultado do BR online para cada convidado do esquadrão. */
+  private buildNetBrResults(result: MatchResult): void {
+    if (this.netRole !== 'host' || this.gameMode !== 'br') return;
+    this.netEnded = true;
+    for (const bot of this.bots) {
+      if (!bot.human) continue;
+      const human = bot.human;
+      const stats: MatchStats = {
+        ...human.stats, onlineMatches: 1,
+        onlineWins: result.won && !result.quit ? 1 : 0,
+      };
+      const guestResult: MatchResult = {
+        placement: result.placement,
+        totalPlayers: TOTAL_PLAYERS,
+        kills: human.kills,
+        coinsCollected: human.coinsCollected,
+        won: result.won,
+        quit: result.quit,
+        stats,
+      };
+      this.netEndResults.set(human.id, guestResult);
+    }
+  }
+
+  private finishMatch(result: MatchResult, immediate = false): void {
+    if (this.endSent) return;
+    this.buildNetBrResults(result);
+    result.stats = { ...this.stats };
+    this.endResult = result;
+    this.phase = 'ended';
+    this.firing = false;
+    this.scoped = false;
+    if (result.won) { this.host.sfx('victory'); this.host.hero.playAction('cheer'); }
+    else if (!result.quit) this.host.sfx('defeat');
+    if (immediate) {
+      this.endSent = true;
+      this.host.onEnd(result);
+    } else {
+      this.endDelay = 1.6;
+    }
+    this.emitSnapshot();
+  }
+
+  /* ================= laço principal ================= */
+  update(dt: number, t: number): void {
+    if (this.disposed) return;
+    // efeitos sempre animam, mesmo pausado/fim
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const tr = this.tracers[i];
+      tr.life -= dt;
+      (tr.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, tr.life / 0.09) * 0.9;
+      if (tr.life <= 0) {
+        tr.mesh.removeFromParent();
+        this.tracers.splice(i, 1);
+      }
+    }
+    if (this.paused) return;
+    this.time += dt;
+    if (this.netRole === 'guest') {
+      this.mirrorUpdate(dt, t);
+      this.snapshotTimer -= dt;
+      if (this.snapshotTimer <= 0) {
+        this.snapshotTimer = 0.1;
+        this.emitSnapshot();
+      }
+      return;
+    }
+    this.recoil = Math.max(0, this.recoil - dt * 0.09);
+
+    if (this.endDelay > 0) {
+      this.endDelay -= dt;
+      if (this.endDelay <= 0 && this.endResult && !this.endSent) {
+        this.endSent = true;
+        this.host.onEnd(this.endResult);
+      }
+    }
+
+    switch (this.phase) {
+      case 'prep': {
+        this.prepLeft -= dt;
+        const a = t * 0.07;
+        this.host.camera.position.set(Math.sin(a) * 300, 190, 70 + Math.cos(a) * 300);
+        this.host.camera.lookAt(0, 10, 70);
+        this.syncPlaneMesh();
+        if (this.prepLeft <= 0) {
+          this.phase = 'plane';
+          this.banner('O avião decolou!', 'Escolha onde cair e toque em PULAR');
+          this.emitSnapshot();
+        }
+        break;
+      }
+      case 'plane': {
+        this.advancePlane(dt);
+        this.playerPos.copy(this.planePos);
+        const side = new THREE.Vector3(this.planeDir.z, 0, -this.planeDir.x);
+        const camPos = this.planePos.clone().addScaledVector(side, 34).add(new THREE.Vector3(0, 9, 0));
+        this.host.camera.position.lerp(camPos, Math.min(1, dt * 3));
+        this.host.camera.lookAt(this.planePos.clone().addScaledVector(this.planeDir, 40));
+        if (this.planeT >= 1) this.jumpFromPlane();
+        break;
+      }
+      case 'falling':
+      case 'chute': {
+        this.advancePlane(dt);
+        this.updateFalling(dt);
+        break;
+      }
+      case 'ground': {
+        this.advancePlane(dt);
+        this.updateGroundPlayer(dt, t);
+        break;
+      }
+      case 'ended': {
+        const a = t * 0.35;
+        const center = this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0));
+        this.host.camera.position.set(
+          center.x + Math.sin(a) * 7.5, center.y + 3.2, center.z + Math.cos(a) * 7.5,
+        );
+        this.host.camera.lookAt(center);
+        if (this.endResult?.won) this.host.hero.update(t, 0);
+        break;
+      }
+    }
+
+    this.abilityCd = Math.max(0, this.abilityCd - dt);
+    this.pulseLeft = Math.max(0, this.pulseLeft - dt);
+    this.updateBotPulse(dt);
+    if (this.gameMode === 'cs') this.updateContraSquad(dt);
+    if (this.gameMode === 'training') this.updateTraining(dt);
+    if (this.gameMode === 'zombies') this.updateZombieMode(dt);
+    if (this.lantern) {
+      this.lantern.position.copy(this.playerPos).add(new THREE.Vector3(0, 3.2, 0));
+    }
+    if (this.phase !== 'prep') {
+      this.updatePart3(dt);
+      this.updateBots(dt, t);
+      if (this.gameMode === 'br') {
+        this.updateZone(dt);
+        this.updateAirdrop(dt);
+        this.updateLootVisuals(dt, t);
+      }
+    }
+    this.updateCameraFov(dt);
+
+    this.snapshotTimer -= dt;
+    if (this.snapshotTimer <= 0) {
+      this.snapshotTimer = 0.1;
+      this.emitSnapshot();
+    }
+  }
+
+  private syncPlaneMesh(): void {
+    this.plane.position.copy(this.planePos);
+  }
+
+  private advancePlane(dt: number): void {
+    if (this.planeT >= 1.15) { this.plane.visible = false; return; }
+    const speed = 58;
+    this.planePos.addScaledVector(this.planeDir, speed * dt);
+    this.planeT += (speed * dt) / 1120;
+    this.syncPlaneMesh();
+    for (const bot of this.bots) {
+      if (bot.state === 'plane' && this.planeT >= bot.jumpAt) {
+        bot.state = 'falling';
+        bot.pos.copy(this.planePos).add(new THREE.Vector3((this.rng() - 0.5) * 8, -3, (this.rng() - 0.5) * 8));
+        bot.group.visible = true;
+      }
+    }
+  }
+
+  private updateFalling(dt: number): void {
+    const groundY = Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0);
+    const altitude = this.playerPos.y - groundY;
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const wishX = -sin * this.moveY + cos * this.moveX;
+    const wishZ = -cos * this.moveY - sin * this.moveX;
+
+    if (this.phase === 'falling') {
+      this.fallVel.y = Math.max(-34, this.fallVel.y - 30 * dt);
+      this.fallVel.x = lerp(this.fallVel.x, wishX * 26, dt * 1.4);
+      this.fallVel.z = lerp(this.fallVel.z, wishZ * 26, dt * 1.4);
+      if (altitude < 58) this.deployChute();
+    } else {
+      this.fallVel.y = lerp(this.fallVel.y, -7.2, dt * 3);
+      this.fallVel.x = lerp(this.fallVel.x, wishX * 13, dt * 2.2);
+      this.fallVel.z = lerp(this.fallVel.z, wishZ * 13, dt * 2.2);
+    }
+    this.playerPos.addScaledVector(this.fallVel, dt);
+    this.playerPos.x = clamp(this.playerPos.x, -620, 620);
+    this.playerPos.z = clamp(this.playerPos.z, -620, 620);
+
+    const support = Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+    if (this.playerPos.y <= support) {
+      this.playerPos.y = support;
+      const impact = Math.abs(this.fallVel.y);
+      this.phase = 'ground';
+      this.landedAt = this.time;
+      this.playerChute.visible = false;
+      this.grounded = true;
+      this.vy = 0;
+      this.pitch = clamp(this.pitch, 0.05, 0.6);
+      if (impact > 16 && !this.noFallDamage) this.damagePlayer(Math.min(120, (impact - 12) * 6), 'Queda');
+      this.noFallDamage = false;
+      this.banner('Você pousou!', 'Pegue uma arma nas casas antes dos outros');
+      this.host.sfx('pickup');
+      this.emitSnapshot();
+    }
+
+    // visual: queda livre deitado, paraquedas em pé
+    const hero = this.host.hero;
+    if (this.phase === 'falling') {
+      hero.group.rotation.x = lerp(hero.group.rotation.x, 1.25, dt * 4);
+      hero.group.position.y = 0.4;
+    } else {
+      hero.group.rotation.x = lerp(hero.group.rotation.x, 0, dt * 4);
+      hero.group.position.y = 0;
+    }
+    this.facing = this.yaw + Math.PI;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+
+    const camDist = this.phase === 'chute' ? 10.5 : 8.5;
+    const camPos = new THREE.Vector3(
+      this.playerPos.x + Math.sin(this.yaw) * camDist,
+      this.playerPos.y + 3.4,
+      this.playerPos.z + Math.cos(this.yaw) * camDist,
+    );
+    this.host.camera.position.lerp(camPos, Math.min(1, dt * 6));
+    this.host.camera.lookAt(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)));
+  }
+
+  /* ================= Parte 3: laço de veículos/tirolesa/voo/efeitos ================= */
+  private updatePart3(dt: number): void {
+    this.grenadeCd = Math.max(0, this.grenadeCd - dt);
+    this.wallCd = Math.max(0, this.wallCd - dt);
+    // Parede de gel: +1 automática a cada WALL_RECHARGE_SECONDS, até o teto.
+    // Vale BR/CS (round lutando)/zumbis/treino; não conta no avião/preparo.
+    if (this.phase === 'ground' && this.hp > 0 && this.wallItems < WALL_MAX_CARRIED
+      && !(this.gameMode === 'cs' && this.csPhase !== 'fight')) {
+      this.wallRechargeT += dt;
+      if (this.wallRechargeT >= WALL_RECHARGE_SECONDS) {
+        this.wallRechargeT = 0;
+        this.wallItems += 1;
+        this.toast(`🧊 +1 Parede de gel (${this.wallItems}/${WALL_MAX_CARRIED})`);
+        this.emitSnapshot();
+      }
+    } else if (this.wallItems >= WALL_MAX_CARRIED) {
+      this.wallRechargeT = 0;
+    }
+    // projéteis (granadas)
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      pr.fuse -= dt;
+      pr.vel.y -= 22 * dt;
+      pr.pos.addScaledVector(pr.vel, dt);
+      pr.mesh.position.copy(pr.pos);
+      pr.mesh.rotation.x += dt * 9;
+      const groundY = Math.max(getTerrainHeight(pr.pos.x, pr.pos.z), WATER_LEVEL);
+      let boom = pr.fuse <= 0 || pr.pos.y <= groundY + 0.12;
+      if (!boom) {
+        for (const w of this.host.walls()) {
+          if (pr.pos.x > w.minX && pr.pos.x < w.maxX && pr.pos.y > w.minY && pr.pos.y < w.maxY
+            && pr.pos.z > w.minZ && pr.pos.z < w.maxZ) { boom = true; break; }
+        }
+      }
+      if (!boom) {
+        for (const wall of this.iceWalls) {
+          const w = wall.aabb;
+          if (pr.pos.x > w.minX && pr.pos.x < w.maxX && pr.pos.y > w.minY && pr.pos.y < w.maxY
+            && pr.pos.z > w.minZ && pr.pos.z < w.maxZ) { boom = true; break; }
+        }
+      }
+      if (boom) {
+        pr.mesh.removeFromParent();
+        this.projectiles.splice(i, 1);
+        this.explode(pr.pos.clone(), pr.owner);
+      }
+    }
+    // paredes de gelo: derretem com o tempo
+    for (let i = this.iceWalls.length - 1; i >= 0; i--) {
+      const wall = this.iceWalls[i];
+      wall.life -= dt;
+      if (wall.life < 2) wall.mesh.scale.y = Math.max(0.05, wall.life / 2);
+      if (wall.life <= 0) {
+        wall.mesh.removeFromParent();
+        this.iceWalls.splice(i, 1);
+      }
+    }
+    // efeitos de explosão
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const fx = this.effects[i];
+      fx.life -= dt;
+      const t = 1 - Math.max(0, fx.life) / fx.maxLife;
+      fx.mesh.scale.setScalar(0.4 + t * fx.grow);
+      (fx.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+      if (fx.life <= 0) {
+        fx.mesh.removeFromParent();
+        this.effects.splice(i, 1);
+      }
+    }
+  }
+
+  private followCamera(dist: number, height: number, dt: number): void {
+    const camPos = new THREE.Vector3(
+      this.playerPos.x + Math.sin(this.yaw) * dist,
+      this.playerPos.y + height,
+      this.playerPos.z + Math.cos(this.yaw) * dist,
+    );
+    const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.6;
+    camPos.y = Math.max(camPos.y, floorY);
+    this.host.camera.position.lerp(camPos, Math.min(1, dt * 7));
+    this.host.camera.lookAt(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)));
+  }
+
+  private updateDriving(dt: number, t: number): void {
+    const v = this.driving;
+    if (!v) return;
+    stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders());
+    const visuals = this.host.vehicleVisuals?.();
+    visuals?.updateVisual(v);
+    if (v.destroyed) {
+      // destruído por batida: passa pelo fluxo de explosão/ejeção
+      v.destroyed = false;
+      v.hp = Math.max(1, v.hp);
+      this.damageVehicle(v, 9999, false);
+      return;
+    }
+    if (v.sunkInWater) {
+      this.exitVehicle();
+      this.toast('🌊 O veículo afundou! Você saiu nadando.');
+      return;
+    }
+    if (v.lastCollisionDamage > 0) this.host.sfx('tone', 'crash');
+    // jogador sentado no veículo
+    this.playerPos.set(v.x, v.y + 0.55, v.z);
+    this.facing = v.yaw;
+    // câmera/mira acompanham a direção do veículo
+    let dyaw = (v.yaw + Math.PI) - this.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.yaw += dyaw * Math.min(1, dt * 3.2);
+    this.pitch = lerp(this.pitch, 0.34, dt * 3);
+    const hero = this.host.hero;
+    hero.group.rotation.x = 0.1;
+    hero.group.position.set(0, -0.32, 0);
+    hero.group.scale.set(1, 0.9, 1);
+    hero.update(t, 0);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.playerWeapon.visible = false;
+    this.followCamera(v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5, 3.8, dt);
+  }
+
+  private updateZipline(dt: number, t: number): void {
+    const ride = this.ziplineRide;
+    if (!ride) return;
+    ride.t += (ride.zip.speed * dt) / ride.length;
+    if (ride.t >= 1) {
+      const end = sampleZiplinePoint(ride.zip, 1, ride.reverse);
+      this.playerPos.set(end.x, end.y - 1.95, end.z);
+      this.releaseZipline(false);
+      return;
+    }
+    const pt = sampleZiplinePoint(ride.zip, ride.t, ride.reverse);
+    const next = sampleZiplinePoint(ride.zip, Math.min(1, ride.t + 0.02), ride.reverse);
+    const dir = new THREE.Vector3(next.x - pt.x, 0, next.z - pt.z).normalize();
+    this.playerPos.set(pt.x, pt.y - 1.95, pt.z);
+    this.facing = Math.atan2(dir.x, dir.z);
+    this.yaw = this.facing + Math.PI;
+    const hero = this.host.hero;
+    hero.group.rotation.x = 0.12;
+    hero.group.position.set(0, 0, 0);
+    hero.group.scale.set(1, 1, 1);
+    hero.update(t, 0);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.playerWeapon.visible = false;
+    this.followCamera(8.5, 3.2, dt);
+  }
+
+  private updateLaunched(dt: number, t: number): void {
+    const vel = this.launchVel;
+    if (!vel) return;
+    // controle no ar com o joystick
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const wishX = -sin * this.moveY + cos * this.moveX;
+    const wishZ = -cos * this.moveY - sin * this.moveX;
+    vel.x += wishX * 15 * dt;
+    vel.z += wishZ * 15 * dt;
+    const hSpeed = Math.hypot(vel.x, vel.z);
+    if (hSpeed > 44) {
+      vel.x *= 44 / hSpeed;
+      vel.z *= 44 / hSpeed;
+    }
+    vel.y -= 22 * dt;
+    this.playerPos.addScaledVector(vel, dt);
+    this.playerPos.x = clamp(this.playerPos.x, -630, 630);
+    this.playerPos.z = clamp(this.playerPos.z, -630, 630);
+    const support = Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+    const altitude = this.playerPos.y - support;
+    // altura grande: paraquedas automático
+    if (vel.y < -3 && altitude > 32) {
+      this.phase = 'chute';
+      this.fallVel.copy(vel);
+      this.launchVel = null;
+      this.playerChute.visible = true;
+      this.banner('🪂 Paraquedas aberto!', 'Controle o pouso com o joystick');
+      this.emitSnapshot();
+      return;
+    }
+    if (this.playerPos.y <= support) {
+      this.playerPos.y = support;
+      this.launchVel = null;
+      this.grounded = true;
+      this.vy = 0;
+      this.noFallDamage = false;
+      const hero = this.host.hero;
+      hero.group.rotation.x = 0;
+      this.playerWeapon.visible = true;
+      this.toast('Pouso perfeito, sem dano! 🛬');
+      this.emitSnapshot();
+      return;
+    }
+    if (hSpeed > 2) this.facing = Math.atan2(vel.x, vel.z);
+    const hero = this.host.hero;
+    hero.group.rotation.x = lerp(hero.group.rotation.x, vel.y > 2 ? -0.25 : 0.55, dt * 4);
+    hero.update(t, 0);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.followCamera(9, 3.6, dt);
+  }
+
+  private updateGroundPlayer(dt: number, t: number): void {
+    if (this.gameMode === 'zombies' && this.playerDowned) {
+      const a = t * 0.35;
+      const center = this.playerPos.clone().add(new THREE.Vector3(0, 0.8, 0));
+      this.host.camera.position.set(center.x + Math.sin(a) * 6.5, center.y + 3.4, center.z + Math.cos(a) * 6.5);
+      this.host.camera.lookAt(center);
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      return;
+    }
+    if (this.gameMode === 'cs' && this.hp <= 0) {
+      // espectador: câmera acompanha um aliado vivo
+      const ally = this.bots.find((b) => b.alive && b.team === 'ally');
+      const center = (ally ? ally.pos : this.playerPos).clone().add(new THREE.Vector3(0, 1.4, 0));
+      const a = t * 0.4;
+      this.host.camera.position.set(center.x + Math.sin(a) * 8, center.y + 3.4, center.z + Math.cos(a) * 8);
+      this.host.camera.lookAt(center);
+      this.playerGroup.position.copy(this.playerPos);
+      return;
+    }
+    // timers
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.punchLeft = Math.max(0, this.punchLeft - dt);
+    if (this.firing) this.tryFire(false);
+    if (this.reloadLeft > 0) {
+      this.reloadLeft -= dt;
+      if (this.reloadLeft <= 0) {
+        const slot = this.slots[this.activeSlot];
+        if (slot) {
+          const take = Math.min(magazineCapacity(slot.id, slot.attachments ?? []) - slot.ammo, slot.reserve);
+          slot.ammo += take;
+          slot.reserve -= take;
+        }
+        this.emitSnapshot();
+      }
+    }
+    if (this.healLeft > 0) {
+      this.healLeft -= dt;
+      this.hp = Math.min(200, this.hp + (75 * this.character.healMult / 3) * dt); // habilidade da Nina
+      if (this.healLeft <= 0) this.emitSnapshot();
+    }
+
+    // Parte 3: dirigindo / tirolesa / voo do lançador têm movimento próprio
+    if (this.driving) { this.updateDriving(dt, t); return; }
+    if (this.ziplineRide) { this.updateZipline(dt, t); return; }
+    if (this.launchVel) { this.updateLaunched(dt, t); return; }
+    this.playerWeapon.visible = true;
+
+    // Nadar/mergulhar: água funda de verdade (antes o apoio era
+    // limitado a 0,15m e o personagem andava sobre a água, bugado).
+    const terrainY = getTerrainHeight(this.playerPos.x, this.playerPos.z);
+    const rawSupport = this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+    const onDock = rawSupport > 0.25 && rawSupport > terrainY + 0.6;
+    const deepWater = !onDock && isDeepWater(terrainY, this.playerPos.y);
+    if (deepWater && !this.swimming) {
+      this.swimming = true;
+      this.scoped = false;
+      this.stance = 'stand';
+      this.toast('🏊 Nadando! Botão ⬆ sobe, ⬇ mergulha');
+    }
+    if (!deepWater && this.swimming && terrainY >= -0.95) {
+      this.swimming = false;
+      this.underwater = false;
+      this.oxygen = OXYGEN_MAX;
+      this.swimVert = 0;
+    }
+    let speed = (this.sprint && this.stance === 'stand' ? 10.5 : 6.8) * this.character.speedMult;
+    if (this.stance === 'crouch') speed = 3.4;
+    if (this.stance === 'prone') speed = 1.9;
+    if (this.scoped) speed = Math.min(speed, 4.2);
+    if (this.healLeft > 0) speed = Math.min(speed, 3.6);
+    if (this.swimming) speed = this.sprint ? SWIM_SPRINT_SPEED : SWIM_SPEED;
+
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const vx = (-sin * this.moveY + cos * this.moveX) * speed;
+    const vz = (-cos * this.moveY - sin * this.moveX) * speed;
+    const moving = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    if (moving > 0.04) {
+      const b = this.gameMode === 'zombies'
+        ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
+        : this.gameMode === 'cs'
+        ? this.csMap.bounds
+        : this.gameMode === 'training'
+          ? { minX: 8, maxX: 92, minZ: 272, maxZ: 372 }
+          : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
+      this.playerPos.x = clamp(this.playerPos.x + vx * dt, b.minX, b.maxX);
+      this.playerPos.z = clamp(this.playerPos.z + vz * dt, b.minZ, b.maxZ);
+      this.collideSolid(this.playerPos);
+      this.collideIce(this.playerPos);
+    }
+    if (this.swimming) {
+      // vertical: botão de subir/mergulhar, pular sobe, olhar p/ baixo
+      // e andar mergulha (como antigamente), solto flutua na superfície
+      let vert = this.swimVert;
+      if (this.jumpQueued) vert = 1;
+      else if (vert === 0 && moving > 0.2 && this.pitch > 0.62) vert = -0.85;
+      else if (vert === 0 && moving > 0.2 && this.pitch < -0.3) vert = 0.7;
+      const terrainNow = getTerrainHeight(this.playerPos.x, this.playerPos.z);
+      const step = swimStep(this.playerPos.y, this.vy, this.oxygen, terrainNow, vert, dt);
+      this.playerPos.y = step.y;
+      this.vy = step.vy;
+      this.underwater = step.underwater;
+      this.oxygen = step.oxygen;
+      this.grounded = false;
+      if (step.drowning) {
+        this.hp -= 6 * dt;
+        if (this.hp <= 0) this.damagePlayer(999, 'Afogamento', this.playerPos.clone());
+      }
+      this.jumpQueued = false;
+    } else {
+    const support = Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+    if (this.jumpQueued && this.grounded && this.stance === 'stand') {
+      this.vy = 8.8;
+      this.grounded = false;
+      this.host.hero.playAction('jump');
+    }
+    this.jumpQueued = false;
+    if (!this.grounded || this.playerPos.y > support + 0.03) {
+      this.vy -= 24 * dt;
+      this.playerPos.y += this.vy * dt;
+      if (this.playerPos.y <= support) {
+        this.playerPos.y = support;
+        this.vy = 0;
+        this.grounded = true;
+      }
+    } else {
+      this.playerPos.y = support;
+      this.grounded = true;
+    }
+    }
+
+    // orientação do personagem
+    const aimFacing = this.yaw + Math.PI;
+    let targetFacing = aimFacing;
+    if (moving > 0.04 && !this.scoped && !this.firing) targetFacing = Math.atan2(vx, vz);
+    let d = targetFacing - this.facing;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    this.facing += d * Math.min(1, dt * 14);
+
+    const hero = this.host.hero;
+    // nadando: corpo inclinado na água; mergulhando segue o pitch
+    const swimTilt = this.swimming ? (this.underwater ? 0.55 + this.pitch * 0.5 : 0.82) : 0;
+    hero.group.rotation.x = lerp(hero.group.rotation.x,
+      this.swimming ? swimTilt : this.stance === 'prone' ? 1.38 : 0, dt * 8);
+    hero.group.position.y = this.stance === 'prone' && !this.swimming ? 0.32 : 0;
+    hero.group.position.z = this.stance === 'prone' && !this.swimming ? -0.55 : 0;
+    hero.group.scale.y = lerp(hero.group.scale.y,
+      this.stance === 'crouch' && !this.swimming ? 0.76 : 1, dt * 8);
+    hero.update(t, this.swimming ? Math.max(0.35, moving) : moving * (this.sprint ? 1 : 0.72),
+      !this.swimming && (this.scoped || this.firing || this.punchLeft > 0) ? 1 : 0, this.swimming);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.playerWeapon.rotation.x = this.pitch - this.recoil * 2.2 + (this.reloadLeft > 0 ? 0.38 : 0); // recuo + abaixa p/ recarregar
+    this.playerWeapon.visible = !this.swimming; // arma guardada nadando
+
+    // câmera terceira pessoa com ombro
+    const camDist = this.scoped ? 3.1 : 6.2;
+    const headH = this.stance === 'prone' ? 0.75 : this.stance === 'crouch' ? 1.25 : 1.7;
+    const shoulder = new THREE.Vector3(cos, 0, -sin).multiplyScalar(this.scoped ? 0.55 : 0.85);
+    const camPos = new THREE.Vector3(
+      this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
+      this.playerPos.y + headH + Math.sin(this.pitch) * camDist,
+      this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
+    ).add(shoulder);
+    // câmera pode mergulhar junto; fora d'água não entra no chão
+    const floorY = this.underwater
+      ? getTerrainHeight(camPos.x, camPos.z) + 0.4
+      : Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
+    camPos.y = Math.max(camPos.y, floorY);
+    this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
+    const lookTarget = this.playerPos.clone().add(new THREE.Vector3(0, headH - 0.12, 0)).add(shoulder);
+    this.host.camera.lookAt(lookTarget);
+  }
+
+  private updateCameraFov(dt: number): void {
+    const slot = this.slots[this.activeSlot];
+    const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58;
+    const cam = this.host.camera;
+    if (Math.abs(cam.fov - target) > 0.1) {
+      cam.fov = lerp(cam.fov, target, Math.min(1, dt * 10));
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  /* ================= bots ================= */
+  private updateBots(dt: number, t: number): void {
+    this.botFrame += 1;
+    let botIndex = 0;
+    for (const bot of this.bots) {
+      botIndex += 1;
+      if (!bot.alive) continue;
+      if (bot.state === 'plane') {
+        bot.pos.copy(this.planePos);
+        continue;
+      }
+      if (bot.state === 'falling' || bot.state === 'chute') {
+        const groundY = Math.max(getTerrainHeight(bot.pos.x, bot.pos.z), 0);
+        const altitude = bot.pos.y - groundY;
+        if (bot.state === 'falling' && altitude < 60) {
+          bot.state = 'chute';
+          bot.chute.visible = true;
+        }
+        const fallSpeed = bot.state === 'chute' ? 7.4 : 30;
+        const steer = bot.state === 'chute' ? 12 : 20;
+        if (bot.human && bot.human.connected && this.netRole === 'host') {
+          // Parte 13: convidado mira o pouso com o joystick dele
+          const inp = bot.human.input;
+          const sin = Math.sin(inp.yaw); const cos = Math.cos(inp.yaw);
+          const wx = -sin * inp.moveY + cos * inp.moveX;
+          const wz = -cos * inp.moveY - sin * inp.moveX;
+          bot.pos.x = clamp(bot.pos.x + wx * steer * dt, this.brMap.bounds.minX, this.brMap.bounds.maxX);
+          bot.pos.z = clamp(bot.pos.z + wz * steer * dt, this.brMap.bounds.minZ, this.brMap.bounds.maxZ);
+          bot.yaw = inp.yaw + Math.PI;
+          bot.pos.y -= fallSpeed * dt;
+          const supportH = Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+          if (bot.pos.y <= supportH) {
+            bot.pos.y = supportH;
+            bot.state = 'ground';
+            bot.landTime = this.time;
+            bot.chute.visible = false;
+            this.netEventTo(bot.human, { type: 'banner', title: 'Você pousou!', sub: 'Pegue uma arma nas casas antes dos outros' });
+          }
+          bot.group.position.copy(bot.pos);
+          bot.group.rotation.y = bot.yaw;
+          bot.group.rotation.x = bot.state === 'falling' ? 1.2 : 0;
+          continue;
+        }
+        const to = bot.target.clone().sub(bot.pos);
+        to.y = 0;
+        const dist = to.length();
+        if (dist > 1) {
+          to.normalize();
+          bot.pos.addScaledVector(to, Math.min(steer, dist * 0.55) * dt);
+          bot.yaw = Math.atan2(to.x, to.z);
+        }
+        bot.pos.y -= fallSpeed * dt;
+        const support = Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+        if (bot.pos.y <= support) {
+          bot.pos.y = support;
+          bot.state = 'ground';
+          bot.landTime = this.time;
+          bot.chute.visible = false;
+        }
+        bot.group.position.copy(bot.pos);
+        bot.group.rotation.y = bot.yaw;
+        bot.group.rotation.x = bot.state === 'falling' ? 1.2 : 0;
+        continue;
+      }
+      if (this.gameMode === 'training' && bot.training) {
+        this.updateTrainingTarget(bot, dt, t);
+        continue;
+      }
+      if (bot.human && bot.human.connected && this.netRole === 'host') {
+        this.updateHumanBot(bot, dt, t);
+        continue;
+      }
+      if (this.gameMode === 'zombies') {
+        this.updateZombieActor(bot, dt, t);
+        continue;
+      }
+      // LOD p/ 50 jogadores: bot longe atualiza 1 a cada 3 frames (dt compensado)
+      // e some do render; perto do jogador, IA cheia todo frame.
+      const farDist = Math.hypot(bot.pos.x - this.playerPos.x, bot.pos.z - this.playerPos.z);
+      const lodDist = { baixo: 120, medio: 160, alto: 190, ultra: 240, auto: 180 }[
+        this.host.getSettings().quality] ?? 190;
+      if (this.gameMode === 'br' && farDist > lodDist && !bot.combatPlayer
+        && !(bot.human && bot.human.connected)) {
+        bot.group.visible = false;
+        if ((this.botFrame + botIndex) % 3 !== 0) continue;
+        this.updateBotGround(bot, dt * 3, t);
+      } else {
+        if (this.gameMode === 'br') bot.group.visible = true;
+        this.updateBotGround(bot, dt, t);
+      }
+    }
+  }
+
+  private botGainWeapon(bot: Bot): void {
+    const id = rollWeapon(this.rng, 0.05);
+    bot.weapon = WEAPONS[id];
+    bot.weaponMesh.clear();
+    bot.weaponMesh.add(buildWeaponMesh(bot.weapon, bot.weaponSkin));
+    if (this.rng() > 0.45) bot.shield = this.rng() > 0.6 ? 100 : 50;
+  }
+
+  private updateBotGround(bot: Bot, dt: number, t: number): void {
+    bot.think -= dt;
+    bot.fireCd = Math.max(0, bot.fireCd - dt);
+    const sinceLand = this.time - bot.landTime;
+
+    // pegar arma logo após pousar (simula loot nas casas; só Battle Royale)
+    if (this.gameMode === 'br' && !bot.weapon && sinceLand > 2.5 + bot.skill) {
+      const nearLoot = this.loot.find((l) => !l.taken && l.kind === 'weapon'
+        && l.pos.distanceTo(bot.pos) < 26);
+      if (nearLoot) {
+        nearLoot.taken = true;
+        nearLoot.group.visible = false;
+      }
+      this.botGainWeapon(bot);
+    }
+
+    if (bot.think <= 0) {
+      bot.think = 0.28 + this.rng() * 0.25;
+      this.botThink(bot);
+    }
+
+    // cura lenta fora de combate
+    if (bot.hp < 110 && !bot.combatBot && !bot.combatPlayer && sinceLand > 8) {
+      bot.healTimer += dt;
+      if (bot.healTimer > 4) {
+        bot.hp = Math.min(200, bot.hp + 9 * dt);
+        if (bot.nameSprite && Math.floor(t * 2) !== Math.floor((t - dt) * 2)) {
+          this.drawNameSprite(bot, bot.nameSprite);
+        }
+      }
+    } else {
+      bot.healTimer = 0;
+    }
+
+    // destino de movimento
+    let dest: THREE.Vector3 | null = null;
+    let speed = 6.1 * (0.9 + bot.skill * 0.18);
+    const combatTargetPos = bot.combatPlayer
+      ? this.playerPos
+      : bot.combatBot?.alive ? bot.combatBot.pos : null;
+
+    if (combatTargetPos) {
+      const dist = bot.pos.distanceTo(combatTargetPos);
+      const ideal = bot.weapon?.id === 'sniper' ? 42 : bot.weapon?.id === 'escopeta' ? 10 : 20;
+      bot.strafeTimer -= dt;
+      if (bot.strafeTimer <= 0) {
+        bot.strafeTimer = 0.7 + this.rng() * 1.1;
+        if (this.rng() > 0.45) bot.strafeDir *= -1;
+      }
+      const to = combatTargetPos.clone().sub(bot.pos);
+      to.y = 0;
+      to.normalize();
+      const side = new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(bot.strafeDir);
+      const radial = dist > ideal + 6 ? 1 : dist < ideal - 5 ? -0.7 : 0;
+      dest = bot.pos.clone().addScaledVector(to, radial * 8).addScaledVector(side, 7);
+      speed = 5.2;
+      bot.yaw = Math.atan2(to.x, to.z);
+      this.botShoot(bot, dt);
+    } else if (this.gameMode === 'cs') {
+      // avança pela lane até o lado rival; cobertura = strafe em combate
+      dest = bot.csWaypoint;
+      if (bot.pos.distanceTo(dest) < 5) {
+        bot.csWaypoint = this.csLaneWaypoint(bot, true);
+        dest = bot.csWaypoint;
+      }
+      speed = 6.4;
+    } else if (bot.team === 'ally') {
+      const idx = this.bots.filter((b) => b.team === 'ally').indexOf(bot);
+      const off = new THREE.Vector3(Math.sin(this.yaw + idx * 2.1) * 5, 0, Math.cos(this.yaw + idx * 2.1) * 5);
+      dest = this.playerPos.clone().add(off);
+      const allyDist = bot.pos.distanceTo(this.playerPos);
+      if (allyDist > 78 && this.phase === 'ground') {
+        // ficou muito para trás (veículo/tirolesa): reagrupa perto de você
+        bot.pos.set(
+          this.playerPos.x + off.x * 1.6,
+          Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y + 1, this.playerPos.z), 0.15),
+          this.playerPos.z + off.z * 1.6,
+        );
+        dest = null;
+      } else if (bot.pos.distanceTo(dest) < 3) dest = null;
+      speed = allyDist > 30 ? 13.5 : 7.6;
+    } else if (sinceLand < 14 && !bot.weapon) {
+      dest = bot.target;
+      speed = 6.6;
+    } else {
+      dest = bot.zonePoint;
+      if (bot.pos.distanceTo(dest) < 6) {
+        bot.zonePoint = this.randomZonePoint();
+        dest = bot.zonePoint;
+      }
+    }
+
+    let moving = 0;
+    if (dest) {
+      const to = dest.clone().sub(bot.pos);
+      to.y = 0;
+      const dist = to.length();
+      if (dist > 1.2) {
+        to.normalize();
+        // evita entrar na água funda
+        const nextX = bot.pos.x + to.x * 4;
+        const nextZ = bot.pos.z + to.z * 4;
+        if (getTerrainHeight(nextX, nextZ) < 0.25 && getTerrainHeight(bot.pos.x, bot.pos.z) >= 0.25) {
+          const side = new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(bot.strafeDir);
+          to.copy(side);
+        }
+        const bb = this.gameMode === 'cs' ? this.csMap.bounds
+          : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
+        bot.pos.x = clamp(bot.pos.x + to.x * speed * dt, bb.minX, bb.maxX);
+        bot.pos.z = clamp(bot.pos.z + to.z * speed * dt, bb.minZ, bb.maxZ);
+        this.collideSolid(bot.pos);
+        this.collideIce(bot.pos);
+        if (!combatTargetPos) bot.yaw = Math.atan2(to.x, to.z);
+        moving = 1;
+      }
+    }
+    const botTerrain = getTerrainHeight(bot.pos.x, bot.pos.z);
+    const botSwimming = botTerrain < -0.95 && bot.pos.y < 0.45;
+    const support = botSwimming
+      ? -1.25
+      : Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+    bot.pos.y = lerp(bot.pos.y, support, Math.min(1, dt * 10));
+    if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.y = bot.yaw;
+    bot.group.rotation.x = botSwimming ? 0.75 : 0;
+    const swing = Math.sin(t * 9 + bot.pos.x) * 0.55 * moving;
+    bot.legL.rotation.x = swing;
+    bot.legR.rotation.x = -swing;
+    bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
+    bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
+    this.poseBot(bot, t, moving, bot.weapon ? 1 : 0, botSwimming);
+  }
+
+  private randomZonePoint(): THREE.Vector3 {
+    const a = this.rng() * Math.PI * 2;
+    const r = Math.sqrt(this.rng()) * Math.max(8, this.zone.tradius * 0.72);
+    return new THREE.Vector3(this.zone.tx + Math.cos(a) * r, 0, this.zone.tz + Math.sin(a) * r);
+  }
+
+  private botThink(bot: Bot): void {
+    bot.combatBot = null;
+    bot.combatPlayer = false;
+    if (!bot.weapon) return;
+    const range = bot.team === 'ally' ? 85 : 62;
+    let bestDist = range;
+    const botChest = bot.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+
+    if (bot.team === 'enemy' && this.phase === 'ground' && this.hp > 0) {
+      const dist = bot.pos.distanceTo(this.playerPos);
+      if (dist < bestDist && !this.segmentBlocked(botChest, this.headPos())) {
+        bestDist = dist;
+        bot.combatPlayer = true;
+      }
+    }
+    for (const other of this.bots) {
+      if (other === bot || !other.alive || other.state !== 'ground') continue;
+      const hostile = this.gameMode === 'cs'
+        ? other.team !== bot.team
+        : bot.team === 'ally' ? other.team === 'enemy' : true;
+      if (!hostile) continue;
+      if (bot.team === 'enemy' && other.team === 'enemy' && this.rng() > 0.75) continue;
+      const dist = bot.pos.distanceTo(other.pos);
+      if (dist >= bestDist) continue;
+      if (this.segmentBlocked(botChest, other.pos.clone().add(new THREE.Vector3(0, 1.3, 0)))) continue;
+      bestDist = dist;
+      bot.combatBot = other;
+      bot.combatPlayer = false;
+    }
+    if ((bot.combatBot || bot.combatPlayer) && bot.reaction <= 0) {
+      bot.reaction = Math.max(0.12, (1.15 - bot.skill * 0.35)) * (0.7 + this.rng() * 0.7)
+        * (bot.team === 'enemy' ? this.difficulty.reactionMult : 1);
+    }
+    if (!bot.combatBot && !bot.combatPlayer) bot.reaction = 0;
+  }
+
+  private botShoot(bot: Bot, dt: number): void {
+    if (bot.downed || bot.zombie) return;
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    if (this.gameMode === 'zombies' && this.zPhase !== 'wave') return;
+    // Parede Tempestade do bot quando está machucado em combate (CS)
+    bot.wallCd -= dt;
+    if (this.gameMode === 'cs' && bot.walls > 0 && bot.wallCd <= 0 && bot.hp < 130
+      && (bot.combatPlayer || bot.combatBot) && this.rng() > 0.6) {
+      bot.walls -= 1;
+      bot.wallCd = 14;
+      this.placeWallAt(bot.pos, bot.yaw);
+    }
+    // granada ocasional dos bots (equilibrada: pouca munição e recarga longa)
+    bot.grenadeCd -= dt;
+    if (bot.grenades > 0 && bot.grenadeCd <= 0 && bot.reaction <= 0) {
+      const targetPos = bot.combatPlayer
+        ? this.playerPos
+        : bot.combatBot?.alive ? bot.combatBot.pos : null;
+      if (targetPos) {
+        const dist = bot.pos.distanceTo(targetPos);
+        if (dist > 13 && dist < 36 && !this.segmentBlocked(
+          bot.pos.clone().add(new THREE.Vector3(0, 1.6, 0)),
+          targetPos.clone().add(new THREE.Vector3(0, 1, 0)))) {
+          bot.grenades -= 1;
+          bot.grenadeCd = 20 + this.rng() * 16;
+          const flight = 1.45;
+          const aim = targetPos.clone();
+          aim.x += (this.rng() - 0.5) * 5;
+          aim.z += (this.rng() - 0.5) * 5;
+          const origin = bot.pos.clone().add(new THREE.Vector3(0, 1.7, 0));
+          const vel = aim.clone().sub(origin).divideScalar(flight);
+          vel.y = 0.5 * 22 * flight + (aim.y - origin.y) / flight;
+          this.spawnGrenade(origin, vel, bot);
+          if (bot.pos.distanceTo(this.playerPos) < 90) this.toast(`💣 ${bot.name} jogou uma granada!`);
+          return;
+        }
+      }
+    }
+    if (!bot.weapon || bot.fireCd > 0) return;
+    if (bot.reaction > 0) {
+      bot.reaction -= dt;
+      return;
+    }
+    const def = bot.weapon;
+    const targetPos = bot.combatPlayer
+      ? this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0))
+      : bot.combatBot?.pos.clone().add(new THREE.Vector3(0, 1.15, 0));
+    if (!targetPos) return;
+    const from = bot.pos.clone().add(new THREE.Vector3(0, 1.42, 0));
+    const dist = from.distanceTo(targetPos);
+    if (dist > def.range) return;
+    if (this.segmentBlocked(from, targetPos)) return;
+
+    bot.fireCd = def.fireInterval * (2.1 - bot.skill * 0.55) * (0.85 + this.rng() * 0.5);
+    if (def.id === 'sniper' || def.id === 'escopeta') bot.fireCd *= 1.5;
+    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time });
+
+    // precisão equilibrada: sem aimbot, pior longe e contra alvo se mexendo/agachado
+    let hitChance = 0.34 * bot.skill * (bot.team === 'enemy' ? this.difficulty.hitMult : 1);
+    hitChance *= clamp(1.25 - dist / 95, 0.3, 1.1);
+    if (bot.combatPlayer) {
+      if (Math.hypot(this.moveX, this.moveY) > 0.3) hitChance *= this.sprint ? 0.62 : 0.78;
+      if (this.stance === 'crouch') hitChance *= 0.8;
+      if (this.stance === 'prone') hitChance *= 0.62;
+    }
+    const hit = this.rng() < hitChance;
+    const end = targetPos.clone();
+    if (!hit) {
+      end.x += (this.rng() - 0.5) * 3.2;
+      end.y += (this.rng() - 0.5) * 1.8;
+      end.z += (this.rng() - 0.5) * 3.2;
+    }
+    const muzzle = from.clone().add(new THREE.Vector3(Math.sin(bot.yaw) * 0.7, 0, Math.cos(bot.yaw) * 0.7));
+    this.tracer(muzzle, end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+    const playerDist = bot.pos.distanceTo(this.playerPos);
+    if (playerDist < 160) this.host.sfx('shot', `${def.id}@${Math.round(playerDist)}`);
+
+    if (!hit) return;
+    const dmg = damageAtDistance(def, dist) * 0.52;
+    if (bot.combatPlayer) {
+      this.damagePlayer(dmg, bot.name, bot.pos, bot);
+    } else if (bot.combatBot) {
+      this.damageBot(bot.combatBot, dmg, false, false, bot.name, bot);
+    }
+  }
+
+  /* ================= zona, airdrop e loot ================= */
+  private updateZone(dt: number): void {
+    const z = this.zone;
+    if (!z.active) {
+      if (this.phase === 'ground') {
+        z.active = true;
+        z.phaseIndex = 0;
+        z.timer = ZONE_PHASES[0].wait;
+        z.dps = 0;
+        this.planNextZone();
+        this.zoneWall.visible = true;
+        this.zoneRing.visible = true;
+        this.banner('🌀 Zona segura marcada!', 'Círculo azul = zona atual · amarelo = para onde fecha');
+      }
+      return;
+    }
+    z.timer -= dt;
+    if (!z.shrinking && z.timer <= 0) {
+      z.shrinking = true;
+      z.timer = ZONE_PHASES[z.phaseIndex].shrink;
+      z.fromX = z.x; z.fromZ = z.z; z.fromR = z.radius;
+      z.dps = ZONE_PHASES[z.phaseIndex].dps;
+      this.banner('⚠️ A zona está encolhendo!', 'Corra para o círculo amarelo');
+      this.host.sfx('warning');
+      if (z.phaseIndex === 1) this.spawnAirdrop();
+      for (const bot of this.bots) if (bot.team === 'enemy') bot.zonePoint = this.randomZonePoint();
+    } else if (z.shrinking) {
+      const phase = ZONE_PHASES[z.phaseIndex];
+      const t = clamp(1 - z.timer / phase.shrink, 0, 1);
+      z.x = lerp(z.fromX, z.tx, t);
+      z.z = lerp(z.fromZ, z.tz, t);
+      z.radius = lerp(z.fromR, z.tradius, t);
+      if (z.timer <= 0) {
+        z.shrinking = false;
+        z.x = z.tx; z.z = z.tz; z.radius = z.tradius;
+        if (z.phaseIndex < ZONE_PHASES.length - 1) {
+          z.phaseIndex += 1;
+          z.timer = ZONE_PHASES[z.phaseIndex].wait;
+          this.planNextZone();
+        } else {
+          z.timer = 999;
+        }
+      }
+    }
+    this.zoneWall.position.set(z.x, 75, z.z);
+    this.zoneWall.scale.set(Math.max(1, z.radius), 1, Math.max(1, z.radius));
+    this.zoneRing.position.set(z.tx, Math.max(1.2, getTerrainHeight(z.tx, z.tz) + 1), z.tz);
+    this.zoneRing.scale.set(Math.max(1, z.tradius), Math.max(1, z.tradius), 1);
+
+    // dano fora da zona
+    this.zoneTick += dt;
+    if (this.zoneTick >= 0.5) {
+      const tickDt = this.zoneTick;
+      this.zoneTick = 0;
+      if (z.dps > 0) {
+        if (this.phase === 'ground' && this.hp > 0
+          && Math.hypot(this.playerPos.x - z.x, this.playerPos.z - z.z) > z.radius) {
+          this.damagePlayer(z.dps * tickDt, 'Zona');
+        }
+        for (const bot of this.bots) {
+          if (!bot.alive || bot.state !== 'ground') continue;
+          if (Math.hypot(bot.pos.x - z.x, bot.pos.z - z.z) > z.radius) {
+            bot.hp -= z.dps * tickDt * 0.85;
+            if (bot.hp <= 0) this.damageBot(bot, 999, false, false, 'Zona');
+            else if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+          }
+        }
+      }
+    }
+  }
+
+  private planNextZone(): void {
+    const z = this.zone;
+    const phase = ZONE_PHASES[z.phaseIndex];
+    const maxOffset = Math.max(0, z.radius - phase.radius) * 0.72;
+    const a = this.rng() * Math.PI * 2;
+    const r = Math.sqrt(this.rng()) * maxOffset;
+    const b = this.brMap.bounds;
+    z.tx = this.brMap.id !== 'bermuda'
+      ? clamp(z.x + Math.cos(a) * r, b.minX + 60, b.maxX - 60)
+      : clamp(z.x + Math.cos(a) * r, -330, 330);
+    z.tz = this.brMap.id !== 'bermuda'
+      ? clamp(z.z + Math.sin(a) * r, b.minZ + 60, b.maxZ - 60)
+      : clamp(z.z + Math.sin(a) * r, -260, 400);
+    // Mapa compacto (Vale/Terra Nova): primeiras bolas proporcionais
+    z.tradius = Math.min(phase.radius, Math.max(18, this.brMap.zoneRadius * (phase.radius / ZONE_START_RADIUS)));
+  }
+
+  private spawnAirdrop(): void {
+    if (!this.airdrop || this.airdrop.spawned) return;
+    const a = this.rng() * Math.PI * 2;
+    const r = this.rng() * this.zone.tradius * 0.5;
+    const x = this.zone.tx + Math.cos(a) * r;
+    const z = this.zone.tz + Math.sin(a) * r;
+    this.airdrop.pos.set(x, 150, z);
+    this.airdrop.group.position.copy(this.airdrop.pos);
+    this.airdrop.group.visible = true;
+    this.airdrop.chute.visible = true;
+    this.airdrop.spawned = true;
+    this.banner('📦 Caixa especial caindo!', 'Veja o marcador no minimapa');
+    this.host.sfx('warning');
+  }
+
+  private updateAirdrop(dt: number): void {
+    const drop = this.airdrop;
+    if (!drop?.spawned || drop.landed) return;
+    drop.pos.y -= 6.5 * dt;
+    const groundY = Math.max(getTerrainHeight(drop.pos.x, drop.pos.z), 0.15);
+    if (drop.pos.y <= groundY) {
+      drop.pos.y = groundY;
+      drop.landed = true;
+      drop.chute.visible = false;
+      const item = this.addLoot('crate', drop.pos.x, drop.pos.z, 'sniper', 120, true);
+      item.group.visible = false; // o visual é a própria caixa do airdrop
+      this.banner('📦 Caixa especial pousou!', 'Pegue a Sniper Falcão e o colete');
+    }
+    drop.group.position.copy(drop.pos);
+  }
+
+  private nearestLoot(): LootItem | null {
+    if (this.phase !== 'ground') return null;
+    let best: LootItem | null = null;
+    let bestDist = 3.4;
+    for (const item of this.loot) {
+      if (item.taken) continue;
+      const d = item.pos.distanceTo(this.playerPos);
+      if (d < bestDist && Math.abs(item.pos.y - this.playerPos.y) < 2.6) {
+        best = item;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  lootLabel(item: LootItem): string {
+    switch (item.kind) {
+      case 'weapon': return item.weapon ? `${WEAPONS[item.weapon].icon} ${WEAPONS[item.weapon].name}` : 'Arma';
+      case 'ammo': return '🧰 Munição';
+      case 'medkit': return '🩹 Kit médico';
+      case 'vest': return `🦺 Colete ${item.amount >= 100 ? 'reforçado' : 'leve'}`;
+      case 'coins': return `🪙 ${item.amount} moedas`;
+      case 'grenade': return '💣 Granada';
+      case 'wall': return '🧊 Parede de gel';
+      case 'scope2': return '🔭 Luneta 2x';
+      case 'scope4': return '🔭 Luneta 4x';
+      case 'scope8': return '🔭 Luneta 8x';
+      case 'crate': return item.airdrop ? '📦 Caixa especial' : '🎒 Caixa do eliminado';
+    }
+  }
+
+  pickup(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('pickup'); return; }
+    const item = this.nearestLoot();
+    if (!item) return;
+    item.taken = true;
+    item.group.visible = false;
+    if (item.airdrop && this.airdrop) this.airdrop.group.visible = false;
+    this.host.sfx('pickup');
+
+    const giveWeapon = (id: WeaponId): void => {
+      const def = WEAPONS[id];
+      const empty = this.slots.findIndex((s) => s === null);
+      if (empty >= 0) {
+        this.slots[empty] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+        this.activeSlot = empty;
+      } else {
+        const target = this.activeSlot <= 1 ? this.activeSlot : 0;
+        const old = this.slots[target];
+        if (old) this.addLoot('weapon', this.playerPos.x + 1, this.playerPos.z + 0.5, old.id);
+        this.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+        this.activeSlot = target;
+      }
+      this.refreshPlayerWeapon();
+    };
+
+    switch (item.kind) {
+      case 'weapon':
+        if (item.weapon) {
+          giveWeapon(item.weapon);
+          this.toast(`Pegou ${WEAPONS[item.weapon].name}!`);
+        }
+        break;
+      case 'ammo': {
+        let added = 0;
+        for (const slot of this.slots) {
+          if (slot) { slot.reserve += WEAPONS[slot.id].magazine; added += WEAPONS[slot.id].magazine; }
+        }
+        this.toast(added > 0 ? `+${added} de munição` : 'Munição guardada (pegue uma arma)');
+        if (added === 0) this.coinsCollected += 5;
+        break;
+      }
+      case 'medkit':
+        this.medkits = Math.min(6, this.medkits + 1);
+        this.toast(`Kit médico guardado (${this.medkits})`);
+        break;
+      case 'vest':
+        this.shield = Math.max(this.shield, item.amount || 50);
+        this.toast(`Colete equipado: ${this.shield} de escudo`);
+        break;
+      case 'coins':
+        this.coinsCollected += item.amount;
+        this.toast(`+${item.amount} moedas da partida`);
+        break;
+      case 'grenade':
+        this.grenades = Math.min(6, this.grenades + 1);
+        this.toast(`💣 Granada guardada (${this.grenades}) — segure o botão para mirar o arco`);
+        break;
+      case 'wall':
+        this.wallItems = Math.min(WALL_MAX_CARRIED, this.wallItems + 1);
+        this.toast(`🧊 Parede de gel guardada (${this.wallItems})`);
+        break;
+      case 'scope2':
+      case 'scope4':
+      case 'scope8': {
+        const slot = this.slots[this.activeSlot] ?? this.slots.find((sl) => sl !== null);
+        if (!slot) {
+          this.coinsCollected += 20;
+          this.toast('🔭 Luneta guardada como moedas (pegue uma arma primeiro)');
+        } else {
+          slot.attachments = slot.attachments.filter(
+            (a) => !['scope', 'scope2', 'scope4', 'scope8'].includes(a));
+          slot.attachments.push(item.kind);
+          this.toast(`🔭 ${scopeLabel(slot.attachments)} instalada na ${WEAPONS[slot.id].name}! Aperte 🔭 para mirar.`);
+          this.refreshPlayerWeapon();
+        }
+        break;
+      }
+      case 'crate':
+        if (item.weapon) giveWeapon(item.weapon);
+        this.medkits = Math.min(6, this.medkits + 1);
+        this.grenades = Math.min(6, this.grenades + 1);
+        this.wallItems = Math.min(WALL_MAX_CARRIED, this.wallItems + 1);
+        this.shield = Math.max(this.shield, item.airdrop ? 100 : 50);
+        this.coinsCollected += item.amount;
+        this.toast(item.airdrop
+          ? 'Caixa especial: Sniper Falcão + colete reforçado + kit!'
+          : 'Caixa aberta: arma, kit e moedas!');
+        break;
+    }
+    this.emitSnapshot();
+  }
+
+  private updateLootVisuals(dt: number, t: number): void {
+    this.lootVisTimer -= dt;
+    const checkVis = this.lootVisTimer <= 0;
+    if (checkVis) this.lootVisTimer = 0.3;
+    for (const item of this.loot) {
+      if (item.taken) continue;
+      if (checkVis) {
+        item.group.visible = item.pos.distanceTo(this.playerPos) < 110 || this.phase === 'plane';
+      }
+      if (item.group.visible) {
+        item.group.rotation.y += dt * 1.4;
+        item.group.position.y = item.pos.y + Math.sin(t * 2.6 + item.pos.x) * 0.07;
+      }
+    }
+  }
+
+  /* ================= Parte 4: Contra Squad 4x4 ================= */
+  private setupContraSquad(): void {
+    this.spawnBots(7, 3); // 3 aliados + 4 inimigos
+    for (const bot of this.bots) {
+      bot.state = 'ground';
+      bot.chute.visible = false;
+      bot.group.visible = true;
+      bot.landTime = -30;
+    }
+    this.stats.csMatches = 1;
+    if (this.csMap.id === 'porto') this.buildPortoContainers();
+    this.buildCsArena();
+    this.startCsRound(true);
+    this.banner(`⚔️ Contra Squad · ${this.csMap.name}`,
+      'Compre seu equipamento — primeiro a vencer 4 rounds!');
+  }
+
+  /** Parte 5: contêineres e caixas de cobertura do Porto Tempestade (original). */
+  private buildPortoContainers(): void {
+    const defs: Array<{ x: number; z: number; w: number; d: number; h: number; color: number }> = [
+      { x: -158, z: 171, w: 7, d: 2.6, h: 2.7, color: 0x2563eb },
+      { x: -158, z: 181, w: 7, d: 2.6, h: 2.7, color: 0xdc2626 },
+      { x: -138, z: 171, w: 7, d: 2.6, h: 2.7, color: 0x16a34a },
+      { x: -138, z: 181, w: 7, d: 2.6, h: 2.7, color: 0xd97706 },
+      { x: -148, z: 167.5, w: 8, d: 2.4, h: 2.7, color: 0x7c3aed },
+      { x: -148, z: 184.5, w: 8, d: 2.4, h: 2.7, color: 0x0891b2 },
+      { x: -148, z: 176, w: 3.2, d: 3.2, h: 1.6, color: 0x92400e },
+      { x: -164, z: 176, w: 2.4, d: 2.4, h: 1.4, color: 0x475569 },
+      { x: -132, z: 176, w: 2.4, d: 2.4, h: 1.4, color: 0x475569 },
+    ];
+    for (const d of defs) {
+      const baseY = Math.max(this.host.supportHeight(d.x, 30, d.z), 0.15);
+      const group = new THREE.Group();
+      const body = boxMesh(d.w, d.h, d.d, mat(d.color, 0.55), 0, d.h / 2, 0);
+      group.add(body);
+      // nervuras do contêiner + faixa clara no topo
+      const ribs = Math.max(3, Math.floor(d.w / 1.1));
+      for (let i = 0; i < ribs; i++) {
+        const rx = -d.w / 2 + (i + 0.5) * (d.w / ribs);
+        group.add(boxMesh(0.14, d.h * 0.92, d.d + 0.06, mat(0x111827, 0.6), rx, d.h / 2, 0));
+      }
+      group.add(boxMesh(d.w + 0.08, 0.16, d.d + 0.08, mat(0xf8fafc, 0.5), 0, d.h + 0.05, 0));
+      group.position.set(d.x, baseY, d.z);
+      this.root.add(group);
+      this.arenaWalls.push({
+        minX: d.x - d.w / 2, maxX: d.x + d.w / 2,
+        minY: baseY, maxY: baseY + d.h,
+        minZ: d.z - d.d / 2, maxZ: d.z + d.d / 2,
+      });
+    }
+  }
+
+  /** Zona da arena (limite visível) + barreira vermelha das bases. */
+  private buildCsArena(): void {
+    const map = this.csMap;
+    const b = map.bounds;
+    const group = new THREE.Group();
+    const zoneMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const mkPlane = (w: number, h: number, x: number, y: number, z: number, rotY: number,
+      material: THREE.Material): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      group.add(mesh);
+      return mesh;
+    };
+    const baseY = Math.max(this.host.supportHeight(map.centerX, 30, map.centerZ), 0.15);
+    // limite da zona segura da arena (não sai daqui)
+    mkPlane(b.maxX - b.minX, 5, (b.minX + b.maxX) / 2, baseY + 2.5, b.minZ, 0, zoneMat);
+    mkPlane(b.maxX - b.minX, 5, (b.minX + b.maxX) / 2, baseY + 2.5, b.maxZ, 0, zoneMat);
+    mkPlane(b.maxZ - b.minZ, 5, b.minX, baseY + 2.5, (b.minZ + b.maxZ) / 2, Math.PI / 2, zoneMat);
+    mkPlane(b.maxZ - b.minZ, 5, b.maxX, baseY + 2.5, (b.minZ + b.maxZ) / 2, Math.PI / 2, zoneMat);
+
+    // barreira vermelha translúcida tampando a saída de cada base
+    const barrierMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const barrierGroup = new THREE.Group();
+    const span = 40; // largura da boca da base
+    const addBarrier = (aabb: (typeof this.arenaWalls)[number], mesh: THREE.Mesh): void => {
+      this.arenaWalls.push({ ...aabb, barrier: true });
+      barrierGroup.add(mesh);
+    };
+    if (map.axis === 'z') {
+      for (const [spawn, dir] of [[map.spawnUs, 1], [map.spawnThem, -1]] as Array<[number, number]>) {
+        const z = spawn + dir * 7;
+        const y = Math.max(this.host.supportHeight(map.centerX, 30, z), 0.15);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, 4.2), barrierMat);
+        mesh.position.set(map.centerX, y + 2.1, z);
+        addBarrier({
+          minX: map.centerX - span / 2, maxX: map.centerX + span / 2,
+          minY: y - 1, maxY: y + 4.2, minZ: z - 0.25, maxZ: z + 0.25,
+        }, mesh);
+      }
+    } else {
+      for (const [spawn, dir] of [[map.spawnUs, 1], [map.spawnThem, -1]] as Array<[number, number]>) {
+        const x = spawn + dir * 7;
+        const y = Math.max(this.host.supportHeight(x, 30, map.centerZ), 0.15);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, 4.2), barrierMat);
+        mesh.position.set(x, y + 2.1, map.centerZ);
+        mesh.rotation.y = Math.PI / 2;
+        addBarrier({
+          minX: x - 0.25, maxX: x + 0.25,
+          minY: y - 1, maxY: y + 4.2,
+          minZ: map.centerZ - span / 2, maxZ: map.centerZ + span / 2,
+        }, mesh);
+      }
+    }
+    group.add(barrierGroup);
+    this.csBarrierGroup = barrierGroup;
+    this.root.add(group);
+  }
+
+  private csSpawnPos(team: 'us' | 'them', index: number): THREE.Vector3 {
+    const { x, z } = csSpawnXZ(this.csMap, team, index);
+    return new THREE.Vector3(x, Math.max(this.host.supportHeight(x, 30, z), 0.15), z);
+  }
+
+  /** Ponto de avanço (lane) do bot conforme o eixo do mapa. */
+  private csLaneWaypoint(bot: Bot, advance: boolean): THREE.Vector3 {
+    const map = this.csMap;
+    const enemyCoord = bot.team === 'ally' ? map.spawnThem : map.spawnUs;
+    const jitter = (this.rng() - 0.5) * (map.axis === 'z' ? 36 : 14);
+    if (map.axis === 'z') {
+      const nearEnemy = Math.abs(bot.pos.z - enemyCoord) < 18;
+      return new THREE.Vector3(
+        clamp(bot.pos.x + jitter, map.bounds.minX + 8, map.bounds.maxX - 8), 0,
+        advance && !nearEnemy ? enemyCoord : map.centerZ + (this.rng() - 0.5) * 30);
+    }
+    const nearEnemy = Math.abs(bot.pos.x - enemyCoord) < 10;
+    return new THREE.Vector3(
+      advance && !nearEnemy ? enemyCoord : map.centerX + (this.rng() - 0.5) * 16, 0,
+      clamp(bot.pos.z + jitter, map.bounds.minZ + 3, map.bounds.maxZ - 3));
+  }
+
+  private startCsRound(first = false): void {
+    this.csPhase = 'buy';
+    if (this.csBarrierGroup) this.csBarrierGroup.visible = true;
+    this.csTimer = CS_BUY_SECONDS;
+    this.firing = false;
+    this.scoped = false;
+    // limpa paredes/granadas do round anterior
+    for (const w of this.iceWalls) w.mesh.removeFromParent();
+    this.iceWalls = [];
+    for (const pr of this.projectiles) pr.mesh.removeFromParent();
+    this.projectiles = [];
+
+    // jogador: quem sobreviveu mantém o equipamento; quem morreu volta de pistola
+    const playerDied = !first && this.hp <= 0;
+    if (first || playerDied) {
+      this.slots = [
+        { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
+        null,
+      ];
+      this.activeSlot = 0;
+      this.medkits = 0;
+      this.grenades = 0;
+      this.wallItems = WALL_START;
+      this.wallRechargeT = 0;
+      this.csVest = false;
+    } else {
+      for (const slot of this.slots) {
+        if (slot) {
+          slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+          slot.reserve = 999;
+        }
+      }
+    }
+    this.hp = 200;
+    this.shield = this.csVest ? 100 : this.character.startShield;
+    this.stance = 'stand';
+    this.playerPos.copy(this.csSpawnPos('us', 1));
+    this.facing = csFacingYaw(this.csMap, 'us'); // olhando para o time rival
+    this.yaw = this.facing - Math.PI;
+    this.pitch = 0.22;
+    this.host.hero.group.rotation.x = 0;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.refreshPlayerWeapon();
+
+    // bots: mortos (ou round 1) compram com as moedas deles; vivos mantêm a arma
+    let allyIdx = 0;
+    let enemyIdx = 0;
+    for (const bot of this.bots) {
+      const team = bot.team === 'ally' ? 'us' : 'them';
+      const idx = bot.team === 'ally' ? [0, 2, 3][allyIdx++] : enemyIdx++;
+      if (bot.human) {
+        this.resetHumanForCsRound(bot, first);
+      } else if (first || !bot.alive) {
+        const loadout = csBotLoadout(bot.csCoins, this.rng);
+        bot.csCoins -= loadout.spent;
+        bot.weapon = WEAPONS[loadout.weapon];
+        bot.weaponMesh.clear();
+        bot.weaponMesh.add(buildWeaponMesh(bot.weapon, bot.weaponSkin));
+        bot.csShield = loadout.shield;
+        bot.grenades = loadout.grenades;
+        bot.walls = loadout.walls;
+      }
+      bot.alive = true;
+      bot.hp = 200;
+      bot.shield = bot.human ? (bot.human.csVest ? 100 : bot.human.character.startShield) : bot.csShield;
+      bot.state = 'ground';
+      bot.combatBot = null;
+      bot.combatPlayer = false;
+      bot.reaction = 0;
+      bot.fireCd = 0;
+      bot.grenadeCd = 8 + this.rng() * 10;
+      bot.wallCd = 5;
+      bot.pos.copy(this.csSpawnPos(team, idx));
+      bot.yaw = csFacingYaw(this.csMap, team);
+      bot.csWaypoint = this.csLaneWaypoint(bot, false);
+      bot.group.visible = true;
+      bot.group.rotation.x = 0;
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.y = bot.yaw;
+      if (bot.nameSprite) {
+        bot.nameSprite.visible = true;
+        this.drawNameSprite(bot, bot.nameSprite);
+      }
+    }
+    this.emitSnapshot();
+  }
+
+  /** Compra na loja do round. Retorna true se comprou. */
+  csBuy(id: CsShopItemId): boolean {
+    if (this.netRole === 'guest') { this.pendingBuys.push(id); return true; }
+    if (this.gameMode !== 'cs' || this.csPhase !== 'buy') return false;
+    const item = csShopItem(id);
+    if (this.csCoins < item.price) {
+      this.toast(`Sem moedas do round para ${item.name} (${item.price} 🪙)`);
+      return false;
+    }
+    if (item.kind === 'weapon') {
+      const wid = id as WeaponId;
+      const owned = this.slots.find((sl) => sl?.id === wid);
+      if (owned) {
+        owned.ammo = magazineCapacity(wid, owned.attachments);
+        owned.reserve = 999;
+        this.toast(`${item.name} recarregada!`);
+        this.emitSnapshot();
+        return true; // recarregar é grátis
+      }
+      const fresh: WeaponSlot = {
+        id: wid, ammo: WEAPONS[wid].magazine, reserve: 999, attachments: [],
+      };
+      if (wid === 'pistola') {
+        this.slots[1] = fresh;
+        this.activeSlot = 1;
+      } else {
+        // primária nova no slot 0; pistola (se houver) vai para o slot 1
+        const pistol = this.slots.find((sl) => sl?.id === 'pistola');
+        this.slots[0] = fresh;
+        this.slots[1] = pistol && pistol !== fresh ? pistol : this.slots[1]?.id === 'pistola' ? this.slots[1] : null;
+        this.activeSlot = 0;
+      }
+      this.refreshPlayerWeapon();
+    } else if (item.kind === 'attachment') {
+      const slot = this.slots[0] ?? this.slots[this.activeSlot];
+      if (!slot) { this.toast('Compre uma arma antes do acessório.'); return false; }
+      if (slot.attachments.includes(id as AttachmentId)) {
+        this.toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
+        return false;
+      }
+      if (['scope', 'scope2', 'scope4', 'scope8'].includes(id)) {
+        slot.attachments = slot.attachments.filter(
+          (a) => !['scope', 'scope2', 'scope4', 'scope8'].includes(a));
+      }
+      slot.attachments.push(id as AttachmentId);
+      if (id === 'mag') slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+      this.toast(`${item.icon} ${item.name} instalada na ${WEAPONS[slot.id].name}!`);
+      this.csCoins -= item.price;
+      this.host.sfx('pickup');
+      this.emitSnapshot();
+      return true;
+    } else if (id === 'vest') {
+      if (this.csVest && this.shield >= 100) { this.toast('Colete já equipado.'); return false; }
+      this.csVest = true;
+      this.shield = 100;
+    } else if (id === 'medkit') {
+      if (this.medkits >= 3) { this.toast('Máximo de 3 kits.'); return false; }
+      this.medkits += 1;
+    } else if (id === 'grenade') {
+      if (this.grenades >= 3) { this.toast('Máximo de 3 granadas.'); return false; }
+      this.grenades += 1;
+    } else if (id === 'wall') {
+      if (this.wallItems >= WALL_MAX_CARRIED) { this.toast(`Máximo de ${WALL_MAX_CARRIED} paredes de gel.`); return false; }
+      this.wallItems += 1;
+    }
+    this.csCoins -= item.price;
+    this.host.sfx('pickup');
+    this.toast(`${item.icon} ${item.name} comprado por ${item.price} 🪙`);
+    this.emitSnapshot();
+    return true;
+  }
+
+  /** Botão PRONTO da fase de compra: começa o round já. */
+  csReady(): void {
+    if (this.netRole === 'guest') { this.pendingActions.push('ready'); return; }
+    if (this.gameMode !== 'cs' || this.csPhase !== 'buy') return;
+    this.csTimer = 0;
+    this.beginCsFight();
+  }
+
+  private beginCsFight(): void {
+    this.csPhase = 'fight';
+    if (this.csBarrierGroup) this.csBarrierGroup.visible = false; // barreira liberada!
+    this.csTimer = CS_ROUND_SECONDS;
+    this.banner(`⚔️ Round ${this.csRound} — VALENDO!`,
+      `Placar ${this.csScoreUs} x ${this.csScoreThem} · elimine o time rival`);
+    this.host.sfx('warning');
+    this.emitSnapshot();
+  }
+
+  private csAlive(team: 'us' | 'them'): number {
+    if (team === 'us') {
+      return (this.hp > 0 ? 1 : 0) + this.bots.filter((b) => b.alive && b.team === 'ally').length;
+    }
+    return this.bots.filter((b) => b.alive && b.team === 'enemy').length;
+  }
+
+  private csCheckRoundEnd(): void {
+    if (this.gameMode !== 'cs' || this.csPhase !== 'fight') return;
+    const us = this.csAlive('us');
+    const them = this.csAlive('them');
+    if (us > 0 && them > 0) return;
+    this.endCsRound(us > 0 ? 'us' : 'them', us > 0 ? 'Time rival eliminado!' : 'Seu time foi eliminado');
+  }
+
+  private endCsRound(winner: 'us' | 'them' | null, reason: string): void {
+    if (winner === 'us') {
+      this.csScoreUs += 1;
+      this.stats.csRoundsWon += 1;
+    } else if (winner === 'them') {
+      this.csScoreThem += 1;
+    }
+    for (const bot of this.bots) {
+      if (bot.human && winner !== null && (bot.team === 'ally') === (winner === 'us')) {
+        bot.human.csRoundsWon += 1;
+      }
+    }
+    // economia: todos ganham moedas do round
+    this.csCoins = csCoinsAfterRound(this.csCoins, winner === 'us');
+    for (const bot of this.bots) {
+      const botWon = (bot.team === 'ally') === (winner === 'us');
+      bot.csCoins = csCoinsAfterRound(bot.csCoins, winner !== null && botWon);
+    }
+    this.csPhase = 'roundEnd';
+    this.csTimer = 3.6;
+    this.firing = false;
+    this.scoped = false;
+    const matchPoint = this.csScoreUs === CS_ROUNDS_TO_WIN || this.csScoreThem === CS_ROUNDS_TO_WIN;
+    this.banner(
+      winner === 'us' ? '🏆 Round seu!' : winner === 'them' ? '💀 Round do rival' : '🤝 Round empatado',
+      `${reason} · Placar ${this.csScoreUs} x ${this.csScoreThem}${matchPoint ? '' : ' · prepare a compra'}`);
+    this.host.sfx(winner === 'us' ? 'victory' : 'defeat');
+    this.emitSnapshot();
+  }
+
+  private updateContraSquad(dt: number): void {
+    if (this.csEndDelay > 0) {
+      this.csEndDelay -= dt;
+      if (this.csEndDelay <= 0 && this.csResult && !this.endSent) {
+        this.endSent = true;
+        this.host.onCsEnd?.(this.csResult);
+      }
+      return;
+    }
+    if (this.csPhase === 'ended') return;
+    this.csTimer -= dt;
+    if (this.csPhase === 'buy' && this.csTimer <= 0) {
+      this.beginCsFight();
+    } else if (this.csPhase === 'fight' && this.csTimer <= 0) {
+      // tempo acabou: vence quem tem mais vivos; depois, mais vida total
+      const us = this.csAlive('us');
+      const them = this.csAlive('them');
+      if (us !== them) {
+        this.endCsRound(us > them ? 'us' : 'them', 'Tempo esgotado — mais sobreviventes');
+      } else {
+        const hpUs = Math.max(0, this.hp) + this.bots
+          .filter((b) => b.alive && b.team === 'ally').reduce((a, b) => a + b.hp + b.shield, 0);
+        const hpThem = this.bots
+          .filter((b) => b.alive && b.team === 'enemy').reduce((a, b) => a + b.hp + b.shield, 0);
+        if (Math.abs(hpUs - hpThem) < 1) this.endCsRound(null, 'Tempo esgotado e empate total');
+        else this.endCsRound(hpUs > hpThem ? 'us' : 'them', 'Tempo esgotado — mais vida no time');
+      }
+    } else if (this.csPhase === 'roundEnd' && this.csTimer <= 0) {
+      if (this.csScoreUs >= CS_ROUNDS_TO_WIN || this.csScoreThem >= CS_ROUNDS_TO_WIN) {
+        this.finishCs(false);
+      } else {
+        this.csRound += 1;
+        this.startCsRound();
+        this.banner(`🛒 Round ${this.csRound} — compra`,
+          `Você tem ${this.csCoins} 🪙 · quem morreu volta de pistola`);
+      }
+    }
+  }
+
+  private finishCs(quit: boolean): void {
+    if (this.endSent || this.csPhase === 'ended') return;
+    const won = !quit && this.csScoreUs > this.csScoreThem;
+    this.stats.csWins = won ? 1 : 0;
+    if (this.netRole === 'host') {
+      this.stats.onlineMatches = 1;
+      this.stats.onlineWins = won ? 1 : 0;
+      this.netEnded = true;
+    }
+    // MVP: maior número de abates da partida (você ou um bot)
+    let mvpName = this.nickname;
+    let mvpKills = this.kills;
+    for (const bot of this.bots) {
+      if (bot.csKills > mvpKills) {
+        mvpKills = bot.csKills;
+        mvpName = bot.name;
+      }
+    }
+    this.csResult = {
+      won, quit,
+      scoreUs: this.csScoreUs, scoreThem: this.csScoreThem,
+      kills: this.kills, deaths: this.csDeaths,
+      mvpName, mvpKills,
+      stats: { ...this.stats },
+    };
+    if (this.netRole === 'host') this.buildNetCsResults(quit, mvpName, mvpKills);
+    this.csPhase = 'ended';
+    this.phase = 'ended';
+    this.firing = false;
+    this.scoped = false;
+    this.host.sfx(won ? 'victory' : 'defeat');
+    this.csEndDelay = quit ? 0.01 : 1.4;
+    this.emitSnapshot();
+  }
+
+  /* ================= Parte 4: Treino de Mira ================= */
+  private setupTraining(): void {
+    this.playerPos.set(48, Math.max(this.host.supportHeight(48, 20, 296), 0.15), 296);
+    this.yaw = Math.PI; // mirando para o sul, para a fileira de alvos
+    this.pitch = 0.2;
+    this.facing = 0;
+    this.hp = 200;
+    this.shield = this.character.startShield;
+    this.medkits = 3;
+    this.grenades = 3;
+    this.wallItems = 3;
+    this.slots = [
+      { id: 'rifle', ammo: WEAPONS.rifle.magazine, reserve: 9999, attachments: [] },
+      { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 9999, attachments: [] },
+    ];
+    this.activeSlot = 0;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.refreshPlayerWeapon();
+    this.buildTrainingTargets();
+    this.banner('🎯 Treino de Mira', 'Bancada de armas e calibração no painel · desafios de 30s e 60s');
+  }
+
+  private buildTrainingTargets(): void {
+    const defs: Array<{ kind: 'static' | 'moving' | 'dummy'; x: number; z: number; range: number; speed: number }> = [
+      { kind: 'static', x: 34, z: 316, range: 0, speed: 0 },
+      { kind: 'static', x: 48, z: 320, range: 0, speed: 0 },
+      { kind: 'static', x: 62, z: 316, range: 0, speed: 0 },
+      { kind: 'moving', x: 36, z: 334, range: 9, speed: 0.9 },
+      { kind: 'moving', x: 60, z: 334, range: 9, speed: 1.25 },
+      { kind: 'dummy', x: 42, z: 348, range: 12, speed: 1.5 },
+      { kind: 'dummy', x: 56, z: 352, range: 12, speed: 1.9 },
+      { kind: 'static', x: 48, z: 364, range: 0, speed: 0 },
+    ];
+    defs.forEach((d, i) => {
+      const fig = this.buildBotFigure(i + 3);
+      const y = Math.max(this.host.supportHeight(d.x, 20, d.z), 0.15);
+      // placa de alvo no peito (vermelho/branco) para ler como alvo de treino
+      const plate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 0.08, 24),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+      );
+      plate.rotation.x = Math.PI / 2;
+      plate.position.set(0, 1.25, -0.24);
+      const bullseye = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.2, 0.1, 24),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, emissive: 0x7f1d1d, emissiveIntensity: 0.4 }),
+      );
+      bullseye.rotation.x = Math.PI / 2;
+      bullseye.position.set(0, 1.25, -0.26);
+      const stand = boxMesh(0.12, 1.0, 0.12, mat(0x475569, 0.6), 0, 0.5, 0.18);
+      fig.group.add(plate, bullseye, stand);
+      fig.group.position.set(d.x, y, d.z);
+      fig.group.rotation.y = Math.PI; // de frente para o jogador
+      this.root.add(fig.group);
+      const bot: Bot = {
+        name: d.kind === 'dummy' ? 'Boneco' : 'Alvo',
+        team: 'enemy',
+        pos: new THREE.Vector3(d.x, y, d.z),
+        yaw: Math.PI, hp: 120, shield: 0, alive: true, state: 'ground',
+        target: new THREE.Vector3(d.x, 0, d.z),
+        weapon: null, skill: 1, hasPulse: false, pulseCd: 999,
+        ...fig,
+        chute: buildParachute(0x94a3b8),
+        nameSprite: null,
+        jumpAt: 0, landTime: -30, think: 0, fireCd: 0, burst: 0, reaction: 0,
+        strafeDir: i % 2 === 0 ? 1 : -1, strafeTimer: 0,
+        zonePoint: new THREE.Vector3(d.x, 0, d.z),
+        combatBot: null, combatPlayer: false,
+        healTimer: 0, vy: 0, grenades: 0, grenadeCd: 0,
+        csCoins: 0, csKills: 0, csDeaths: 0, csShield: 0, walls: 0, wallCd: 0,
+        csWaypoint: new THREE.Vector3(d.x, 0, d.z),
+        weaponSkin: 'padrao',
+        netId: `b${this.netBotCounter++}`,
+        training: d.kind,
+        basePos: new THREE.Vector3(d.x, y, d.z),
+        moveRange: d.range, moveSpeed: d.speed, respawnAt: 0,
+      };
+      bot.chute.visible = false;
+      this.bots.push(bot);
+      this.attachBotFigure(bot);
+    });
+  }
+
+  private updateTrainingTarget(bot: Bot, dt: number, t: number): void {
+    if (!bot.alive) {
+      if (this.time >= (bot.respawnAt ?? 0)) {
+        bot.alive = true;
+        bot.hp = 120;
+        bot.group.rotation.x = 0;
+        if (bot.basePos) bot.pos.copy(bot.basePos);
+      } else {
+        return;
+      }
+    }
+    if (bot.training !== 'static' && bot.basePos) {
+      const range = bot.moveRange ?? 8;
+      const speed = bot.moveSpeed ?? 1;
+      // móvel: vai e volta lateral; boneco: strafe rápido e imprevisível
+      const offset = bot.training === 'dummy'
+        ? Math.sin(t * speed + bot.basePos.z) * range * 0.7
+          + Math.sin(t * speed * 2.7 + bot.basePos.x) * range * 0.3
+        : Math.sin(t * speed + bot.basePos.x) * range;
+      const prevX = bot.pos.x;
+      bot.pos.x = bot.basePos.x + offset;
+      bot.pos.y = bot.basePos.y;
+      bot.pos.z = bot.basePos.z + (bot.training === 'dummy' ? Math.sin(t * 0.9 + bot.basePos.x) * 2.5 : 0);
+      const vx = dt > 0 ? (bot.pos.x - prevX) / dt : 0;
+      const swing = Math.sin(t * 10 + bot.basePos.x) * 0.5 * Math.min(1, Math.abs(vx) / 3);
+      bot.legL.rotation.x = swing;
+      bot.legR.rotation.x = -swing;
+      bot.armL.rotation.x = -swing * 0.7;
+      bot.armR.rotation.x = swing * 0.7;
+      this.poseBot(bot, t, Math.min(1, Math.abs(vx) / 3));
+    }
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.y = Math.PI;
+  }
+
+  /** Bancada do treino: troca a arma principal com munição infinita. */
+  trainingGiveWeapon(id: WeaponId): void {
+    if (this.gameMode !== 'training') return;
+    const keep = this.slots[0]?.attachments ?? [];
+    this.slots[0] = {
+      id, ammo: magazineCapacity(id, keep), reserve: 9999, attachments: [...keep],
+    };
+    this.activeSlot = 0;
+    this.reloadLeft = 0;
+    this.refreshPlayerWeapon();
+    this.host.sfx('click');
+    this.toast(`${WEAPONS[id].icon} ${WEAPONS[id].name} na bancada — munição infinita`);
+    this.emitSnapshot();
+  }
+
+  /** Bancada do treino: liga/desliga acessório grátis para testar o efeito. */
+  trainingToggleAttachment(id: AttachmentId): void {
+    if (this.gameMode !== 'training') return;
+    const slot = this.slots[this.activeSlot];
+    if (!slot) return;
+    const idx = slot.attachments.indexOf(id);
+    if (idx >= 0) slot.attachments.splice(idx, 1);
+    else {
+      if (['scope', 'scope2', 'scope4', 'scope8'].includes(id)) {
+        slot.attachments = slot.attachments.filter(
+          (a) => !['scope', 'scope2', 'scope4', 'scope8'].includes(a));
+      }
+      slot.attachments.push(id);
+    }
+    slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+    this.host.sfx('click');
+    this.emitSnapshot();
+  }
+
+  startTrainingChallenge(seconds: number): void {
+    if (this.gameMode !== 'training' || this.training.challengeActive) return;
+    this.training = {
+      score: 0, hits: 0, shots: 0, headshots: 0,
+      challengeActive: true, challengeLeft: seconds, challengeDuration: seconds,
+    };
+    for (const bot of this.bots) {
+      bot.alive = true;
+      bot.hp = 120;
+      bot.group.rotation.x = 0;
+      if (bot.basePos) bot.pos.copy(bot.basePos);
+    }
+    this.banner(`⏱️ Desafio de ${seconds}s!`, 'Acerte o máximo de alvos — headshot vale +50');
+    this.host.sfx('warning');
+    this.emitSnapshot();
+  }
+
+  private updateTraining(dt: number): void {
+    if (!this.training.challengeActive) return;
+    this.training.challengeLeft -= dt;
+    if (this.training.challengeLeft > 0) return;
+    this.training.challengeActive = false;
+    this.training.challengeLeft = 0;
+    const duration = this.training.challengeDuration;
+    const previousBest = duration <= 30 ? this.trainingBest30 : this.trainingBest60;
+    const rewards = trainingChallengeReward(this.training.score, previousBest);
+    if (rewards.newRecord) {
+      if (duration <= 30) this.trainingBest30 = this.training.score;
+      else this.trainingBest60 = this.training.score;
+    }
+    const result: TrainingResult = {
+      score: this.training.score,
+      hits: this.training.hits,
+      shots: this.training.shots,
+      headshots: this.training.headshots,
+      accuracy: trainingAccuracy(
+        Math.min(this.training.hits, this.training.shots), this.training.shots),
+      duration,
+      newRecord: rewards.newRecord,
+      rewards: { coins: rewards.coins, xp: rewards.xp },
+    };
+    this.stats.trainingChallenges += 1;
+    this.banner(rewards.newRecord ? '🏆 Novo recorde!' : '⏱️ Fim do desafio',
+      `${result.score} pontos · precisão ${result.accuracy}%`);
+    this.host.sfx(rewards.newRecord ? 'victory' : 'pickup');
+    this.host.onTrainingEnd?.(result);
+    this.emitSnapshot();
+  }
+
+  /* ================= Parte 7: Noite dos Infectados ================= */
+  private addZombiePoints(amount: number): void {
+    const pts = Math.max(0, Math.round(amount));
+    this.zPoints += pts;
+    this.zPointsEarned += pts;
+  }
+
+  private buildZombieFigure(kind: ZombieKind): Pick<Bot, 'group' | 'legL' | 'legR' | 'armL' | 'armR' | 'weaponMesh'> {
+    // v24: infectado também é modelo humano novo (tingido, olhos
+    // brilhantes, peças do tipo) — nenhum zumbi quadrado.
+    const fig = this.buildBotFigure(kind === 'chefao' ? 7 : kind === 'tanque' ? 4 : 2);
+    fig.group.userData.zombieKind = kind;
+    fig.group.scale.setScalar(ZOMBIES[kind].scale);
+    return fig;
+  }
+
+  private buildBarricade(side: 'oeste' | 'leste', x: number): void {
+    const z = 176;
+    const baseY = Math.max(this.host.supportHeight(x, 30, z), 0.15);
+    const group = new THREE.Group();
+    const wood = mat(0x8a5a33, 0.85);
+    const woodDark = mat(0x6b4423, 0.9);
+    // tábuas horizontais atravessando o cais + postes
+    for (let row = 0; row < 4; row++) {
+      for (let seg = 0; seg < 5; seg++) {
+        const plank = boxMesh(0.28, 0.42, 4.1, row % 2 ? woodDark : wood,
+          (seg % 2 ? 0.08 : -0.08), 0.45 + row * 0.5, -8.2 + seg * 4.1);
+        plank.rotation.x = (seg - 2) * 0.02;
+        group.add(plank);
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      group.add(boxMesh(0.34, 2.5, 0.34, woodDark, 0, 1.25, -10 + i * 4));
+    }
+    // arame/fita de aviso no topo
+    const tape = boxMesh(0.1, 0.16, 20.4,
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.55 }),
+      0, 2.42, 0);
+    group.add(tape);
+    group.position.set(x, baseY, z);
+    this.root.add(group);
+    const aabb = {
+      minX: x - 0.45, maxX: x + 0.45,
+      minY: baseY, maxY: baseY + 2.5,
+      minZ: z - 10.2, maxZ: z + 10.2,
+      shootThrough: true, // tábuas com vãos: dá para atirar nos infectados
+    };
+    this.arenaWalls.push(aabb);
+    this.barricades.push({
+      side, x, z, hp: ZOMBIE_BARRICADE_HP, maxHp: ZOMBIE_BARRICADE_HP,
+      alive: true, mesh: group, aabb,
+    });
+  }
+
+  private damageBarricade(
+    bar: (typeof this.barricades)[number], damage: number,
+  ): void {
+    if (bar.hp <= 0) return;
+    bar.hp = Math.max(0, bar.hp - damage);
+    const frac = bar.hp / bar.maxHp;
+    bar.mesh.scale.y = 0.35 + 0.65 * frac;
+    bar.mesh.rotation.z = (1 - frac) * 0.05;
+    if (bar.hp <= 0 && bar.alive) {
+      bar.alive = false;
+      this.arenaWalls = this.arenaWalls.filter((w) => w !== bar.aabb);
+      bar.mesh.scale.y = 0.22;
+      this.banner(`🪵 Barricada ${bar.side} caiu!`, 'Segure o botão de reparo perto dela para reconstruir');
+      this.host.sfx('explosion');
+      this.feed(`🧟 A horda derrubou a barricada ${bar.side}!`);
+    }
+    this.emitSnapshot();
+  }
+
+  private setupZombies(): void {
+    this.buildPortoContainers();
+    this.buildBarricade('oeste', -162);
+    this.buildBarricade('leste', -134);
+    this.zStations = [
+      { id: 'armas', x: -156, z: 183, label: '🔫 Estação de Armas' },
+      { id: 'itens', x: -140, z: 179, label: '🩹 Estação de Itens' },
+      { id: 'surpresa', x: -148, z: 185, label: '🎁 Caixa Surpresa' },
+    ];
+    for (const st of this.zStations) {
+      const y = Math.max(this.host.supportHeight(st.x, 30, st.z), 0.15);
+      const g = new THREE.Group();
+      g.add(boxMesh(1.5, 1.05, 0.8, mat(0x1f2937, 0.6), 0, 0.55, 0));
+      const signColor = st.id === 'armas' ? 0xdc2626 : st.id === 'itens' ? 0x16a34a : 0x7c3aed;
+      const sign = boxMesh(1.6, 0.42, 0.12,
+        new THREE.MeshStandardMaterial({ color: signColor, emissive: signColor, emissiveIntensity: 0.85 }),
+        0, 1.55, 0);
+      g.add(sign);
+      g.add(boxMesh(0.12, 0.6, 0.12, mat(0x475569, 0.6), -0.6, 1.05, 0));
+      g.add(boxMesh(0.12, 0.6, 0.12, mat(0x475569, 0.6), 0.6, 1.05, 0));
+      g.position.set(st.x, y, st.z);
+      this.root.add(g);
+      const light = new THREE.PointLight(signColor, 14, 13, 1.8);
+      light.position.set(st.x, y + 2.4, st.z);
+      this.root.add(light);
+    }
+    // lanterna do jogador (a cena escurece no modo zumbi)
+    this.lantern = new THREE.PointLight(0xffd9a0, 70, 30, 1.55);
+    this.root.add(this.lantern);
+
+    // jogador no centro da defesa
+    this.playerPos.set(-148, Math.max(this.host.supportHeight(-148, 30, 176), 0.15), 176);
+    this.facing = -Math.PI / 2; // olhando para a barricada oeste
+    this.yaw = Math.PI / 2;
+    this.pitch = 0.22;
+    this.hp = 200;
+    this.shield = this.character.startShield;
+    this.medkits = 1;
+    this.grenades = 1;
+    this.wallItems = 1;
+    this.slots = [
+      { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
+      null,
+    ];
+    this.activeSlot = 0;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.refreshPlayerWeapon();
+
+    // 3 aliados cooperativos
+    this.spawnBots(3, 3);
+    const allyWeapons: WeaponId[] = ['smg', 'rifle', 'escopeta'];
+    this.bots.forEach((bot, i) => {
+      bot.state = 'ground';
+      bot.chute.visible = false;
+      bot.group.visible = true;
+      bot.landTime = -30;
+      bot.hp = 200;
+      bot.shield = 50;
+      bot.weapon = WEAPONS[allyWeapons[i % allyWeapons.length]];
+      bot.weaponMesh.clear();
+      bot.weaponMesh.add(buildWeaponMesh(bot.weapon, bot.weaponSkin));
+      bot.grenades = 1;
+      bot.walls = 1;
+      bot.hasPulse = i === 0;
+      bot.pulseCd = 24;
+      const off = [[-4, -3], [4, 3], [0, 5]][i];
+      bot.pos.set(-148 + off[0],
+        Math.max(this.host.supportHeight(-148 + off[0], 30, 176 + off[1]), 0.15),
+        176 + off[1]);
+      bot.yaw = -Math.PI / 2;
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.y = bot.yaw;
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+    });
+
+    this.zPhase = 'break';
+    this.zTimer = 12;
+    this.stats.zombieMatches = 1;
+    const diff = zombieDifficultyById(this.zombieDifficulty);
+    this.banner('🧟 NOITE DOS INFECTADOS',
+      `${diff.icon} ${diff.name} · defenda o Porto Tempestade por ${ZOMBIE_FINAL_WAVE} ondas · Ranqueada não vale aqui`);
+    this.toast(`Você tem ${this.zPoints} pontos — compre nas estações antes da Onda 1!`);
+    this.host.sfx('zombie');
+    this.emitSnapshot();
+  }
+
+  private spawnZombie(kind: ZombieKind): Bot {
+    const stats = zombieStats(kind, Math.max(1, this.zWave), this.zombieDifficulty);
+    const side: 'oeste' | 'leste' = this.rng() > 0.5 ? 'oeste' : 'leste';
+    // bordas do cais (fora das barricadas), evitando a faixa dos contêineres
+    const x = side === 'oeste' ? -173.5 + this.rng() * 2 : -124.5 + this.rng() * 2;
+    const z = this.rng() > 0.35 ? 175 + this.rng() * 10.5 : 164.5 + this.rng() * 3.5;
+    const y = Math.max(this.host.supportHeight(x, 30, z), 0.15);
+    // reaproveita um infectado morto do pool (performance)
+    let bot = this.bots.find((b) => b.zombie && !b.alive);
+    if (!bot) {
+      const fig = this.buildZombieFigure(kind);
+      const chute = buildParachute(0x365314);
+      chute.visible = false;
+      fig.group.add(chute);
+      this.root.add(fig.group);
+      bot = {
+        name: ZOMBIES[kind].name, team: 'enemy',
+        pos: new THREE.Vector3(x, y, z), yaw: side === 'oeste' ? Math.PI / 2 : -Math.PI / 2,
+        hp: stats.hp, shield: 0, alive: true, state: 'ground',
+        target: new THREE.Vector3(-148, 0, 176), weapon: null, skill: 1,
+        ...fig, chute, nameSprite: null,
+        jumpAt: 0, landTime: -30, think: 0, fireCd: 0, burst: 0, reaction: 0,
+        strafeDir: 1, strafeTimer: 0, zonePoint: new THREE.Vector3(-148, 0, 176),
+        combatBot: null, combatPlayer: false, healTimer: 0, vy: 0,
+        grenades: 0, grenadeCd: 0, csCoins: 0, csKills: 0, csDeaths: 0,
+        csShield: 0, walls: 0, wallCd: 0,
+        csWaypoint: new THREE.Vector3(-148, 0, 176),
+        weaponSkin: 'padrao', hasPulse: false, pulseCd: 999,
+        netId: `b${this.netBotCounter++}`,
+      };
+      bot.nameSprite = this.makeNameSprite(bot);
+      this.bots.push(bot);
+      this.attachBotFigure(bot);
+    } else if (bot.zombie !== kind) {
+      // troca o visual do pool para o novo tipo
+      const oldSprite = bot.nameSprite;
+      bot.group.removeFromParent();
+      const fig = this.buildZombieFigure(kind);
+      bot.group = fig.group;
+      bot.legL = fig.legL; bot.legR = fig.legR;
+      bot.armL = fig.armL; bot.armR = fig.armR;
+      bot.weaponMesh = fig.weaponMesh;
+      bot.figure = undefined;
+      bot.gender = fig.group.userData.gender;
+      bot.outfitId = fig.group.userData.outfitId;
+      bot.backpackId = fig.group.userData.backpackId;
+      bot.chute.visible = false;
+      bot.group.add(bot.chute);
+      this.root.add(bot.group);
+      bot.nameSprite = oldSprite && oldSprite.parent ? oldSprite : this.makeNameSprite(bot);
+      if (bot.nameSprite && !bot.nameSprite.parent) bot.group.add(bot.nameSprite);
+    }
+    bot.zombie = kind;
+    bot.name = ZOMBIES[kind].name;
+    bot.team = 'enemy';
+    bot.alive = true;
+    bot.downed = false;
+    bot.hp = stats.hp;
+    bot.zombieMaxHp = stats.hp;
+    bot.zombieSpeed = stats.speed;
+    bot.zombieDamage = stats.damage;
+    bot.zombieBarricadeDamage = stats.barricadeDamage;
+    bot.zombiePoints = stats.points;
+    bot.zombieSide = side;
+    bot.shield = 0;
+    bot.weapon = null;
+    bot.state = 'ground';
+    bot.pos.set(x, y, z);
+    bot.yaw = side === 'oeste' ? Math.PI / 2 : -Math.PI / 2;
+    bot.attackCd = 0.4 + this.rng() * 0.5;
+    bot.spitCd = 1.5 + this.rng() * 2;
+    bot.chargeCd = 5 + this.rng() * 3;
+    bot.chargeState = 'none';
+    bot.chargeTimer = 0;
+    bot.combatBot = null;
+    bot.combatPlayer = false;
+    this.attachBotFigure(bot);
+    bot.group.visible = true;
+    bot.group.rotation.set(kind === 'corredor' ? 0.1 : 0, bot.yaw, 0);
+    bot.group.scale.setScalar(ZOMBIES[kind].scale);
+    bot.group.position.copy(bot.pos);
+    if (bot.nameSprite) {
+      bot.nameSprite.visible = true;
+      bot.nameSprite.position.y = 2.55;
+      this.drawNameSprite(bot, bot.nameSprite);
+    }
+    return bot;
+  }
+
+  private startZombieWave(): void {
+    this.zWave += 1;
+    const plan = zombieWavePlan(this.zWave, this.zombieDifficulty);
+    this.zQueue = plan.total;
+    this.zSpawnTimer = 0.4;
+    this.zPhase = 'wave';
+    const boss = plan.boss;
+    this.banner(
+      boss ? `👹 ONDA ${this.zWave} — CHEFÃO DO CAIS!` : `🧟 ONDA ${this.zWave}`,
+      boss
+        ? 'Ele investe e esmaga barricada — concentrem o fogo!'
+        : `${plan.total} infectados a caminho das barricadas`);
+    this.host.sfx(boss ? 'boss' : 'wave');
+    if (boss) this.spawnZombie('chefao');
+    this.emitSnapshot();
+  }
+
+  private zombieWaveCleared(): void {
+    this.zWavesCleared = Math.max(this.zWavesCleared, this.zWave);
+    this.stats.zombieWaves = this.zWavesCleared;
+    const bonus = 150 + this.zWave * 40;
+    this.addZombiePoints(bonus);
+    for (const bot of this.bots) {
+      if (bot.human) this.addHumanZombiePoints(bot.human, bonus);
+    }
+    // respiro: levanta quem caiu e cura um pouco o esquadrão
+    if (this.playerDowned) this.revivePlayer(90, 'a onda acabou');
+    for (const bot of this.bots) {
+      if (bot.team !== 'ally') continue;
+      if (bot.downed) this.reviveAlly(bot, 90);
+      else if (bot.alive) bot.hp = Math.min(200, bot.hp + 35);
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+    }
+    if (this.zWave >= ZOMBIE_FINAL_WAVE && !this.zEndless) {
+      this.finishZombies(true, false);
+      return;
+    }
+    this.zPhase = 'break';
+    this.zTimer = 15;
+    this.banner(`✅ Onda ${this.zWave} sobrevivida!`,
+      `+${bonus} pontos · 15s para comprar, reparar e curar`);
+    this.host.sfx('victory');
+    this.emitSnapshot();
+  }
+
+  private revivePlayer(hp: number, why: string): void {
+    this.playerDowned = false;
+    this.playerDownTimer = 0;
+    this.hp = hp;
+    this.host.hero.group.rotation.x = 0;
+    this.banner('🆘 Você foi resgatado!', `De volta à luta com ${hp} de vida (${why})`);
+    this.host.sfx('revive');
+    this.emitSnapshot();
+  }
+
+  private reviveAlly(bot: Bot, hp: number): void {
+    bot.group.visible = true;
+    bot.downed = false;
+    bot.downTimer = 0;
+    bot.reviveProgress = 0;
+    bot.hp = hp;
+    bot.alive = true;
+    bot.group.rotation.x = 0;
+    bot.group.position.y = bot.pos.y;
+    if (bot.nameSprite) {
+      bot.nameSprite.visible = true;
+      this.drawNameSprite(bot, bot.nameSprite);
+    }
+  }
+
+  private checkZombieDefeat(): void {
+    if (this.gameMode !== 'zombies' || this.zPhase === 'ended' || this.endSent) return;
+    const standingAllies = this.bots.some((b) => b.team === 'ally' && b.alive && !b.downed);
+    if (this.playerDowned && !standingAllies) {
+      this.finishZombies(false, false);
+    }
+  }
+
+  private finishZombies(won: boolean, quit: boolean): void {
+    if (this.endSent || this.zPhase === 'ended') return;
+    this.stats.zombieKills = this.kills;
+    this.stats.zombieWaves = this.zWavesCleared;
+    this.stats.zombieWins = won ? 1 : 0;
+    if (this.netRole === 'host') {
+      this.stats.onlineMatches = 1;
+      this.stats.onlineWins = won ? 1 : 0;
+      this.netEnded = true;
+    }
+    this.zResult = {
+      won, quit, endless: this.zEndless, difficulty: this.zombieDifficulty,
+      waveReached: Math.max(this.zWave, this.zWavesCleared),
+      wavesCleared: this.zWavesCleared,
+      kills: this.kills, headshots: this.stats.headshots,
+      revives: this.zRevives, downs: this.zDowns,
+      pointsEarned: this.zPointsEarned,
+      stats: { ...this.stats },
+    };
+    if (this.netRole === 'host') this.buildNetZombieResults(won, quit);
+    this.zPhase = 'ended';
+    this.phase = 'ended';
+    this.firing = false;
+    this.scoped = false;
+    this.host.sfx(won ? 'victory' : 'defeat');
+    if (won) {
+      this.banner('🚁 EXTRAÇÃO!', 'Vocês sobreviveram às 10 ondas da Noite dos Infectados!');
+    }
+    this.zEndDelay = quit ? 0.01 : 1.5;
+    this.emitSnapshot();
+  }
+
+  /** Após vencer as 10 ondas: continuar no modo infinito (mesma partida). */
+  continueZombieInfinite(): boolean {
+    if (this.netRole === 'guest') { this.pendingActions.push('continue-infinite'); return true; }
+    if (this.gameMode !== 'zombies' || !this.zResult?.won || this.zEndless) return false;
+    this.zEndless = true;
+    this.zResult = null;
+    this.netEndResults.clear();
+    this.netEnded = false;
+    this.zEndDelay = -1;
+    this.endSent = false;
+    this.phase = 'ground';
+    this.zPhase = 'break';
+    this.zTimer = 15;
+    this.hp = Math.max(this.hp, 120);
+    this.banner('♾️ MODO INFINITO', 'As ondas continuam cada vez piores. Boa sorte!');
+    this.host.sfx('wave');
+    this.emitSnapshot();
+    return true;
+  }
+
+  private updateZombieMode(dt: number): void {
+    if (this.zEndDelay > 0) {
+      this.zEndDelay -= dt;
+      if (this.zEndDelay <= 0 && this.zResult && !this.endSent) {
+        this.endSent = true;
+        this.host.onZombieEnd?.(this.zResult);
+      }
+    }
+    if (this.zPhase === 'ended') return;
+
+    // jogador derrubado: temporizador de sangramento
+    if (this.playerDowned) {
+      this.playerDownTimer -= dt;
+      if (this.playerDownTimer <= 0) {
+        const standing = this.bots.some((b) => b.team === 'ally' && b.alive && !b.downed);
+        if (this.netRole === 'host' && standing) {
+          this.playerDownTimer = 0; // espera o resgate dos amigos
+        } else {
+          this.finishZombies(false, false);
+          return;
+        }
+      }
+    }
+
+    // resgate manual (segurar botão perto de aliado caído)
+    this.updatePlayerRevive(dt);
+    // reparo de barricada (segurar botão perto)
+    this.updateRepair(dt);
+    // ácido do cuspidor
+    this.updateAcid(dt);
+
+    if (this.zPhase === 'break') {
+      this.zTimer -= dt;
+      if (this.zTimer <= 0) this.startZombieWave();
+      return;
+    }
+    // onda em andamento: nascimento com teto simultâneo
+    const aliveZombies = this.bots.filter((b) => b.zombie && b.alive).length;
+    const plan = zombieWavePlan(this.zWave, this.zombieDifficulty);
+    if (this.zQueue > 0) {
+      this.zSpawnTimer -= dt;
+      if (this.zSpawnTimer <= 0 && aliveZombies < plan.maxAlive) {
+        this.zSpawnTimer = plan.spawnInterval;
+        this.zQueue -= 1;
+        this.spawnZombie(rollZombieKind(this.zWave, this.rng));
+      }
+    } else if (aliveZombies === 0) {
+      this.zombieWaveCleared();
+    }
+  }
+
+  private nearestDownedAlly(): Bot | null {
+    let best: Bot | null = null;
+    let bestDist = 3.6;
+    for (const bot of this.bots) {
+      if (bot.team !== 'ally' || !bot.alive || !bot.downed) continue;
+      const dist = bot.pos.distanceTo(this.playerPos);
+      if (dist < bestDist) { bestDist = dist; best = bot; }
+    }
+    return best;
+  }
+
+  /** Segurar o botão de resgate perto de um aliado caído. */
+  setReviving(on: boolean): void {
+    this.reviveHeld = on;
+    if (this.netRole === 'guest') return;
+    if (!on) this.playerReviveProgress = 0;
+  }
+
+  private updatePlayerRevive(dt: number): void {
+    if (!this.reviveHeld || this.playerDowned || this.hp <= 0) {
+      this.playerReviveProgress = Math.max(0, this.playerReviveProgress - dt * 0.5);
+      return;
+    }
+    const target = this.nearestDownedAlly();
+    if (!target) {
+      this.playerReviveProgress = 0;
+      return;
+    }
+    this.firing = false;
+    this.playerReviveProgress += dt / ZOMBIE_REVIVE_SECONDS;
+    if (this.playerReviveProgress >= 1) {
+      this.playerReviveProgress = 0;
+      this.zRevives += 1;
+      this.stats.zombieRevives = this.zRevives;
+      this.addZombiePoints(150);
+      this.reviveAlly(target, 90);
+      this.feed(`🆘 ${this.nickname} resgatou ${target.name} (+150 pontos)`);
+      this.host.sfx('revive');
+      this.emitSnapshot();
+    }
+  }
+
+  private nearestBarricade(maxDist = 4.2): (typeof this.barricades)[number] | null {
+    let best: (typeof this.barricades)[number] | null = null;
+    let bestDist = maxDist;
+    for (const bar of this.barricades) {
+      const dist = Math.hypot(this.playerPos.x - bar.x, this.playerPos.z - clamp(this.playerPos.z, bar.z - 10, bar.z + 10));
+      if (dist < bestDist) { bestDist = dist; best = bar; }
+    }
+    return best;
+  }
+
+  /** Segurar o botão de reparo perto da barricada. */
+  setRepairing(on: boolean): void {
+    this.repairHeld = on;
+    if (this.netRole === 'guest') return;
+    if (!on) this.repairPointAcc = 0;
+  }
+
+  private updateRepair(dt: number): void {
+    if (!this.repairHeld || this.playerDowned || this.hp <= 0) return;
+    const bar = this.nearestBarricade();
+    if (!bar || bar.hp >= bar.maxHp) return;
+    this.firing = false;
+    const before = bar.hp;
+    bar.hp = Math.min(bar.maxHp, bar.hp + 110 * dt);
+    const frac = bar.hp / bar.maxHp;
+    bar.mesh.scale.y = 0.35 + 0.65 * frac;
+    bar.mesh.rotation.z = (1 - frac) * 0.05;
+    if (!bar.alive && bar.hp >= 200) {
+      bar.alive = true;
+      if (!this.arenaWalls.includes(bar.aabb)) this.arenaWalls.push(bar.aabb);
+      this.toast(`🪵 Barricada ${bar.side} reconstruída!`);
+      this.host.sfx('revive');
+    }
+    this.repairPointAcc += dt;
+    if (this.repairPointAcc >= 1 && bar.hp > before) {
+      this.repairPointAcc = 0;
+      this.addZombiePoints(ZOMBIE_REPAIR_POINTS);
+      this.toast(`🔨 Reparando barricada ${bar.side} · +${ZOMBIE_REPAIR_POINTS} pontos`);
+    }
+    this.emitSnapshot();
+  }
+
+  private nearestStation(): (typeof this.zStations)[number] | null {
+    let best: (typeof this.zStations)[number] | null = null;
+    let bestDist = 4.6;
+    for (const st of this.zStations) {
+      const dist = Math.hypot(this.playerPos.x - st.x, this.playerPos.z - st.z);
+      if (dist < bestDist) { bestDist = dist; best = st; }
+    }
+    return best;
+  }
+
+  /** Compra nas estações com pontos da noite. Retorna true se comprou. */
+  zombieBuy(id: ZombieShopItemId): boolean {
+    if (this.netRole === 'guest') { this.pendingBuys.push(id); return true; }
+    if (this.gameMode !== 'zombies' || this.zPhase === 'ended' || this.playerDowned) return false;
+    const item = zombieShopItem(id);
+    const station = this.nearestStation();
+    if (!station || station.id !== item.station) {
+      const where = this.zStations.find((st) => st.id === item.station);
+      this.toast(`Vá até a ${where?.label ?? 'estação'} para comprar ${item.name}`);
+      return false;
+    }
+    if (this.zPoints < item.price) {
+      this.toast(`Sem pontos para ${item.name} (${item.price} pts · você tem ${this.zPoints})`);
+      return false;
+    }
+    if (!this.applyZombiePurchase(id)) return false;
+    this.zPoints -= item.price;
+    this.host.sfx('buy');
+    this.emitSnapshot();
+    return true;
+  }
+
+  private applyZombiePurchase(id: ZombieShopItemId): boolean {
+    const item = zombieShopItem(id);
+    if (item.kind === 'mystery') {
+      const rolled = rollMystery(this.rng);
+      const rolledItem = zombieShopItem(rolled);
+      const ok = this.applyZombiePurchase(rolled);
+      this.banner('🎁 Caixa Surpresa!', ok
+        ? `Veio ${rolledItem.icon} ${rolledItem.name}!`
+        : `Veio ${rolledItem.icon} ${rolledItem.name} (já tinha — virou munição)`);
+      if (!ok) this.applyZombiePurchase('ammo');
+      return true;
+    }
+    if (item.kind === 'weapon') {
+      const wid = id as WeaponId;
+      const owned = this.slots.find((sl) => sl?.id === wid);
+      if (owned) {
+        owned.ammo = magazineCapacity(wid, owned.attachments);
+        owned.reserve += WEAPONS[wid].magazine * 4;
+        this.toast(`${item.name}: munição cheia!`);
+        return true;
+      }
+      const fresh: WeaponSlot = {
+        id: wid, ammo: WEAPONS[wid].magazine,
+        reserve: WEAPONS[wid].magazine * 6, attachments: [],
+      };
+      if (wid === 'pistola' || !this.slots[1]) {
+        this.slots[1] = fresh;
+        this.activeSlot = 1;
+      } else {
+        this.slots[0] = fresh;
+        this.activeSlot = 0;
+      }
+      this.refreshPlayerWeapon();
+      this.toast(`${item.icon} ${item.name} equipada!`);
+      return true;
+    }
+    if (item.kind === 'attachment') {
+      const slot = this.slots[0] ?? this.slots[this.activeSlot];
+      if (!slot) { this.toast('Compre uma arma antes do acessório.'); return false; }
+      if (slot.attachments.includes(id as AttachmentId)) {
+        this.toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
+        return false;
+      }
+      slot.attachments.push(id as AttachmentId);
+      if (id === 'mag') slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+      this.toast(`${item.icon} ${item.name} instalada!`);
+      return true;
+    }
+    if (id === 'ammo') {
+      let any = false;
+      for (const slot of this.slots) {
+        if (slot) { slot.reserve += WEAPONS[slot.id].magazine * 4; any = true; }
+      }
+      if (!any) { this.toast('Sem arma para municiar.'); return false; }
+      this.toast('🧰 Munição cheia!');
+      return true;
+    }
+    if (id === 'medkit') {
+      if (this.medkits >= 4) { this.toast('Máximo de 4 kits.'); return false; }
+      this.medkits += 1;
+    } else if (id === 'vest') {
+      if (this.shield >= 100) { this.toast('Colete já cheio.'); return false; }
+      this.shield = 100;
+    } else if (id === 'grenade') {
+      if (this.grenades >= 4) { this.toast('Máximo de 4 granadas.'); return false; }
+      this.grenades += 1;
+    } else if (id === 'wall') {
+      if (this.wallItems >= 4) { this.toast('Máximo de 4 paredes.'); return false; }
+      this.wallItems += 1;
+    }
+    this.toast(`${item.icon} ${item.name} comprado por ${item.price} pts`);
+    return true;
+  }
+
+  private updateAcid(dt: number): void {
+    for (let i = this.acidProjectiles.length - 1; i >= 0; i--) {
+      const pr = this.acidProjectiles[i];
+      pr.vel.y -= 18 * dt;
+      pr.pos.addScaledVector(pr.vel, dt);
+      pr.mesh.position.copy(pr.pos);
+      const groundY = Math.max(getTerrainHeight(pr.pos.x, pr.pos.z), 0.15);
+      let hit = pr.pos.y <= groundY + 0.15;
+      if (!hit && !this.playerDowned && this.hp > 0
+        && pr.pos.distanceTo(this.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0))) < 1.1) {
+        hit = true;
+      }
+      if (!hit) {
+        for (const ally of this.bots) {
+          if (ally.team !== 'ally' || !ally.alive || ally.downed) continue;
+          if (pr.pos.distanceTo(ally.pos.clone().add(new THREE.Vector3(0, 1.1, 0))) < 1.1) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (!hit) continue;
+      pr.mesh.removeFromParent();
+      this.acidProjectiles.splice(i, 1);
+      // respingo ácido: dano em área pequena nos sobreviventes e barricada
+      const dmg = (pr.owner.zombieDamage ?? 9) * 2.2;
+      this.explosionEffect(pr.pos, false);
+      this.host.sfx('zombie');
+      if (!this.playerDowned && this.hp > 0) {
+        const dist = pr.pos.distanceTo(this.playerPos.clone().add(new THREE.Vector3(0, 1, 0)));
+        if (dist < 3.4) this.damagePlayer(dmg * (1 - dist / 4.5), 'Cuspidor Ácido', pr.pos);
+      }
+      for (const ally of [...this.bots]) {
+        if (ally.team !== 'ally' || !ally.alive || ally.downed) continue;
+        const dist = pr.pos.distanceTo(ally.pos.clone().add(new THREE.Vector3(0, 1, 0)));
+        if (dist < 3.4) this.damageBot(ally, dmg * (1 - dist / 4.5), false, false, 'Cuspidor Ácido');
+      }
+      for (const bar of this.barricades) {
+        const dist = Math.hypot(bar.x - pr.pos.x, bar.z - pr.pos.z);
+        if (dist < 3.4) this.damageBarricade(bar, dmg * 0.8);
+      }
+    }
+  }
+
+  private standingSurvivors(): Array<{ pos: THREE.Vector3; bot: Bot | null }> {
+    const list: Array<{ pos: THREE.Vector3; bot: Bot | null }> = [];
+    if (!this.playerDowned && this.hp > 0) list.push({ pos: this.playerPos, bot: null });
+    for (const bot of this.bots) {
+      if (bot.team === 'ally' && bot.alive && !bot.downed) list.push({ pos: bot.pos, bot });
+    }
+    return list;
+  }
+
+  private updateZombieActor(bot: Bot, dt: number, t: number): void {
+    if (bot.zombie) this.updateZombie(bot, dt, t);
+    else this.updateAllyCoop(bot, dt, t);
+  }
+
+  private moveActor(
+    bot: Bot, dest: THREE.Vector3, speed: number, dt: number,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+  ): number {
+    const to = dest.clone().sub(bot.pos);
+    to.y = 0;
+    const dist = to.length();
+    if (dist < 0.6) return 0;
+    to.normalize();
+    bot.pos.x = clamp(bot.pos.x + to.x * speed * dt, bounds.minX, bounds.maxX);
+    bot.pos.z = clamp(bot.pos.z + to.z * speed * dt, bounds.minZ, bounds.maxZ);
+    this.collideSolid(bot.pos);
+    this.collideIce(bot.pos);
+    bot.yaw = Math.atan2(to.x, to.z);
+    return 1;
+  }
+
+  private syncActorVisual(bot: Bot, moving: number, t: number, armsForward = false): void {
+    const support = Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+    bot.pos.y = lerp(bot.pos.y, support, Math.min(1, 0.25));
+    if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.y = bot.yaw;
+    if (!bot.downed) bot.group.rotation.x = bot.zombie === 'corredor' ? 0.1 : 0;
+    const swing = Math.sin(t * (bot.zombie === 'corredor' ? 13 : 8) + bot.pos.x * 2) * 0.55 * moving;
+    bot.legL.rotation.x = swing;
+    bot.legR.rotation.x = -swing;
+    if (armsForward) {
+      bot.armL.rotation.x = -1.45 + Math.sin(t * 3 + bot.pos.z) * 0.12;
+      bot.armR.rotation.x = -1.35 + Math.cos(t * 2.6 + bot.pos.x) * 0.12;
+    } else {
+      bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
+      bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
+    }
+    this.poseBot(bot, t, moving, bot.weapon && !armsForward ? 1 : 0);
+  }
+
+  private updateAllyCoop(bot: Bot, dt: number, t: number): void {
+    const bounds = { minX: -161, maxX: -135, minZ: 165, maxZ: 187 };
+    bot.fireCd = Math.max(0, bot.fireCd - dt);
+    bot.grenadeCd = Math.max(0, bot.grenadeCd - dt);
+    if (bot.downed) {
+      bot.downTimer = (bot.downTimer ?? ZOMBIE_DOWN_SECONDS) - dt;
+      if ((bot.downTimer ?? 0) <= 0 && bot.alive) {
+        bot.alive = false;
+        bot.group.visible = false;
+        this.feed(`💀 ${bot.name} não resistiu...`);
+        this.checkZombieDefeat();
+      }
+      return;
+    }
+    // alvo de resgate: jogador caído primeiro, depois aliado caído
+    let rescuePos: THREE.Vector3 | null = null;
+    let rescueBot: Bot | null = null;
+    if (this.playerDowned) {
+      rescuePos = this.playerPos;
+    } else {
+      const downed = this.bots.find((b) => b.team === 'ally' && b.alive && b.downed);
+      if (downed) { rescuePos = downed.pos; rescueBot = downed; }
+    }
+    if (rescuePos) {
+      // só o aliado em pé mais perto resgata; os outros cobrem
+      // (humano conectado resgata manualmente, não entra na fila da IA)
+      const standing = this.bots.filter((b) => b.team === 'ally' && b.alive && !b.downed
+        && !(b.human && b.human.connected));
+      const nearest = standing.sort((a, b) =>
+        a.pos.distanceTo(rescuePos!) - b.pos.distanceTo(rescuePos!))[0];
+      if (nearest === bot) {
+        const dist = bot.pos.distanceTo(rescuePos);
+        if (dist > 2.6) {
+          const moving = this.moveActor(bot, rescuePos, 8.2, dt, bounds);
+          this.syncActorVisual(bot, moving, t);
+          bot.reviveProgress = 0;
+          return;
+        }
+        bot.yaw = Math.atan2(rescuePos.x - bot.pos.x, rescuePos.z - bot.pos.z);
+        bot.reviveProgress = (bot.reviveProgress ?? 0) + dt / ZOMBIE_REVIVE_SECONDS;
+        this.syncActorVisual(bot, 0, t);
+        if (bot.reviveProgress >= 1) {
+          bot.reviveProgress = 0;
+          this.zRevives += 1;
+          this.stats.zombieRevives = this.zRevives;
+          if (rescueBot) {
+            this.reviveAlly(rescueBot, 90);
+            this.feed(`🆘 ${bot.name} resgatou ${rescueBot.name}`);
+          } else {
+            this.revivePlayer(90, `${bot.name} te levantou`);
+          }
+          this.host.sfx('revive');
+        }
+        return;
+      }
+    }
+    // combate: infectado mais perto com linha de visão
+    bot.think -= dt;
+    if (bot.think <= 0) {
+      bot.think = 0.3 + this.rng() * 0.25;
+      bot.combatBot = null;
+      let bestDist = 78;
+      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+      for (const z of this.bots) {
+        if (!z.zombie || !z.alive) continue;
+        const dist = bot.pos.distanceTo(z.pos);
+        if (dist >= bestDist) continue;
+        if (this.segmentBlocked(chest, z.pos.clone().add(new THREE.Vector3(0, 1.2 * z.group.scale.x, 0)))) continue;
+        bestDist = dist;
+        bot.combatBot = z;
+      }
+      if (bot.combatBot && bot.reaction <= 0) bot.reaction = 0.35 + this.rng() * 0.4;
+      if (!bot.combatBot) bot.reaction = 0;
+    }
+    // cura lenta fora de perigo / entre ondas
+    const nearestZombieDist = Math.min(
+      ...this.bots.filter((b) => b.zombie && b.alive).map((b) => b.pos.distanceTo(bot.pos)),
+      999,
+    );
+    if (bot.hp < 150 && nearestZombieDist > 16) {
+      bot.hp = Math.min(200, bot.hp + 10 * dt);
+      if (bot.nameSprite && Math.floor(t * 2) !== Math.floor((t - dt) * 2)) {
+        this.drawNameSprite(bot, bot.nameSprite);
+      }
+    }
+    let dest: THREE.Vector3;
+    let speed = 6.8;
+    if (bot.combatBot?.alive) {
+      const z = bot.combatBot;
+      const dist = bot.pos.distanceTo(z.pos);
+      bot.yaw = Math.atan2(z.pos.x - bot.pos.x, z.pos.z - bot.pos.z);
+      if (dist < 9 || bot.hp < 55) {
+        // recua para o centro da defesa mantendo fogo
+        dest = new THREE.Vector3(-148, 0, 176);
+        speed = 7.4;
+      } else if (dist > 30) {
+        dest = z.pos;
+      } else {
+        bot.strafeTimer -= dt;
+        if (bot.strafeTimer <= 0) {
+          bot.strafeTimer = 0.8 + this.rng();
+          if (this.rng() > 0.45) bot.strafeDir *= -1;
+        }
+        const side = new THREE.Vector3(z.pos.z - bot.pos.z, 0, -(z.pos.x - bot.pos.x))
+          .normalize().multiplyScalar(bot.strafeDir * 6);
+        dest = bot.pos.clone().add(side);
+        speed = 4.6;
+      }
+      this.botShoot(bot, dt);
+    } else {
+      const idx = this.bots.filter((b) => b.team === 'ally').indexOf(bot);
+      const posts: Array<[number, number]> = [[-156, 171], [-140, 181], [-148, 176]];
+      const post = posts[idx % posts.length];
+      dest = new THREE.Vector3(post[0], 0, post[1]);
+      if (bot.pos.distanceTo(dest) < 2.5) {
+        // vigia a barricada mais próxima
+        const gateX = idx === 1 ? -134 : -162;
+        bot.yaw = Math.atan2(gateX - bot.pos.x, 0);
+        this.syncActorVisual(bot, 0, t);
+        return;
+      }
+    }
+    const moving = this.moveActor(bot, dest, speed, dt, bounds);
+    if (bot.combatBot?.alive) {
+      bot.yaw = Math.atan2(bot.combatBot.pos.x - bot.pos.x, bot.combatBot.pos.z - bot.pos.z);
+    }
+    this.syncActorVisual(bot, moving, t);
+  }
+
+  private zombieAttack(bot: Bot, targetBot: Bot | null): void {
+    const dmg = bot.zombieDamage ?? ZOMBIES[bot.zombie ?? 'comum'].damage;
+    this.host.sfx('zombie');
+    if (targetBot) {
+      this.damageBot(targetBot, dmg, false, false, bot.name);
+    } else {
+      this.damagePlayer(dmg, bot.name, bot.pos);
+    }
+  }
+
+  private updateZombie(bot: Bot, dt: number, t: number): void {
+    const bounds = { minX: -184, maxX: -112, minZ: 160, maxZ: 192 };
+    const def = ZOMBIES[bot.zombie ?? 'comum'];
+    bot.attackCd = Math.max(0, (bot.attackCd ?? 0) - dt);
+    bot.spitCd = Math.max(0, (bot.spitCd ?? 0) - dt);
+    const speed = bot.zombieSpeed ?? def.speed;
+
+    // chefão: investida telegrafada + pancada em área
+    if (bot.zombie === 'chefao' && bot.chargeState && bot.chargeState !== 'none') {
+      bot.chargeTimer = (bot.chargeTimer ?? 0) - dt;
+      if (bot.chargeState === 'telegraph') {
+        this.syncActorVisual(bot, 0, t, true);
+        if (bot.chargeTimer <= 0) {
+          bot.chargeState = 'dash';
+          bot.chargeTimer = 0.75;
+          this.host.sfx('boss');
+        }
+        return;
+      }
+      // dash
+      const dir = bot.chargeDir ?? new THREE.Vector3(1, 0, 0);
+      bot.pos.x = clamp(bot.pos.x + dir.x * 13.5 * dt, bounds.minX, bounds.maxX);
+      bot.pos.z = clamp(bot.pos.z + dir.z * 13.5 * dt, bounds.minZ, bounds.maxZ);
+      this.collideSolid(bot.pos);
+      this.collideIce(bot.pos);
+      bot.yaw = Math.atan2(dir.x, dir.z);
+      this.syncActorVisual(bot, 1, t, true);
+      const survivors = this.standingSurvivors();
+      const close = survivors.find((sv) => sv.pos.distanceTo(bot.pos) < 3.4);
+      const bar = this.barricades.find((b) => b.alive
+        && Math.hypot(bot.pos.x - b.x, bot.pos.z - clamp(bot.pos.z, b.z - 10, b.z + 10)) < 3);
+      if (close || bar || bot.chargeTimer <= 0) {
+        bot.chargeState = 'none';
+        bot.chargeCd = 6.5;
+        this.explosionEffect(bot.pos.clone(), false);
+        this.host.sfx('explosion');
+        this.banner('👹 PANCADA DO CHEFÃO!', 'Saia de perto quando ele preparar a investida');
+        for (const sv of survivors) {
+          if (sv.pos.distanceTo(bot.pos) < 5.2) {
+            if (sv.bot) this.damageBot(sv.bot, 38, false, false, bot.name);
+            else this.damagePlayer(38, bot.name, bot.pos);
+          }
+        }
+        if (bar) this.damageBarricade(bar, 160);
+      }
+      return;
+    }
+    if (bot.zombie === 'chefao') {
+      bot.chargeCd = Math.max(0, (bot.chargeCd ?? 0) - dt);
+      const survivors = this.standingSurvivors();
+      const target = survivors.sort((a, b) => a.pos.distanceTo(bot.pos) - b.pos.distanceTo(bot.pos))[0];
+      const inside = bot.pos.x > -162 && bot.pos.x < -134;
+      if (bot.chargeCd <= 0 && target && inside) {
+        const dist = target.pos.distanceTo(bot.pos);
+        if (dist > 7 && dist < 24) {
+          bot.chargeState = 'telegraph';
+          bot.chargeTimer = 0.75;
+          bot.chargeDir = target.pos.clone().sub(bot.pos).setY(0).normalize();
+          bot.yaw = Math.atan2(bot.chargeDir.x, bot.chargeDir.z);
+          this.toast('👹 O Chefão vai investir — saia da frente!');
+          this.host.sfx('boss');
+          this.syncActorVisual(bot, 0, t, true);
+          return;
+        }
+      }
+    }
+
+    // barricada no caminho? ataca ela primeiro
+    const bar = this.barricades.find((b) => b.side === bot.zombieSide);
+    const outside = bar && (bar.side === 'oeste' ? bot.pos.x < bar.x - 0.8 : bot.pos.x > bar.x + 0.8);
+    if (bar && bar.alive && outside) {
+      const gatePoint = new THREE.Vector3(
+        bar.x + (bar.side === 'oeste' ? -1.7 : 1.7), 0,
+        clamp(bot.pos.z, bar.z - 9, bar.z + 9));
+      const dist = Math.hypot(bot.pos.x - gatePoint.x, bot.pos.z - gatePoint.z);
+      if (dist < 1.6) {
+        bot.yaw = Math.atan2(bar.x - bot.pos.x, 0);
+        this.syncActorVisual(bot, 0, t, true);
+        if (bot.attackCd <= 0) {
+          bot.attackCd = def.attackCooldown;
+          this.damageBarricade(bar, bot.zombieBarricadeDamage ?? def.barricadeDamage);
+          this.host.sfx('zombie');
+        }
+        return;
+      }
+      const moving = this.moveActor(bot, gatePoint, speed, dt, bounds);
+      this.separateZombie(bot, dt);
+      this.syncActorVisual(bot, moving, t, true);
+      return;
+    }
+
+    // dentro da defesa: caça o sobrevivente em pé mais perto
+    const survivors = this.standingSurvivors();
+    if (survivors.length === 0) {
+      this.syncActorVisual(bot, 0, t, true);
+      return;
+    }
+    const target = survivors.sort((a, b) => a.pos.distanceTo(bot.pos) - b.pos.distanceTo(bot.pos))[0];
+    const dist = bot.pos.distanceTo(target.pos);
+    bot.yaw = Math.atan2(target.pos.x - bot.pos.x, target.pos.z - bot.pos.z);
+
+    if (bot.zombie === 'cuspidor') {
+      if (dist >= 11 && dist <= 21) {
+        this.syncActorVisual(bot, 0, t, true);
+        if (bot.spitCd <= 0) {
+          bot.spitCd = def.attackCooldown + this.rng() * 0.8;
+          const origin = bot.pos.clone().add(new THREE.Vector3(0, 1.7 * bot.group.scale.x, 0));
+          const aim = target.pos.clone().add(new THREE.Vector3(
+            (this.rng() - 0.5) * 2.4, 1, (this.rng() - 0.5) * 2.4));
+          const flight = Math.max(0.7, dist / 17);
+          const vel = aim.clone().sub(origin).divideScalar(flight);
+          vel.y = 0.5 * 18 * flight + (aim.y - origin.y) / flight;
+          const mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.24, 12, 10),
+            new THREE.MeshStandardMaterial({
+              color: 0xa3e635, emissive: 0x4d7c0f, emissiveIntensity: 0.9, roughness: 0.3,
+            }),
+          );
+          mesh.position.copy(origin);
+          this.root.add(mesh);
+          this.acidProjectiles.push({ pos: origin.clone(), vel, mesh, owner: bot });
+          this.host.sfx('zombie');
+        }
+        return;
+      }
+      if (dist < 9) {
+        const away = bot.pos.clone().add(bot.pos.clone().sub(target.pos).setY(0).normalize().multiplyScalar(8));
+        const moving = this.moveActor(bot, away, speed, dt, bounds);
+        bot.yaw = Math.atan2(target.pos.x - bot.pos.x, target.pos.z - bot.pos.z);
+        this.syncActorVisual(bot, moving, t, true);
+        return;
+      }
+    }
+
+    if (dist <= Math.min(def.attackRange, 2.6 * def.scale)) {
+      this.syncActorVisual(bot, 0, t, true);
+      if (bot.attackCd <= 0) {
+        bot.attackCd = def.attackCooldown;
+        this.zombieAttack(bot, target.bot);
+      }
+      return;
+    }
+    const moving = this.moveActor(bot, target.pos, speed, dt, bounds);
+    this.separateZombie(bot, dt);
+    this.syncActorVisual(bot, moving, t, true);
+  }
+
+  /** Empurra infectados para não empilharem no mesmo ponto. */
+  private separateZombie(bot: Bot, dt: number): void {
+    for (const other of this.bots) {
+      if (other === bot || !other.zombie || !other.alive) continue;
+      const dx = bot.pos.x - other.pos.x;
+      const dz = bot.pos.z - other.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0.01 && d2 < 1.44) {
+        const d = Math.sqrt(d2);
+        bot.pos.x += (dx / d) * (1.2 - d) * dt * 2.2;
+        bot.pos.z += (dz / d) * (1.2 - d) * dt * 2.2;
+      }
+    }
+  }
+
+  /* ================= snapshot p/ HUD ================= */
+  snapshot(): MatchSnapshot {
+    if (this.netRole === 'guest' && this.mirrorState) return this.mirrorSnapshot();
+    const groundY = Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0);
+    const near = this.nearestLoot();
+    const z = this.zone;
+    const zoneSecs = Math.max(0, Math.ceil(z.timer));
+    const zoneClock = `${Math.floor(zoneSecs / 60)}:${String(zoneSecs % 60).padStart(2, '0')}`;
+    const zoneDist = Math.max(0, Math.round(
+      Math.hypot(this.playerPos.x - z.tx, this.playerPos.z - z.tz) - z.tradius));
+    const zoneLabel = !z.active
+      ? '🌀 Zona em breve'
+      : z.shrinking
+        ? `⚠️ Zona encolhendo! ${zoneClock}${zoneDist > 0 ? ` · ${zoneDist}m` : ''}`
+        : `🌀 Fecha em ${zoneClock}${zoneDist > 0 ? ` · ${zoneDist}m até a zona` : ' · você está dentro'}`;
+    return {
+      phase: this.phase,
+      prepLeft: Math.max(0, this.prepLeft),
+      altitude: Math.max(0, Math.round(this.playerPos.y - groundY)),
+      alive: this.gameMode === 'zombies'
+        ? this.standingSurvivors().length
+        : this.aliveCount(),
+      total: this.gameMode === 'cs' ? 8 : this.gameMode === 'training' ? 1
+        : this.gameMode === 'zombies' ? 4 : TOTAL_PLAYERS,
+      kills: this.kills,
+      hp: Math.max(0, Math.round(this.hp)),
+      shield: Math.max(0, Math.round(this.shield)),
+      medkits: this.medkits,
+      coins: this.coinsCollected,
+      slots: this.slots.map((s) => (s
+        ? {
+            icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
+            reserve: s.reserve, attachments: [...(s.attachments ?? [])],
+            skin: this.weaponSkins[s.id] ?? 'padrao',
+            skinName: weaponSkinById(this.weaponSkins[s.id]).name,
+          }
+        : null)),
+      activeSlot: this.activeSlot,
+      reloading: this.reloadLeft > 0,
+      scoped: this.scoped,
+      scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
+      scopeLabel: scopeLabel(this.slots[this.activeSlot]?.attachments ?? []),
+      reticle: this.slots[this.activeSlot]
+        ? reticleFor(this.slots[this.activeSlot]!.id, this.slots[this.activeSlot]!.attachments ?? [])
+        : 'cross',
+      wallRechargeLeft: this.wallItems >= WALL_MAX_CARRIED
+        ? 0 : Math.max(0, Math.ceil(WALL_RECHARGE_SECONDS - this.wallRechargeT)),
+      stance: this.stance,
+      healing: this.healLeft > 0,
+      swimming: this.swimming,
+      underwater: this.underwater,
+      oxygen: Math.round(this.oxygen),
+      prompt: near ? this.lootLabel(near) : null,
+      player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.yaw },
+      zone: {
+        x: z.x, z: z.z, radius: z.radius, tx: z.tx, tz: z.tz, tradius: z.tradius,
+        timer: Math.max(0, z.timer), label: zoneLabel,
+        outside: z.active && Math.hypot(this.playerPos.x - z.x, this.playerPos.z - z.z) > z.radius,
+      },
+      airdrop: this.airdrop?.spawned
+        ? { x: this.airdrop.pos.x, z: this.airdrop.pos.z, landed: this.airdrop.landed }
+        : null,
+      shots: this.recentShots.filter((s) => this.time - s.t < 2.5),
+      allies: this.bots
+        .filter((b) => b.alive && b.team === 'ally')
+        .map((b) => ({
+          x: b.pos.x, z: b.pos.z, name: b.name,
+          hp: Math.max(0, Math.round(b.hp)), downed: Boolean(b.downed),
+        })),
+      grenades: this.grenades,
+      walls: this.wallItems,
+      context: this.contextAction(),
+      driving: this.driving
+        ? {
+            name: this.driving.def.name, kind: this.driving.def.kind,
+            speedKmh: Math.round(Math.abs(this.driving.speed) * 3.6),
+            hp: Math.max(0, Math.round(this.driving.hp)), maxHp: this.driving.maxHp,
+            skin: this.vehicleSkinId, skinName: vehicleSkinById(this.vehicleSkinId).name,
+          }
+        : null,
+      ziplining: this.ziplineRide !== null,
+      vehicles: this.gameMode === 'br' ? this.vehicles
+        .filter((v) => v.def.kind !== 'helicopter')
+        .map((v) => ({ x: v.x, z: v.z, kind: v.def.kind, destroyed: v.destroyed })) : [],
+      gameMode: this.gameMode,
+      brMap: { id: this.brMap.id, name: this.brMap.name, pois: POIS.map((p) => ({ name: p.name, x: p.x, z: p.z })) },
+      cs: this.gameMode === 'cs' ? {
+        round: this.csRound, scoreUs: this.csScoreUs, scoreThem: this.csScoreThem,
+        phase: this.csPhase, timer: Math.max(0, this.csTimer),
+        coins: this.csCoins, deaths: this.csDeaths,
+        aliveUs: (this.hp > 0 ? 1 : 0) + this.bots.filter((b) => b.alive && b.team === 'ally').length,
+        barrierActive: this.csBarrierActive,
+        aliveThem: this.bots.filter((b) => b.alive && b.team === 'enemy').length,
+        vest: this.csVest,
+        ownedAttachments: this.slots.flatMap((sl) => sl?.attachments ?? []),
+        mapId: this.csMap.id, mapName: this.csMap.name,
+      } : null,
+      training: this.gameMode === 'training' ? {
+        score: this.training.score, hits: this.training.hits, shots: this.training.shots,
+        headshots: this.training.headshots,
+        accuracy: trainingAccuracy(Math.min(this.training.hits, this.training.shots), this.training.shots),
+        challengeActive: this.training.challengeActive,
+        challengeLeft: Math.max(0, this.training.challengeLeft),
+        challengeDuration: this.training.challengeDuration,
+        attachments: [...(this.slots[this.activeSlot]?.attachments ?? [])],
+      } : null,
+      ranked: this.ranked,
+      clanTag: this.clanTag,
+      ability: this.character.activeAbility ? {
+        icon: this.character.activeAbility.icon,
+        name: this.character.activeAbility.name,
+        cooldownLeft: Math.ceil(this.abilityCd),
+        cooldown: this.character.activeAbility.cooldown,
+        activeLeft: Math.ceil(this.pulseLeft),
+      } : null,
+      revealed: this.revealedEnemies().map((b) => ({
+        x: b.pos.x, z: b.pos.z, name: b.name, hp: Math.max(0, Math.round(b.hp)),
+      })),
+      online: this.netInfo,
+      zombie: this.gameMode === 'zombies' ? this.zombieSnapshot() : null,
+    };
+  }
+
+  private zombieSnapshot(): NonNullable<MatchSnapshot['zombie']> {
+    const aliveZombies = this.bots.filter((b) => b.zombie && b.alive);
+    const boss = aliveZombies.find((b) => b.zombie === 'chefao');
+    const station = this.nearestStation();
+    const bar = this.nearestBarricade();
+    const downedAlly = this.nearestDownedAlly();
+    return {
+      phase: this.zPhase,
+      wave: Math.max(1, this.zWave),
+      timer: Math.max(0, this.zTimer),
+      remaining: this.zQueue + aliveZombies.length,
+      aliveZombies: aliveZombies.length,
+      points: this.zPoints,
+      pointsEarned: this.zPointsEarned,
+      difficulty: this.zombieDifficulty,
+      difficultyName: zombieDifficultyById(this.zombieDifficulty).name,
+      endless: this.zEndless,
+      playerDowned: this.playerDowned,
+      downTimer: Math.max(0, this.playerDownTimer),
+      reviveProgress: downedAlly
+        ? Math.max(this.playerReviveProgress, downedAlly.reviveProgress ?? 0)
+        : this.playerDowned
+          ? Math.max(0, ...this.bots.filter((b) => b.team === 'ally').map((b) => b.reviveProgress ?? 0))
+          : 0,
+      reviveTarget: downedAlly?.name ?? null,
+      nearStation: station?.id ?? null,
+      nearBarricade: bar && bar.hp < bar.maxHp ? bar.side : null,
+      barricades: this.barricades.map((b) => ({
+        side: b.side, hp: Math.max(0, Math.round(b.hp)), maxHp: b.maxHp, alive: b.alive,
+      })),
+      stations: this.zStations.map((st) => ({ ...st })),
+      zombies: aliveZombies.map((b) => ({
+        x: b.pos.x, z: b.pos.z, kind: b.zombie!, boss: b.zombie === 'chefao',
+      })),
+      boss: boss ? {
+        name: boss.name, hp: Math.max(0, Math.round(boss.hp)),
+        maxHp: boss.zombieMaxHp ?? Math.round(boss.hp),
+      } : null,
+    };
+  }
+
+  /* ================= Parte 8: online com amigos =================
+     Anfitrião autoritativo: convidados ocupam vagas de bots e enviam só
+     entradas; o anfitrião simula movimento, tiros, dano, compras e fim.
+     Convidado: espelho com interpolação + previsão local do próprio corpo. */
+
+  private makeHumanState(setup: OnlineHumanSetup): HumanState {
+    return {
+      id: setup.id, name: setup.name,
+      character: characterById(setup.character),
+      jacket: setup.jacket, outfit: setup.outfit, backpack: setup.backpack, clanTag: setup.clanTag,
+      weaponSkins: { ...setup.weaponSkins },
+      connected: true,
+      input: { ...EMPTY_REMOTE_INPUT, actions: [] },
+      lastSeq: -1,
+      slots: [null, null], activeSlot: 0,
+      medkits: 0, grenades: 0, wallItems: 0,
+      stance: 'stand', scoped: false, pitch: 0.22,
+      vy: 0, grounded: true, jumpQueued: false,
+      fireCd: 0, reloadLeft: 0, healLeft: 0, grenadeCd: 0, wallCd: 0,
+      abilityCd: 0, pulseLeft: 0,
+      csVest: false, csReady: false, csRoundsWon: 0,
+      zPoints: ZOMBIE_START_POINTS, pointsEarned: 0,
+      kills: 0, revives: 0, downs: 0,
+      reviveProgress: 0, repairAcc: 0, wallRechargeT: 0, coinsCollected: 0, driving: null,
+      prevFiring: false,
+      stats: { ...EMPTY_STATS },
+      events: [],
+    };
+  }
+
+  private syncHumanWeapon(bot: Bot): void {
+    const human = bot.human;
+    if (!human) return;
+    const slot = human.slots[human.activeSlot];
+    bot.weapon = slot ? WEAPONS[slot.id] : null;
+    bot.weaponMesh.clear();
+    if (slot) {
+      bot.weaponMesh.add(buildWeaponMesh(WEAPONS[slot.id], human.weaponSkins[slot.id] ?? 'padrao', slot.attachments ?? []));
+    }
+  }
+
+  /** Anfitrião: coloca cada convidado numa vaga de bot do time certo. */
+  private assignOnlineHumans(): void {
+    const guests = this.netHumans.filter((h) => h.id !== 'host');
+    for (const setup of guests) {
+      const team = this.gameMode !== 'cs' ? 'ally' : setup.team;
+      const bot = this.bots.find((b) => b.team === team && !b.human && !b.zombie);
+      if (!bot) continue;
+      bot.human = this.makeHumanState(setup);
+      bot.netId = setup.id;
+      bot.name = setup.clanTag ? `[${setup.clanTag}] ${setup.name}` : setup.name;
+      bot.netCharacter = setup.character;
+      bot.netOutfit = setup.outfit;
+      bot.netBackpack = setup.backpack;
+      bot.gender = characterById(setup.character).gender;
+      bot.outfitId = setup.outfit;
+      bot.backpackId = setup.backpack;
+      if (bot.figure) {
+        bot.figure.group.removeFromParent();
+        bot.figure = undefined;
+      }
+      this.attachBotFigure(bot);
+      bot.hasPulse = false;
+      bot.skill = 1;
+      if (this.gameMode === 'cs') {
+        // a vaga era de um bot que já tinha comprado: zera a economia p/ o humano
+        bot.csCoins = CS_START_COINS;
+        bot.csKills = 0;
+        bot.csDeaths = 0;
+        bot.csShield = 0;
+        bot.shield = bot.human.character.startShield;
+        this.resetHumanForCsRound(bot, true);
+      } else if (this.gameMode === 'zombies') {
+        const human = bot.human;
+        human.slots = [
+          { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
+          null,
+        ];
+        human.activeSlot = 0;
+        human.medkits = 1;
+        human.grenades = 1;
+        human.wallItems = 1;
+        bot.hp = 200;
+        bot.shield = human.character.startShield;
+        bot.grenades = 1;
+        bot.walls = 1;
+        this.syncHumanWeapon(bot);
+      } else if (this.gameMode === 'br') {
+        // Parte 13: convidado entra no esquadrão, no avião, sem arma,
+        // com 1 parede de gel (recarrega igual ao anfitrião).
+        const human = bot.human;
+        human.slots = [null, null];
+        human.activeSlot = 0;
+        human.medkits = 0;
+        human.grenades = 0;
+        human.wallItems = WALL_START;
+        bot.hp = 200;
+        bot.shield = human.character.startShield;
+        bot.grenades = 0;
+        bot.walls = WALL_START;
+        bot.weapon = null;
+        bot.weaponMesh.clear();
+      }
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+    }
+    this.stats.onlineMatches = 1;
+  }
+
+  private resetHumanForCsRound(bot: Bot, first: boolean): void {
+    const human = bot.human;
+    if (!human) return;
+    const died = !first && !bot.alive;
+    if (first || died) {
+      human.slots = [
+        { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
+        null,
+      ];
+      human.activeSlot = 0;
+      human.medkits = 0;
+      human.grenades = 0;
+      human.wallItems = 0;
+      human.csVest = false;
+    } else {
+      for (const slot of human.slots) {
+        if (slot) {
+          slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+          slot.reserve = 999;
+        }
+      }
+    }
+    human.stance = 'stand';
+    human.scoped = false;
+    human.csReady = false;
+    human.reloadLeft = 0;
+    human.healLeft = 0;
+    human.input = { ...EMPTY_REMOTE_INPUT, actions: [] };
+    bot.grenades = human.grenades;
+    bot.walls = human.wallItems;
+    this.syncHumanWeapon(bot);
+  }
+
+  humanBot(id: string): Bot | null {
+    return this.bots.find((b) => b.human?.id === id) ?? null;
+  }
+
+  /** Convidado caiu/voltou: sem conexão, a IA assume o personagem (vira bot). */
+  setHumanConnected(id: string, connected: boolean): void {
+    const bot = this.humanBot(id);
+    if (!bot?.human) return;
+    bot.human.connected = connected;
+    if (!connected) {
+      if (bot.human.driving) this.exitHumanVehicle(bot);
+      bot.human.input = { ...EMPTY_REMOTE_INPUT, actions: [] };
+      bot.combatBot = null;
+      bot.combatPlayer = false;
+      bot.reaction = 0;
+      this.feed(`📴 ${bot.name} caiu — o personagem virou bot até ele voltar`);
+    } else {
+      this.feed(`📶 ${bot.name} voltou para a partida!`);
+    }
+    this.emitSnapshot();
+  }
+
+  applyRemoteInput(id: string, input: RemoteInput): void {
+    const bot = this.humanBot(id);
+    if (!bot?.human || this.netRole !== 'host') return;
+    const human = bot.human;
+    if (input.seq < human.lastSeq) return; // pacote velho/fora de ordem
+    human.lastSeq = input.seq;
+    human.input = input;
+    human.pitch = input.pitch;
+    for (const action of input.actions) this.humanAction(bot, action);
+  }
+
+  private humanAction(bot: Bot, action: string): void {
+    const human = bot.human;
+    if (!human || !bot.alive || bot.downed) return;
+    // Dirigindo: só sair (interact) — sem atirar/curar/granada no volante.
+    if (human.driving && action !== 'interact') return;
+    switch (action) {
+      case 'jump':
+        human.jumpQueued = true;
+        break;
+      case 'crouch':
+        human.stance = human.stance === 'crouch' ? 'stand' : 'crouch';
+        break;
+      case 'prone':
+        human.stance = human.stance === 'prone' ? 'stand' : 'prone';
+        break;
+      case 'scope':
+        human.scoped = !human.scoped;
+        break;
+      case 'reload': {
+        const slot = human.slots[human.activeSlot];
+        if (slot && human.reloadLeft <= 0
+          && slot.ammo < magazineCapacity(slot.id, slot.attachments ?? [])
+          && slot.reserve > 0) {
+          human.reloadLeft = WEAPONS[slot.id].reloadTime * human.character.reloadMult;
+          this.netEventTo(human, { type: 'sfx', name: 'reload' });
+        }
+        break;
+      }
+      case 'slot0':
+      case 'slot1':
+      case 'slot2': {
+        const idx = action === 'slot0' ? 0 : action === 'slot1' ? 1 : 2;
+        if ((idx === 2 || human.slots[idx]) && idx !== human.activeSlot) {
+          human.activeSlot = idx;
+          human.reloadLeft = 0;
+          this.syncHumanWeapon(bot);
+        }
+        break;
+      }
+      case 'punch': {
+        if (this.gameMode === 'cs' && this.csPhase !== 'fight') break;
+        if (human.fireCd > 0) break;
+        human.fireCd = 0.45;
+        this.netEventTo(human, { type: 'sfx', name: 'punch' });
+        const yaw = human.input.yaw;
+        const dir = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        for (const target of this.bots) {
+          if (target === bot || !target.alive || target.team === bot.team) continue;
+          const to = target.pos.clone().sub(bot.pos); to.y = 0;
+          if (to.length() < 2.7 && to.normalize().dot(dir) > 0.45) {
+            this.damageBot(target, 18, false, false, bot.name, bot);
+            break;
+          }
+        }
+        break;
+      }
+      case 'heal':
+        if (human.healLeft > 0) break;
+        if (human.medkits <= 0) {
+          this.netEventTo(human, {
+            type: 'toast',
+            text: this.gameMode === 'zombies'
+              ? 'Sem kit médico — compre na estação de itens 🩹'
+              : this.gameMode === 'br'
+                ? 'Sem kit médico — procure loot nas casas 🩹'
+                : 'Sem kit médico — compre na loja do round 🩹',
+          });
+        } else if (bot.hp >= 200) {
+          this.netEventTo(human, { type: 'toast', text: 'Vida cheia!' });
+        } else {
+          human.medkits -= 1;
+          human.healLeft = 3;
+          this.netEventTo(human, { type: 'sfx', name: 'pickup' });
+        }
+        break;
+      case 'grenade': {
+        if (this.gameMode === 'cs' && this.csPhase !== 'fight') break;
+        if (human.grenadeCd > 0) break;
+        if (human.grenades <= 0) {
+          this.netEventTo(human, { type: 'toast', text: 'Sem granadas 💣' });
+          break;
+        }
+        human.grenades -= 1;
+        bot.grenades = human.grenades;
+        human.grenadeCd = 0.7;
+        human.stats.grenadesUsed += 1;
+        const yaw = human.input.yaw;
+        const origin = bot.pos.clone().add(new THREE.Vector3(
+          -Math.sin(yaw) * 0.6, 1.75, -Math.cos(yaw) * 0.6));
+        const vel = new THREE.Vector3(
+          -Math.sin(yaw) * Math.cos(human.pitch),
+          -Math.sin(human.pitch),
+          -Math.cos(yaw) * Math.cos(human.pitch),
+        ).multiplyScalar(25);
+        vel.y += 8.5;
+        this.spawnGrenade(origin, vel, bot);
+        break;
+      }
+      case 'wall': {
+        if (this.gameMode === 'cs' && this.csPhase !== 'fight') break;
+        if (human.wallCd > 0) break;
+        if (human.wallItems <= 0) {
+          this.netEventTo(human, { type: 'toast', text: 'Sem parede de gel 🧊 — espera recarregar' });
+          break;
+        }
+        human.wallItems -= 1;
+        bot.walls = human.wallItems;
+        human.wallCd = 0.6;
+        human.stats.wallsPlaced += 1;
+        this.placeWallAt(bot.pos, human.input.yaw + Math.PI);
+        this.netEventTo(human, { type: 'toast', text: '🧊 Parede de gel colocada!' });
+        this.netEventTo(human, { type: 'sfx', name: 'wall' });
+        break;
+      }
+      case 'ability': {
+        const ability = human.character.activeAbility;
+        if (!ability || human.abilityCd > 0) break;
+        if (this.gameMode === 'cs' && this.csPhase !== 'fight') break;
+        human.abilityCd = ability.cooldown;
+        human.pulseLeft = ability.duration;
+        human.stats.abilityUses = (human.stats.abilityUses ?? 0) + 1;
+        const found = this.bots.filter((b) => b.alive && b.team !== bot.team
+          && b.pos.distanceTo(bot.pos) <= ability.radius).length;
+        this.netEventTo(human, {
+          type: 'toast',
+          text: found > 0
+            ? `📡 Pulso Sonda: ${found} rival${found === 1 ? '' : 'is'} no minimapa!`
+            : '📡 Pulso Sonda: nenhum rival por perto.',
+        });
+        break;
+      }
+      case 'jump-plane': {
+        if (this.gameMode !== 'br' || bot.state !== 'plane') break;
+        bot.state = 'falling';
+        bot.pos.copy(this.planePos).add(new THREE.Vector3(0, -3, 0));
+        bot.group.visible = true;
+        this.netEventTo(human, { type: 'banner', title: 'Você pulou!', sub: 'Use o joystick para mirar o pouso' });
+        break;
+      }
+      case 'pickup': {
+        if (this.gameMode === 'br' && bot.state === 'ground') this.humanPickup(bot);
+        break;
+      }
+      case 'interact': {
+        if (this.gameMode === 'br' && bot.state === 'ground') this.humanInteract(bot);
+        break;
+      }
+      case 'ready': {
+        if (this.gameMode !== 'cs' || this.csPhase !== 'buy') break;
+        human.csReady = true;
+        const humans = this.bots.filter((b) => b.human && b.human.connected);
+        if (humans.length > 0 && humans.every((b) => b.human!.csReady)) {
+          this.toast('✅ Todos os amigos prontos — começando o round!');
+          this.csTimer = 0;
+          this.beginCsFight();
+        } else {
+          this.toast(`✅ ${bot.name} está pronto`);
+        }
+        break;
+      }
+      case 'continue-infinite':
+        if (this.gameMode === 'zombies' && this.zResult?.won && !this.zEndless) {
+          this.continueZombieInfinite();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Parte 13: convidado pega loot no BR (anfitrião valida distância/item). */
+  private humanPickup(bot: Bot): void {
+    const human = bot.human!;
+    let best: LootItem | null = null;
+    let bestDist = 3.6;
+    for (const item of this.loot) {
+      if (item.taken) continue;
+      const d = item.pos.distanceTo(bot.pos);
+      if (d < bestDist && Math.abs(item.pos.y - bot.pos.y) < 2.6) {
+        best = item; bestDist = d;
+      }
+    }
+    if (!best) return;
+    best.taken = true;
+    best.group.visible = false;
+    if (best.airdrop && this.airdrop) this.airdrop.group.visible = false;
+    const toast = (text: string): void => this.netEventTo(human, { type: 'toast', text });
+    const giveWeapon = (id: WeaponId): void => {
+      const def = WEAPONS[id];
+      const empty = human.slots.findIndex((sl) => sl === null);
+      if (empty >= 0) {
+        human.slots[empty] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+        human.activeSlot = empty;
+      } else {
+        const target = human.activeSlot <= 1 ? human.activeSlot : 0;
+        const old = human.slots[target];
+        if (old) this.addLoot('weapon', bot.pos.x + 1, bot.pos.z + 0.5, old.id);
+        human.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+        human.activeSlot = target;
+      }
+      human.scoped = false;
+      this.syncHumanWeapon(bot);
+    };
+    switch (best.kind) {
+      case 'weapon':
+        if (best.weapon) { giveWeapon(best.weapon); toast(`Pegou ${WEAPONS[best.weapon].name}!`); }
+        break;
+      case 'ammo': {
+        let added = 0;
+        for (const slot of human.slots) {
+          if (slot) { slot.reserve += WEAPONS[slot.id].magazine; added += WEAPONS[slot.id].magazine; }
+        }
+        toast(added > 0 ? `+${added} de munição` : 'Munição guardada (pegue uma arma)');
+        if (added === 0) human.coinsCollected += 5;
+        break;
+      }
+      case 'medkit':
+        human.medkits = Math.min(6, human.medkits + 1);
+        toast(`Kit médico guardado (${human.medkits})`);
+        break;
+      case 'vest':
+        bot.shield = Math.max(bot.shield, best.amount || 50);
+        toast(`Colete equipado: ${Math.round(bot.shield)} de escudo`);
+        break;
+      case 'coins':
+        human.coinsCollected += best.amount;
+        toast(`+${best.amount} moedas da partida`);
+        break;
+      case 'grenade':
+        human.grenades = Math.min(6, human.grenades + 1);
+        bot.grenades = human.grenades;
+        toast(`💣 Granada guardada (${human.grenades})`);
+        break;
+      case 'wall':
+        human.wallItems = Math.min(WALL_MAX_CARRIED, human.wallItems + 1);
+        bot.walls = human.wallItems;
+        toast(`🧊 Parede de gel guardada (${human.wallItems})`);
+        break;
+      case 'scope2': case 'scope4': case 'scope8': {
+        const slot = human.slots[human.activeSlot] ?? human.slots.find((sl) => sl !== null);
+        if (!slot) {
+          human.coinsCollected += 20;
+          toast('🔭 Luneta guardada como moedas (pegue uma arma primeiro)');
+        } else {
+          slot.attachments = slot.attachments.filter(
+            (a) => !['scope', 'scope2', 'scope4', 'scope8'].includes(a));
+          slot.attachments.push(best.kind);
+          toast(`🔭 ${scopeLabel(slot.attachments)} instalada na ${WEAPONS[slot.id].name}!`);
+        }
+        break;
+      }
+      case 'crate':
+        if (best.weapon) giveWeapon(best.weapon);
+        human.medkits = Math.min(6, human.medkits + 1);
+        human.grenades = Math.min(6, human.grenades + 1);
+        bot.grenades = human.grenades;
+        human.wallItems = Math.min(WALL_MAX_CARRIED, human.wallItems + 1);
+        bot.walls = human.wallItems;
+        bot.shield = Math.max(bot.shield, best.airdrop ? 100 : 50);
+        human.coinsCollected += best.amount;
+        toast(best.airdrop ? 'Caixa especial: arma + colete + kit!' : 'Caixa aberta: arma, kit e moedas!');
+        break;
+    }
+    this.netEventTo(human, { type: 'sfx', name: 'pickup' });
+  }
+
+  /** Parte 14: convidado entra no veículo (anfitrião valida e simula). */
+  private enterHumanVehicle(bot: Bot, v: VehicleState): void {
+    const human = bot.human!;
+    if (v.destroyed || v.sunkInWater || v.def.kind === 'helicopter' || v.occupied) return;
+    human.driving = v;
+    v.occupied = true;
+    v.seatIndex = 0;
+    human.scoped = false;
+    human.stats.vehicleUses += 1;
+    this.netEventTo(human, {
+      type: 'toast',
+      text: v.def.kind === 'boat'
+        ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
+        : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`,
+    });
+    this.netEventTo(human, { type: 'sfx', name: 'engine' });
+  }
+
+  /** Parte 14: convidado sai do veículo em ponto seguro ao lado. */
+  private exitHumanVehicle(bot: Bot): void {
+    const human = bot.human!;
+    const v = human.driving;
+    if (!v) return;
+    v.occupied = false;
+    human.driving = null;
+    const exit = findSafeVehicleExitPoint(v, this.colliders());
+    bot.pos.set(exit.x, Math.max(
+      this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15), exit.z);
+    human.vy = 0;
+    human.grounded = true;
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.x = 0;
+    bot.group.scale.set(1, 1, 1);
+  }
+
+  /** Parte 14: convidado dirige veículo/lancha no BR; CS/zumbis não têm veículos. */
+  private humanInteract(bot: Bot): void {
+    const human = bot.human!;
+    if (human.driving) { this.exitHumanVehicle(bot); return; }
+    const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
+      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+    if (nearVeh) { this.enterHumanVehicle(bot, nearVeh.vehicle); return; }
+    const pad = findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6);
+    if (pad) {
+      const yaw = human.input.yaw;
+      bot.pos.y += 1;
+      human.vy = 27;
+      human.grounded = false;
+      // impulso horizontal simples na direção da mira
+      bot.pos.x += -Math.sin(yaw) * 18;
+      bot.pos.z += -Math.cos(yaw) * 18;
+      human.stats.launcherUses += 1;
+      this.netEventTo(human, { type: 'banner', title: '🚀 Lançado!', sub: 'Controle o voo com o joystick' });
+      this.netEventTo(human, { type: 'sfx', name: 'wall' });
+      return;
+    }
+    const zip = findNearbyZipline(bot.pos.x, bot.pos.y, bot.pos.z, 5.2);
+    if (zip) {
+      const dest = zip.direction === 'forward' ? zip.zip.end : zip.zip.start;
+      bot.pos.set(dest.x, Math.max(this.host.supportHeight(dest.x, dest.y + 2, dest.z), 0.15), dest.z);
+      human.stats.ziplineUses += 1;
+      this.netEventTo(human, { type: 'toast', text: '🛝 Tirolesa usada!' });
+    }
+  }
+
+  applyRemoteBuy(id: string, itemId: string): void {
+    const bot = this.humanBot(id);
+    if (!bot?.human || this.netRole !== 'host') return;
+    if (this.gameMode === 'cs') this.csBuyFor(bot, itemId as CsShopItemId);
+    else if (this.gameMode === 'zombies') this.zombieBuyFor(bot, itemId as ZombieShopItemId);
+  }
+
+  private csBuyFor(bot: Bot, id: CsShopItemId): void {
+    const human = bot.human!;
+    if (this.csPhase !== 'buy') return;
+    const item = csShopItem(id);
+    const toast = (text: string): void => this.netEventTo(human, { type: 'toast', text });
+    if (bot.csCoins < item.price) {
+      toast(`Sem moedas do round para ${item.name} (${item.price} 🪙)`);
+      return;
+    }
+    if (item.kind === 'weapon') {
+      const wid = id as WeaponId;
+      const owned = human.slots.find((sl) => sl?.id === wid);
+      if (owned) {
+        owned.ammo = magazineCapacity(wid, owned.attachments);
+        owned.reserve = 999;
+        toast(`${item.name} recarregada!`);
+        return;
+      }
+      const fresh: WeaponSlot = {
+        id: wid, ammo: WEAPONS[wid].magazine, reserve: 999, attachments: [],
+      };
+      if (wid === 'pistola') {
+        human.slots[1] = fresh;
+        human.activeSlot = 1;
+      } else {
+        const pistol = human.slots.find((sl) => sl?.id === 'pistola');
+        human.slots[0] = fresh;
+        human.slots[1] = pistol && pistol !== fresh ? pistol : null;
+        human.activeSlot = 0;
+      }
+      this.syncHumanWeapon(bot);
+    } else if (item.kind === 'attachment') {
+      const slot = human.slots[0] ?? human.slots[human.activeSlot];
+      if (!slot) { toast('Compre uma arma antes do acessório.'); return; }
+      if (slot.attachments.includes(id as AttachmentId)) {
+        toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
+        return;
+      }
+      slot.attachments.push(id as AttachmentId);
+      if (id === 'mag') slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+      bot.csCoins -= item.price;
+      toast(`${item.icon} ${item.name} instalada na ${WEAPONS[slot.id].name}!`);
+      this.netEventTo(human, { type: 'sfx', name: 'pickup' });
+      return;
+    } else if (id === 'vest') {
+      if (human.csVest && bot.shield >= 100) { toast('Colete já equipado.'); return; }
+      human.csVest = true;
+      bot.shield = 100;
+      bot.csShield = 100;
+    } else if (id === 'medkit') {
+      if (human.medkits >= 3) { toast('Máximo de 3 kits.'); return; }
+      human.medkits += 1;
+    } else if (id === 'grenade') {
+      if (human.grenades >= 3) { toast('Máximo de 3 granadas.'); return; }
+      human.grenades += 1;
+      bot.grenades = human.grenades;
+    } else if (id === 'wall') {
+      if (human.wallItems >= 3) { toast('Máximo de 3 paredes.'); return; }
+      human.wallItems += 1;
+      bot.walls = human.wallItems;
+    }
+    bot.csCoins -= item.price;
+    toast(`${item.icon} ${item.name} comprado por ${item.price} 🪙`);
+    this.netEventTo(human, { type: 'sfx', name: 'pickup' });
+  }
+
+  private addHumanZombiePoints(human: HumanState, amount: number): void {
+    const pts = Math.max(0, Math.round(amount));
+    human.zPoints += pts;
+    human.pointsEarned += pts;
+  }
+
+  private zombieBuyFor(bot: Bot, id: ZombieShopItemId): void {
+    const human = bot.human!;
+    if (this.zPhase === 'ended' || bot.downed) return;
+    const item = zombieShopItem(id);
+    const toast = (text: string): void => this.netEventTo(human, { type: 'toast', text });
+    const station = this.zStations.find((st) =>
+      Math.hypot(bot.pos.x - st.x, bot.pos.z - st.z) < 4.6);
+    if (!station || station.id !== item.station) {
+      const where = this.zStations.find((st) => st.id === item.station);
+      toast(`Vá até a ${where?.label ?? 'estação'} para comprar ${item.name}`);
+      return;
+    }
+    if (human.zPoints < item.price) {
+      toast(`Sem pontos para ${item.name} (${item.price} pts · você tem ${human.zPoints})`);
+      return;
+    }
+    if (!this.applyZombiePurchaseFor(bot, id)) return;
+    human.zPoints -= item.price;
+    this.netEventTo(human, { type: 'sfx', name: 'buy' });
+  }
+
+  private applyZombiePurchaseFor(bot: Bot, id: ZombieShopItemId): boolean {
+    const human = bot.human!;
+    const item = zombieShopItem(id);
+    const toast = (text: string): void => this.netEventTo(human, { type: 'toast', text });
+    if (item.kind === 'mystery') {
+      const rolled = rollMystery(this.rng);
+      const rolledItem = zombieShopItem(rolled);
+      const ok = this.applyZombiePurchaseFor(bot, rolled);
+      this.netEventTo(human, {
+        type: 'banner', title: '🎁 Caixa Surpresa!',
+        sub: ok ? `Veio ${rolledItem.icon} ${rolledItem.name}!`
+          : `Veio ${rolledItem.icon} ${rolledItem.name} (já tinha — virou munição)`,
+      });
+      if (!ok) this.applyZombiePurchaseFor(bot, 'ammo');
+      return true;
+    }
+    if (item.kind === 'weapon') {
+      const wid = id as WeaponId;
+      const owned = human.slots.find((sl) => sl?.id === wid);
+      if (owned) {
+        owned.ammo = magazineCapacity(wid, owned.attachments);
+        owned.reserve += WEAPONS[wid].magazine * 4;
+        toast(`${item.name}: munição cheia!`);
+        return true;
+      }
+      const fresh: WeaponSlot = {
+        id: wid, ammo: WEAPONS[wid].magazine,
+        reserve: WEAPONS[wid].magazine * 6, attachments: [],
+      };
+      if (wid === 'pistola' || !human.slots[1]) {
+        human.slots[1] = fresh;
+        human.activeSlot = 1;
+      } else {
+        human.slots[0] = fresh;
+        human.activeSlot = 0;
+      }
+      this.syncHumanWeapon(bot);
+      toast(`${item.icon} ${item.name} equipada!`);
+      return true;
+    }
+    if (item.kind === 'attachment') {
+      const slot = human.slots[0] ?? human.slots[human.activeSlot];
+      if (!slot) { toast('Compre uma arma antes do acessório.'); return false; }
+      if (slot.attachments.includes(id as AttachmentId)) {
+        toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
+        return false;
+      }
+      slot.attachments.push(id as AttachmentId);
+      if (id === 'mag') slot.ammo = magazineCapacity(slot.id, slot.attachments ?? []);
+      toast(`${item.icon} ${item.name} instalada!`);
+      return true;
+    }
+    if (id === 'ammo') {
+      let any = false;
+      for (const slot of human.slots) {
+        if (slot) { slot.reserve += WEAPONS[slot.id].magazine * 4; any = true; }
+      }
+      if (!any) { toast('Sem arma para municiar.'); return false; }
+      toast('🧰 Munição cheia!');
+      return true;
+    }
+    if (id === 'medkit') {
+      if (human.medkits >= 4) { toast('Máximo de 4 kits.'); return false; }
+      human.medkits += 1;
+    } else if (id === 'vest') {
+      if (bot.shield >= 100) { toast('Colete já cheio.'); return false; }
+      bot.shield = 100;
+    } else if (id === 'grenade') {
+      if (human.grenades >= 4) { toast('Máximo de 4 granadas.'); return false; }
+      human.grenades += 1;
+      bot.grenades = human.grenades;
+    } else if (id === 'wall') {
+      if (human.wallItems >= 4) { toast('Máximo de 4 paredes.'); return false; }
+      human.wallItems += 1;
+      bot.walls = human.wallItems;
+    }
+    toast(`${item.icon} ${item.name} comprado por ${item.price} pts`);
+    return true;
+  }
+
+  /** Anfitrião simula um humano remoto com as mesmas regras do jogador. */
+  private updateHumanBot(bot: Bot, dt: number, t: number): void {
+    const human = bot.human!;
+    const input = human.input;
+    human.fireCd = Math.max(0, human.fireCd - dt);
+    human.grenadeCd = Math.max(0, human.grenadeCd - dt);
+    human.wallCd = Math.max(0, human.wallCd - dt);
+    human.abilityCd = Math.max(0, human.abilityCd - dt);
+    human.pulseLeft = Math.max(0, human.pulseLeft - dt);
+    // Parte 13: parede de gel do convidado recarrega igual à do anfitrião
+    if (this.gameMode === 'br' && bot.state === 'ground' && human.wallItems < WALL_MAX_CARRIED) {
+      human.wallRechargeT += dt;
+      if (human.wallRechargeT >= WALL_RECHARGE_SECONDS) {
+        human.wallRechargeT = 0;
+        human.wallItems += 1;
+        bot.walls = human.wallItems;
+        this.netEventTo(human, { type: 'toast', text: `🧊 Parede de gel recarregou (${human.wallItems})` });
+      }
+    }
+    if (human.reloadLeft > 0) {
+      human.reloadLeft -= dt;
+      if (human.reloadLeft <= 0) {
+        const slot = human.slots[human.activeSlot];
+        if (slot) {
+          const take = Math.min(
+            magazineCapacity(slot.id, slot.attachments ?? []) - slot.ammo, slot.reserve);
+          slot.ammo += take;
+          slot.reserve -= take;
+        }
+      }
+    }
+    if (human.healLeft > 0) {
+      human.healLeft -= dt;
+      bot.hp = Math.min(200, bot.hp + (75 * human.character.healMult / 3) * dt);
+      if (bot.nameSprite) this.drawNameSprite(bot, bot.nameSprite);
+    }
+    if (bot.downed) {
+      bot.downTimer = (bot.downTimer ?? ZOMBIE_DOWN_SECONDS) - dt;
+      if ((bot.downTimer ?? 0) <= 0 && bot.alive) {
+        bot.alive = false;
+        bot.group.visible = false;
+        this.feed(`💀 ${bot.name} não resistiu...`);
+        this.checkZombieDefeat();
+      }
+      return;
+    }
+
+    // Parte 14: dirigindo — anfitrião simula o veículo com a entrada do convidado
+    if (human.driving) {
+      const v = human.driving;
+      stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders());
+      this.host.vehicleVisuals?.()?.updateVisual(v);
+      if (v.destroyed) {
+        v.destroyed = false;
+        v.hp = Math.max(1, v.hp);
+        this.damageVehicle(v, 9999, false);
+        return;
+      }
+      if (v.sunkInWater) {
+        this.exitHumanVehicle(bot);
+        this.netEventTo(human, { type: 'toast', text: '🌊 O veículo afundou! Você saiu nadando.' });
+        return;
+      }
+      bot.pos.set(v.x, v.y + 0.55, v.z);
+      bot.yaw = v.yaw;
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.y = bot.yaw;
+      bot.group.rotation.x = 0.1;
+      bot.group.scale.set(1, 0.9, 1);
+      bot.legL.rotation.x = 0;
+      bot.legR.rotation.x = 0;
+      bot.armL.rotation.x = -0.85;
+      bot.armR.rotation.x = -0.85;
+      human.prevFiring = input.firing;
+      return;
+    }
+    bot.group.scale.set(1, human.stance === 'crouch' ? 0.76 : 1, 1);
+    // movimento (mesmas velocidades/limites do jogador local)
+    let speed = (input.sprint && human.stance === 'stand' ? 10.5 : 6.8)
+      * human.character.speedMult;
+    if (human.stance === 'crouch') speed = 3.4;
+    if (human.stance === 'prone') speed = 1.9;
+    if (human.scoped) speed = Math.min(speed, 4.2);
+    if (human.healLeft > 0) speed = Math.min(speed, 3.6);
+    const sin = Math.sin(input.yaw);
+    const cos = Math.cos(input.yaw);
+    const vx = (-sin * input.moveY + cos * input.moveX) * speed;
+    const vz = (-cos * input.moveY - sin * input.moveX) * speed;
+    const moving = Math.min(1, Math.hypot(input.moveX, input.moveY));
+    if (moving > 0.04) {
+      const b = this.gameMode === 'zombies'
+        ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
+        : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
+      bot.pos.x = clamp(bot.pos.x + vx * dt, b.minX, b.maxX);
+      bot.pos.z = clamp(bot.pos.z + vz * dt, b.minZ, b.maxZ);
+      this.collideSolid(bot.pos);
+      this.collideIce(bot.pos);
+    }
+    const support = Math.max(
+      this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+    if (human.jumpQueued && human.grounded && human.stance === 'stand') {
+      human.vy = 8.8;
+      human.grounded = false;
+    }
+    human.jumpQueued = false;
+    if (!human.grounded || bot.pos.y > support + 0.03) {
+      human.vy -= 24 * dt;
+      bot.pos.y += human.vy * dt;
+      if (bot.pos.y <= support) {
+        bot.pos.y = support;
+        human.vy = 0;
+        human.grounded = true;
+      }
+    } else {
+      bot.pos.y = support;
+      human.grounded = true;
+    }
+    const aimFacing = input.yaw + Math.PI;
+    let targetFacing = aimFacing;
+    if (moving > 0.04 && !human.scoped && !input.firing) {
+      targetFacing = Math.atan2(vx, vz);
+    }
+    let d = targetFacing - bot.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    bot.yaw += d * Math.min(1, dt * 14);
+
+    // visual
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.y = bot.yaw;
+    bot.group.rotation.x = human.stance === 'prone' ? 1.38 : 0;
+    bot.group.scale.y = human.stance === 'crouch' ? 0.76 : 1;
+    const swing = Math.sin(t * 9 + bot.pos.x) * 0.55 * moving;
+    bot.legL.rotation.x = swing;
+    bot.legR.rotation.x = -swing;
+    bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
+    bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
+    this.poseBot(bot, t, moving, bot.weapon ? 1 : 0);
+    bot.weaponMesh.rotation.x = human.pitch;
+
+    // tiro (anfitrião calcula; convidado nunca informa dano)
+    if (input.firing) this.humanFire(bot, !human.prevFiring);
+    human.prevFiring = input.firing;
+
+    if (this.gameMode === 'zombies') {
+      this.humanZombieActions(bot, dt);
+    }
+  }
+
+  private humanZombieActions(bot: Bot, dt: number): void {
+    const human = bot.human!;
+    const input = human.input;
+    // resgate: aliado caído ou o anfitrião caído
+    if (input.revive) {
+      let targetBot: Bot | null = null;
+      let targetPos: THREE.Vector3 | null = null;
+      let bestDist = 3.6;
+      for (const other of this.bots) {
+        if (other === bot || other.team !== 'ally' || !other.alive || !other.downed) continue;
+        const dist = other.pos.distanceTo(bot.pos);
+        if (dist < bestDist) { bestDist = dist; targetBot = other; targetPos = other.pos; }
+      }
+      if (this.playerDowned && this.playerPos.distanceTo(bot.pos) < bestDist) {
+        targetBot = null;
+        targetPos = this.playerPos;
+      }
+      if (targetPos) {
+        human.reviveProgress += dt / ZOMBIE_REVIVE_SECONDS;
+        if (targetBot) targetBot.reviveProgress = human.reviveProgress;
+        if (human.reviveProgress >= 1) {
+          human.reviveProgress = 0;
+          human.revives += 1;
+          human.stats.zombieRevives = human.revives;
+          this.addHumanZombiePoints(human, 150);
+          if (targetBot) {
+            this.reviveAlly(targetBot, 90);
+            this.feed(`🆘 ${bot.name} resgatou ${targetBot.name} (+150 pontos)`);
+          } else {
+            this.revivePlayer(90, `${bot.name} te levantou`);
+            this.feed(`🆘 ${bot.name} resgatou ${this.nickname} (+150 pontos)`);
+          }
+          this.netEventTo(human, { type: 'sfx', name: 'revive' });
+        }
+      } else {
+        human.reviveProgress = 0;
+      }
+    } else {
+      human.reviveProgress = Math.max(0, human.reviveProgress - dt * 0.5);
+    }
+    // reparo de barricada
+    if (input.repair) {
+      let best: (typeof this.barricades)[number] | null = null;
+      let bestDist = 4.2;
+      for (const bar of this.barricades) {
+        const dist = Math.hypot(
+          bot.pos.x - bar.x, bot.pos.z - clamp(bot.pos.z, bar.z - 10, bar.z + 10));
+        if (dist < bestDist) { bestDist = dist; best = bar; }
+      }
+      if (best && best.hp < best.maxHp) {
+        const before = best.hp;
+        best.hp = Math.min(best.maxHp, best.hp + 110 * dt);
+        const frac = best.hp / best.maxHp;
+        best.mesh.scale.y = 0.35 + 0.65 * frac;
+        best.mesh.rotation.z = (1 - frac) * 0.05;
+        if (!best.alive && best.hp >= 200) {
+          best.alive = true;
+          if (!this.arenaWalls.includes(best.aabb)) this.arenaWalls.push(best.aabb);
+          this.toast(`🪵 Barricada ${best.side} reconstruída!`);
+          this.netBroadcastEvent({
+            type: 'toast', text: `🪵 Barricada ${best.side} reconstruída!`,
+          });
+        }
+        human.repairAcc += dt;
+        if (human.repairAcc >= 1 && best.hp > before) {
+          human.repairAcc = 0;
+          this.addHumanZombiePoints(human, ZOMBIE_REPAIR_POINTS);
+          this.netEventTo(human, {
+            type: 'toast',
+            text: `🔨 Reparando barricada ${best.side} · +${ZOMBIE_REPAIR_POINTS} pontos`,
+          });
+        }
+      }
+    } else {
+      human.repairAcc = 0;
+    }
+  }
+
+  private humanFire(bot: Bot, firstPress: boolean): void {
+    const human = bot.human!;
+    if (!bot.alive || bot.downed || human.fireCd > 0
+      || human.reloadLeft > 0 || human.healLeft > 0) return;
+    if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
+    const slot = human.slots[human.activeSlot];
+    const yaw = human.input.yaw;
+    const headH = human.stance === 'prone' ? 0.55 : human.stance === 'crouch' ? 1.2 : 1.62;
+    const origin = bot.pos.clone().add(new THREE.Vector3(0, headH, 0));
+    let dir = new THREE.Vector3(
+      -Math.sin(yaw) * Math.cos(human.pitch),
+      -Math.sin(human.pitch),
+      -Math.cos(yaw) * Math.cos(human.pitch),
+    ).normalize();
+
+    if (!slot) {
+      // soco
+      human.fireCd = 0.45;
+      for (const other of this.bots) {
+        if (other === bot || !other.alive || other.team === bot.team) continue;
+        const chest = other.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
+        if (origin.distanceTo(chest) < 2.6
+          && angleBetween(dir as Vec3Like, chest.clone().sub(origin) as Vec3Like) < 0.7) {
+          this.damageBot(other, 14, false, false, bot.name, bot);
+          break;
+        }
+      }
+      if (bot.team === 'enemy' && this.hp > 0
+        && origin.distanceTo(this.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0))) < 2.6) {
+        this.damagePlayer(14, bot.name, bot.pos, bot);
+      }
+      return;
+    }
+    const def = WEAPONS[slot.id];
+    if (!def.auto && !firstPress) return;
+    if (slot.ammo <= 0) {
+      human.fireCd = 0.3;
+      this.humanAction(bot, 'reload');
+      return;
+    }
+    slot.ammo -= 1;
+    human.fireCd = def.fireInterval;
+    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time });
+    if (bot.pos.distanceTo(this.playerPos) < 130) {
+      this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
+    }
+
+    // mira que gruda do convidado (ajuste dele, limitado pelo anfitrião)
+    const assist = clamp(human.input.aimAssist, 0, 100);
+    if (assist > 0) {
+      const cone = Math.max(aimAssistCone(assist), 0.001);
+      let bestAngle = cone * 1.7;
+      let aimPoint: THREE.Vector3 | null = null;
+      const consider = (chest: THREE.Vector3, head: THREE.Vector3): void => {
+        const to = chest.clone().sub(origin);
+        const dist = to.length();
+        if (dist > 240) return;
+        const angle = angleBetween(dir as Vec3Like, to as Vec3Like);
+        if (angle > bestAngle) return;
+        if (this.segmentBlocked(origin, chest)) return;
+        const headAngle = angleBetween(
+          dir as Vec3Like, head.clone().sub(origin) as Vec3Like);
+        bestAngle = angle;
+        aimPoint = headAngle < angle * 0.75 ? head : chest;
+      };
+      for (const other of this.bots) {
+        if (other === bot || !other.alive || other.team === bot.team
+          || other.state === 'plane') continue;
+        const bs = other.group.scale.x;
+        consider(
+          other.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0)),
+          other.pos.clone().add(new THREE.Vector3(0, 1.72 * bs, 0)));
+      }
+      if (bot.team === 'enemy' && this.hp > 0) {
+        consider(
+          this.playerPos.clone().add(new THREE.Vector3(0, 1.12, 0)),
+          this.playerPos.clone().add(new THREE.Vector3(0, 1.72, 0)));
+      }
+      if (aimPoint) {
+        const assisted = applyAimAssist(
+          dir as Vec3Like,
+          (aimPoint as THREE.Vector3).clone().sub(origin) as Vec3Like,
+          assist,
+        );
+        dir = new THREE.Vector3(assisted.dir.x, assisted.dir.y, assisted.dir.z);
+      }
+    }
+
+    const moving = Math.hypot(human.input.moveX, human.input.moveY) > 0.15;
+    const spread = def.spread * (human.scoped ? 0.3 : 1)
+      * spreadMult(slot.attachments ?? [], human.scoped) * (moving ? 1.5 : 1)
+      * (human.stance === 'crouch' ? 0.7 : human.stance === 'prone' ? 0.5 : 1);
+    for (let pellet = 0; pellet < def.pellets; pellet++) {
+      const pelletDir = dir.clone();
+      if (spread > 0) {
+        const up = Math.abs(pelletDir.y) > 0.9
+          ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const right = new THREE.Vector3().crossVectors(pelletDir, up).normalize();
+        const trueUp = new THREE.Vector3().crossVectors(right, pelletDir).normalize();
+        pelletDir.addScaledVector(right, (this.rng() - 0.5) * 2 * spread)
+          .addScaledVector(trueUp, (this.rng() - 0.5) * 2 * spread)
+          .normalize();
+      }
+      this.humanFireRay(bot, origin, pelletDir, def);
+    }
+    if (slot.ammo === 0) this.humanAction(bot, 'reload');
+  }
+
+  private humanFireRay(
+    bot: Bot, origin: THREE.Vector3, dir: THREE.Vector3, def: WeaponDef,
+  ): void {
+    const human = bot.human!;
+    let bestDist = def.range;
+    let hitBot: Bot | null = null;
+    let hitPlayer = false;
+    let headshot = false;
+    for (const other of this.bots) {
+      if (other === bot || !other.alive || other.team === bot.team
+        || other.state === 'plane') continue;
+      const bs = other.group.scale.x;
+      const headC = other.pos.clone().add(new THREE.Vector3(0, 1.73 * bs, 0));
+      const bodyC = other.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0));
+      const tHead = this.raySphere(origin, dir, headC, 0.3 * bs);
+      const tBody = this.raySphere(origin, dir, bodyC, 0.52 * bs);
+      const t = Math.min(tHead, tBody);
+      if (t < bestDist) {
+        bestDist = t;
+        hitBot = other;
+        hitPlayer = false;
+        headshot = tHead <= tBody;
+      }
+    }
+    if (bot.team === 'enemy' && this.hp > 0 && this.phase === 'ground') {
+      const headC = this.playerPos.clone().add(new THREE.Vector3(0, 1.73, 0));
+      const bodyC = this.playerPos.clone().add(new THREE.Vector3(0, 1.12, 0));
+      const tHead = this.raySphere(origin, dir, headC, 0.3);
+      const tBody = this.raySphere(origin, dir, bodyC, 0.52);
+      const t = Math.min(tHead, tBody);
+      if (t < bestDist) {
+        bestDist = t;
+        hitBot = null;
+        hitPlayer = true;
+        headshot = tHead <= tBody;
+      }
+    }
+    let hitWall: (typeof this.iceWalls)[number] | null = null;
+    let iceDist = Infinity;
+    for (const wall of this.iceWalls) {
+      const t = this.rayAabb(origin, dir, wall.aabb);
+      if (t > 0.3 && t < iceDist) { iceDist = t; hitWall = wall; }
+    }
+    const wallDist = Math.min(this.wallHitDistance(origin, dir, bestDist), iceDist);
+    let terrainDist = Infinity;
+    const steps = 40;
+    for (let i = 1; i <= steps; i++) {
+      const t = (bestDist * i) / steps;
+      const p = origin.clone().addScaledVector(dir, t);
+      if (p.y < getTerrainHeight(p.x, p.z)) { terrainDist = t; break; }
+    }
+    const endDist = Math.min(bestDist, wallDist, terrainDist);
+    const end = origin.clone().addScaledVector(dir, endDist);
+    const muzzle = bot.pos.clone().add(new THREE.Vector3(
+      Math.sin(bot.yaw) * 0.7, 1.42, Math.cos(bot.yaw) * 0.7));
+    this.tracer(muzzle, end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+
+    if (hitWall && iceDist < bestDist && iceDist <= terrainDist) {
+      this.damageIceWall(hitWall, damageAtDistance(def, iceDist));
+      return;
+    }
+    if (bestDist > wallDist || bestDist > terrainDist) return;
+    const dmg = damageAtDistance(def, bestDist) * (headshot ? def.headshotMult : 1);
+    let killed = false;
+    if (hitBot) {
+      if (headshot && !hitBot.zombie) human.stats.headshots += 1;
+      killed = this.damageBot(hitBot, dmg, false, headshot, bot.name, bot);
+    } else if (hitPlayer) {
+      if (headshot) human.stats.headshots += 1;
+      const before = this.hp;
+      this.damagePlayer(dmg, bot.name, bot.pos, bot);
+      killed = before > 0 && this.hp <= 0;
+    } else {
+      return;
+    }
+    this.netEventTo(human, {
+      type: 'hit', damage: Math.round(dmg), headshot, killed,
+      wx: end.x, wy: end.y, wz: end.z,
+    });
+    this.netEventTo(human, { type: 'sfx', name: 'hit', headshot });
+  }
+
+  /* ----- snapshots de rede (anfitrião → convidado) ----- */
+
+  takeNetTracers(): NetSnapshot['tracers'] {
+    const out = this.netTracerQueue;
+    this.netTracerQueue = [];
+    return out;
+  }
+
+  private netEntityFor(
+    id: string, name: string, team: 'ally' | 'enemy',
+    pos: THREE.Vector3, yaw: number, pitch: number,
+    hp: number, shield: number, alive: boolean, downed: boolean,
+    weapon: string | null, weaponSkin: string,
+    human: boolean, character: string, jacket: number,
+    zombieKind: string | null, scale: number, stance: Stance,
+    guestTeam: 'ally' | 'enemy',
+    state: NetEntity['state'] = 'ground',
+  ): NetEntity {
+    const r1 = (v: number): number => Math.round(v * 10) / 10;
+    return {
+      id, name,
+      team: zombieKind ? 'zombie' : team === guestTeam ? 'ally' : 'enemy',
+      human, character, jacket,
+      x: r1(pos.x), y: r1(pos.y), z: r1(pos.z),
+      yaw: Math.round(yaw * 100) / 100, pitch: Math.round(pitch * 100) / 100,
+      hp: Math.max(0, Math.round(hp)),
+      maxHp: zombieKind ? Math.round(hp) : 200,
+      shield: Math.max(0, Math.round(shield)),
+      alive, downed, weapon, weaponSkin, zombieKind, scale, stance, state,
+    };
+  }
+
+  netSnapshotFor(guestId: string, tracers: NetSnapshot['tracers'] = []): NetSnapshot | null {
+    const guestBot = this.humanBot(guestId);
+    if (!guestBot?.human) return null;
+    const human = guestBot.human;
+    const guestTeam = guestBot.team;
+    const entities: NetEntity[] = [];
+    // anfitrião
+    const hostSlot = this.slots[this.activeSlot];
+    entities.push(this.netEntityFor(
+      'host', this.nickname, 'ally', this.playerPos, this.facing, this.pitch,
+      this.hp, this.shield, this.hp > 0 || this.playerDowned, this.playerDowned,
+      hostSlot?.id ?? null,
+      hostSlot ? (this.weaponSkins[hostSlot.id] ?? 'padrao') : 'padrao',
+      true, this.character.id, 0, null, 1, this.stance, guestTeam,
+      this.phase === 'prep' || this.phase === 'plane' ? 'plane'
+        : this.phase === 'falling' ? 'falling'
+          : this.phase === 'chute' ? 'chute' : 'ground'));
+    for (const bot of this.bots) {
+      if (bot.zombie && !bot.alive) continue; // pool de infectados mortos
+      if (bot.training) continue;
+      const slot = bot.human ? bot.human.slots[bot.human.activeSlot] : null;
+      const entity = this.netEntityFor(
+        bot.netId ?? bot.name, bot.name, bot.team, bot.pos, bot.yaw,
+        bot.human ? bot.human.pitch : 0,
+        bot.hp, bot.shield, bot.alive, Boolean(bot.downed),
+        bot.weapon?.id ?? null,
+        slot ? (bot.human!.weaponSkins[slot.id] ?? 'padrao') : bot.weaponSkin,
+        Boolean(bot.human), bot.netCharacter ?? 'vex',
+        bot.human?.jacket ?? 0,
+        bot.zombie ?? null, bot.group.scale.x,
+        bot.human?.stance ?? 'stand', guestTeam, bot.state);
+      entity.outfit = bot.human?.outfit ?? bot.outfitId ?? 'padrao';
+      entity.backpack = bot.human?.backpack ?? bot.backpackId ?? 'padrao';
+      if (bot.zombie) entity.maxHp = Math.round(bot.zombieMaxHp ?? bot.hp);
+      entities.push(entity);
+    }
+    const events = human.events;
+    human.events = [];
+    return {
+      t: this.time,
+      entities,
+      self: this.netPersonalFor(guestBot),
+      cs: this.gameMode === 'cs' ? this.netCsStateFor(guestBot) : null,
+      zombie: this.gameMode === 'zombies' ? this.netZombieStateFor(guestBot) : null,
+      iceWalls: this.iceWalls.map((w) => ({
+        id: w.id, x: w.pos.x, y: w.pos.y, z: w.pos.z, yaw: w.yaw,
+        hp: Math.round(w.hp),
+      })),
+      projectiles: [
+        ...this.projectiles.map((pr) => ({
+          x: pr.pos.x, y: pr.pos.y, z: pr.pos.z, acid: false,
+        })),
+        ...this.acidProjectiles.map((pr) => ({
+          x: pr.pos.x, y: pr.pos.y, z: pr.pos.z, acid: true,
+        })),
+      ],
+      tracers,
+      events,
+      hostPaused: this.paused,
+      ended: this.netEnded,
+      br: this.gameMode === 'br' ? {
+        phase: this.phase,
+        plane: {
+          x: Math.round(this.planePos.x), y: Math.round(this.planePos.y),
+          z: Math.round(this.planePos.z),
+          yaw: Math.atan2(this.planeDir.x, this.planeDir.z),
+        },
+        zone: {
+          x: Math.round(this.zone.x), z: Math.round(this.zone.z),
+          radius: Math.round(this.zone.radius),
+          tx: Math.round(this.zone.tx), tz: Math.round(this.zone.tz),
+          tradius: Math.round(this.zone.tradius),
+          timer: Math.max(0, Math.round(this.zone.timer)),
+          active: this.zone.active, shrinking: this.zone.shrinking,
+        },
+        alive: this.aliveCount(),
+        lootTaken: this.loot.flatMap((l, i) => (l.taken ? [i] : [])),
+        vehicles: this.vehicles.map((v) => ({
+          id: v.def.id, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10,
+          z: Math.round(v.z * 10) / 10, yaw: Math.round(v.yaw * 100) / 100,
+          hp: Math.max(0, Math.round(v.hp)), destroyed: v.destroyed,
+          occupied: v.occupied, speed: Math.round(v.speed * 10) / 10,
+        })),
+        airdrop: this.airdrop?.spawned ? {
+          x: Math.round(this.airdrop.pos.x), y: Math.round(this.airdrop.pos.y),
+          z: Math.round(this.airdrop.pos.z), landed: this.airdrop.landed,
+        } : null,
+      } : null,
+    };
+  }
+
+  private humanPrompt(bot: Bot): string | null {
+    let best: LootItem | null = null;
+    let bestDist = 3.6;
+    for (const item of this.loot) {
+      if (item.taken) continue;
+      const d = item.pos.distanceTo(bot.pos);
+      if (d < bestDist && Math.abs(item.pos.y - bot.pos.y) < 2.6) {
+        best = item; bestDist = d;
+      }
+    }
+    if (bot.human?.driving) return `🚪 Sair do ${bot.human.driving.def.name}`;
+    if (best) return this.lootLabel(best);
+    const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
+      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+    if (nearVeh) {
+      const icon = nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
+      return `${icon} Entrar: ${nearVeh.vehicle.def.name}`;
+    }
+    if (findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6)) return '🚀 Usar lançador';
+    if (findNearbyZipline(bot.pos.x, bot.pos.y, bot.pos.z, 5.2)) return '🛝 Usar tirolesa';
+    return null;
+  }
+
+  private netPersonalFor(bot: Bot): Record<string, unknown> {
+    const human = bot.human!;
+    const ability = human.character.activeAbility;
+    const revealed = human.pulseLeft > 0 && ability
+      ? this.bots
+          .filter((b) => b.alive && b.team !== bot.team
+            && b.pos.distanceTo(bot.pos) <= ability.radius)
+          .map((b) => ({
+            x: b.pos.x, z: b.pos.z, name: b.name,
+            hp: Math.max(0, Math.round(b.hp)),
+          }))
+      : [];
+    return {
+      hp: Math.max(0, Math.round(bot.hp)),
+      shield: Math.max(0, Math.round(bot.shield)),
+      medkits: human.medkits,
+      grenades: human.grenades,
+      walls: human.wallItems,
+      slots: human.slots.map((s) => (s
+        ? { id: s.id, ammo: s.ammo, reserve: s.reserve, attachments: [...s.attachments] }
+        : null)),
+      activeSlot: human.activeSlot,
+      reloading: human.reloadLeft > 0,
+      healing: human.healLeft > 0,
+      kills: human.kills,
+      abilityCd: Math.ceil(human.abilityCd),
+      abilityActive: Math.ceil(human.pulseLeft),
+      revealed,
+      downed: Boolean(bot.downed),
+      downTimer: Math.max(0, bot.downTimer ?? 0),
+      coins: human.coinsCollected,
+      wallRechargeLeft: human.wallItems >= WALL_MAX_CARRIED
+        ? 0 : Math.max(0, Math.ceil(WALL_RECHARGE_SECONDS - human.wallRechargeT)),
+      prompt: this.gameMode === 'br' && bot.state === 'ground' ? this.humanPrompt(bot) : null,
+      driving: human.driving ? {
+        name: human.driving.def.name, kind: human.driving.def.kind,
+        speedKmh: Math.round(Math.abs(human.driving.speed) * 3.6),
+        hp: Math.max(0, Math.round(human.driving.hp)), maxHp: human.driving.maxHp,
+      } : null,
+      state: bot.state,
+    };
+  }
+
+  private netCsStateFor(bot: Bot): MatchSnapshot['cs'] {
+    const human = bot.human!;
+    const ally = bot.team === 'ally';
+    return {
+      round: this.csRound,
+      scoreUs: ally ? this.csScoreUs : this.csScoreThem,
+      scoreThem: ally ? this.csScoreThem : this.csScoreUs,
+      phase: this.csPhase,
+      timer: Math.max(0, this.csTimer),
+      coins: bot.csCoins,
+      deaths: bot.csDeaths,
+      aliveUs: ally ? this.csAlive('us') : this.csAlive('them'),
+      barrierActive: this.csBarrierActive,
+      aliveThem: ally ? this.csAlive('them') : this.csAlive('us'),
+      vest: human.csVest,
+      ownedAttachments: human.slots.flatMap((sl) => sl?.attachments ?? []),
+      mapId: this.csMap.id, mapName: this.csMap.name,
+    };
+  }
+
+  private netZombieStateFor(bot: Bot): MatchSnapshot['zombie'] {
+    const human = bot.human!;
+    const base = this.zombieSnapshot();
+    const station = this.zStations.find((st) =>
+      Math.hypot(bot.pos.x - st.x, bot.pos.z - st.z) < 4.6);
+    let nearBarricade: string | null = null;
+    let bestDist = 4.2;
+    for (const bar of this.barricades) {
+      const dist = Math.hypot(
+        bot.pos.x - bar.x, bot.pos.z - clamp(bot.pos.z, bar.z - 10, bar.z + 10));
+      if (dist < bestDist && bar.hp < bar.maxHp) {
+        bestDist = dist;
+        nearBarricade = bar.side;
+      }
+    }
+    let reviveTarget: string | null = null;
+    let reviveDist = 3.6;
+    for (const other of this.bots) {
+      if (other === bot || other.team !== 'ally' || !other.alive || !other.downed) continue;
+      const dist = other.pos.distanceTo(bot.pos);
+      if (dist < reviveDist) { reviveDist = dist; reviveTarget = other.name; }
+    }
+    if (this.playerDowned && this.playerPos.distanceTo(bot.pos) < reviveDist) {
+      reviveTarget = this.nickname;
+    }
+    return {
+      ...base,
+      points: human.zPoints,
+      pointsEarned: human.pointsEarned,
+      playerDowned: Boolean(bot.downed),
+      downTimer: Math.max(0, bot.downTimer ?? 0),
+      reviveProgress: human.reviveProgress,
+      reviveTarget,
+      nearStation: station?.id ?? null,
+      nearBarricade,
+    };
+  }
+
+  private buildNetCsResults(quit: boolean, mvpName: string, mvpKills: number): void {
+    for (const bot of this.bots) {
+      if (!bot.human) continue;
+      const human = bot.human;
+      const ally = bot.team === 'ally';
+      const won = !quit && (ally
+        ? this.csScoreUs > this.csScoreThem
+        : this.csScoreThem > this.csScoreUs);
+      const stats: MatchStats = {
+        ...human.stats,
+        csMatches: 1,
+        csWins: won ? 1 : 0,
+        csRoundsWon: human.csRoundsWon,
+        onlineMatches: 1,
+        onlineWins: won ? 1 : 0,
+      };
+      const result: CsResult = {
+        won, quit,
+        scoreUs: ally ? this.csScoreUs : this.csScoreThem,
+        scoreThem: ally ? this.csScoreThem : this.csScoreUs,
+        kills: human.kills,
+        deaths: bot.csDeaths,
+        mvpName, mvpKills,
+        stats,
+      };
+      this.netEndResults.set(human.id, result);
+    }
+  }
+
+  private buildNetZombieResults(won: boolean, quit: boolean): void {
+    for (const bot of this.bots) {
+      if (!bot.human) continue;
+      const human = bot.human;
+      const stats: MatchStats = {
+        ...human.stats,
+        zombieMatches: 1,
+        zombieWins: won ? 1 : 0,
+        zombieWaves: this.zWavesCleared,
+        zombieKills: human.kills,
+        zombieRevives: human.revives,
+        onlineMatches: 1,
+        onlineWins: won ? 1 : 0,
+      };
+      const result: ZombieResult = {
+        won, quit, endless: this.zEndless, difficulty: this.zombieDifficulty,
+        waveReached: Math.max(this.zWave, this.zWavesCleared),
+        wavesCleared: this.zWavesCleared,
+        kills: human.kills,
+        headshots: human.stats.headshots,
+        revives: human.revives,
+        downs: human.downs,
+        pointsEarned: human.pointsEarned,
+        stats,
+      };
+      this.netEndResults.set(human.id, result);
+    }
+  }
+
+  /* ----- convidado: espelho da partida do anfitrião ----- */
+
+  private setupMirror(): void {
+    for (const bot of this.bots) bot.group.removeFromParent();
+    this.bots = [];
+    this.hp = 200;
+    this.shield = this.character.startShield;
+    if (this.gameMode === 'br') {
+      // Parte 13: convidado começa no avião, sem arma, 1 parede de gel
+      this.phase = 'plane';
+      this.mirrorBrPhase = 'plane';
+      this.slots = [null, null];
+      this.medkits = 0;
+      this.grenades = 0;
+      this.wallItems = WALL_START;
+      this.playerPos.copy(this.planePos);
+      this.host.hero.group.visible = false;
+    } else if (this.gameMode === 'cs') {
+      this.phase = 'ground';
+      this.slots = [
+        { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
+        null,
+      ];
+      this.playerPos.copy(this.csSpawnPos('us', 1));
+      this.facing = csFacingYaw(this.csMap, 'us');
+      this.yaw = this.facing - Math.PI;
+    } else {
+      this.phase = 'ground';
+      this.slots = [
+        { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
+        null,
+      ];
+      this.medkits = 1;
+      this.grenades = 1;
+      this.wallItems = 1;
+      this.playerPos.set(-148, Math.max(this.host.supportHeight(-148, 30, 176), 0.15), 176);
+      this.facing = -Math.PI / 2;
+      this.yaw = Math.PI / 2;
+    }
+    this.pitch = 0.22;
+    this.activeSlot = 0;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.refreshPlayerWeapon();
+  }
+
+  private netSeq = 0;
+  /** Convidado: entrada atual + ações/compras pendentes para enviar ao anfitrião. */
+  drainNetInput(aimAssist: number): {
+    input: RemoteInput; buys: string[];
+  } {
+    this.netSeq += 1;
+    const input: RemoteInput = {
+      seq: this.netSeq,
+      moveX: this.moveX, moveY: this.moveY,
+      yaw: this.yaw, pitch: this.pitch,
+      firing: this.firing, sprint: this.sprint, scoped: this.scoped,
+      revive: this.reviveHeld, repair: this.repairHeld,
+      aimAssist,
+      actions: this.pendingActions.splice(0, this.pendingActions.length),
+    };
+    const buys = this.pendingBuys.splice(0, this.pendingBuys.length);
+    return { input, buys };
+  }
+
+  /** Convidado aplica o snapshot do anfitrião; devolve eventos para a tela. */
+  applyNetSnapshot(snap: NetSnapshot): Array<Record<string, unknown>> {
+    this.mirrorState = snap;
+    const seen = new Set<string>();
+    for (const entity of snap.entities) {
+      if (entity.id === this.netSelfId) {
+        // reconciliação: previsão local + correção suave para o anfitrião
+        const target = new THREE.Vector3(entity.x, entity.y, entity.z);
+        const err = target.distanceTo(this.playerPos);
+        if (err > 3.5) this.playerPos.copy(target);
+        else this.playerPos.lerp(target, 0.35);
+        continue;
+      }
+      seen.add(entity.id);
+      const bot = this.ensureMirrorBot(entity);
+      bot.name = entity.name;
+      bot.team = entity.team === 'ally' ? 'ally' : 'enemy';
+      bot.hp = entity.hp;
+      bot.shield = entity.shield;
+      bot.alive = entity.alive;
+      bot.downed = entity.downed;
+      bot.netTarget = { x: entity.x, y: entity.y, z: entity.z, yaw: entity.yaw };
+      if (!bot.netTarget || bot.pos.lengthSq() === 0) {
+        bot.pos.set(entity.x, entity.y, entity.z);
+      }
+      const weaponKey = `${entity.weapon ?? ''}:${entity.weaponSkin}`;
+      if (bot.netWeaponKey !== weaponKey) {
+        bot.netWeaponKey = weaponKey;
+        bot.weapon = entity.weapon ? WEAPONS[entity.weapon as WeaponId] : null;
+        bot.weaponMesh.clear();
+        if (bot.weapon) {
+          bot.weaponMesh.add(buildWeaponMesh(bot.weapon, entity.weaponSkin));
+        }
+      }
+      bot.state = entity.state ?? 'ground';
+      bot.group.visible = entity.state !== 'plane';
+      bot.chute.visible = entity.state === 'chute';
+      if (bot.nameSprite) {
+        bot.nameSprite.visible = entity.alive && entity.state === 'ground';
+        this.drawNameSprite(bot, bot.nameSprite);
+      }
+    }
+    // entidades que sumiram (infectados mortos etc.)
+    for (let i = this.bots.length - 1; i >= 0; i--) {
+      const bot = this.bots[i];
+      if (bot.netId && !seen.has(bot.netId)) {
+        bot.group.removeFromParent();
+        this.bots.splice(i, 1);
+      }
+    }
+    // estado pessoal
+    const self = snap.self;
+    this.hp = Number(self.hp ?? this.hp);
+    this.shield = Number(self.shield ?? this.shield);
+    this.medkits = Number(self.medkits ?? this.medkits);
+    this.grenades = Number(self.grenades ?? this.grenades);
+    this.wallItems = Number(self.walls ?? this.wallItems);
+    this.kills = Number(self.kills ?? this.kills);
+    this.playerDowned = Boolean(self.downed);
+    this.playerDownTimer = Number(self.downTimer ?? 0);
+    const slotsRaw = Array.isArray(self.slots) ? self.slots : [];
+    const newSlots: Array<WeaponSlot | null> = [0, 1].map((i) => {
+      const raw = slotsRaw[i] as Record<string, unknown> | null;
+      if (!raw || typeof raw.id !== 'string' || !(raw.id in WEAPONS)) return null;
+      return {
+        id: raw.id as WeaponId,
+        ammo: Number(raw.ammo ?? 0),
+        reserve: Number(raw.reserve ?? 0),
+        attachments: Array.isArray(raw.attachments)
+          ? (raw.attachments as AttachmentId[]) : [],
+      };
+    });
+    const slotKey = JSON.stringify(newSlots.map((s) => s?.id ?? null))
+      + String(self.activeSlot);
+    const prevKey = JSON.stringify(this.slots.map((s) => s?.id ?? null))
+      + String(this.activeSlot);
+    this.slots = newSlots;
+    this.activeSlot = Number(self.activeSlot ?? 0);
+    if (slotKey !== prevKey) this.refreshPlayerWeapon();
+    // paredes de gelo espelhadas
+    const wallSeen = new Set<number>();
+    for (const wall of snap.iceWalls) {
+      wallSeen.add(wall.id);
+      let group = this.mirrorWalls.get(wall.id);
+      if (!group) {
+        group = new THREE.Group();
+        const ice = new THREE.Mesh(
+          new THREE.BoxGeometry(3.4, 2.25, 0.35),
+          new THREE.MeshStandardMaterial({
+            color: 0x7dd3fc, roughness: 0.15, metalness: 0.1,
+            transparent: true, opacity: 0.82,
+            emissive: 0x0369a1, emissiveIntensity: 0.35,
+          }),
+        );
+        ice.position.y = 1.12;
+        ice.castShadow = true;
+        group.add(ice);
+        group.position.set(wall.x, wall.y, wall.z);
+        group.rotation.y = wall.yaw;
+        this.root.add(group);
+        this.mirrorWalls.set(wall.id, group);
+      }
+    }
+    for (const [id, group] of [...this.mirrorWalls]) {
+      if (!wallSeen.has(id)) {
+        group.removeFromParent();
+        this.mirrorWalls.delete(id);
+      }
+    }
+    // projéteis espelhados (granadas/ácido)
+    while (this.mirrorProjectiles.length < snap.projectiles.length) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.5 }),
+      );
+      this.root.add(mesh);
+      this.mirrorProjectiles.push(mesh);
+    }
+    this.mirrorProjectiles.forEach((mesh, i) => {
+      const pr = snap.projectiles[i];
+      mesh.visible = Boolean(pr);
+      if (pr) {
+        mesh.position.set(pr.x, pr.y, pr.z);
+        mesh.scale.setScalar(pr.acid ? 1.5 : 1);
+        (mesh.material as THREE.MeshStandardMaterial).color.set(
+          pr.acid ? 0xa3e635 : 0x365314);
+      }
+    });
+    // traçadores
+    for (const tr of snap.tracers) {
+      this.tracer(
+        new THREE.Vector3(tr.fx, tr.fy, tr.fz),
+        new THREE.Vector3(tr.tx, tr.ty, tr.tz),
+        tr.color);
+    }
+    // Parte 13: estado do BR (zona/avião/loot/veículos/caixa especial)
+    if (snap.br) {
+      const selfState = typeof self.state === 'string' ? self.state : null;
+      if (selfState === 'plane' || selfState === 'falling'
+        || selfState === 'chute' || selfState === 'ground') {
+        // não volta para o avião depois de pular localmente
+        if (!(this.mirrorBrPhase !== 'plane' && selfState === 'plane')
+          && !(this.mirrorBrPhase === 'chute' && selfState === 'falling')) {
+          this.mirrorBrPhase = selfState;
+          this.phase = selfState;
+        }
+      }
+      this.planePos.set(snap.br.plane.x, snap.br.plane.y, snap.br.plane.z);
+      this.plane.position.copy(this.planePos);
+      this.plane.rotation.y = snap.br.plane.yaw;
+      this.plane.visible = snap.br.phase !== 'ground' && snap.br.phase !== 'ended';
+      const z = snap.br.zone;
+      this.zone.x = z.x; this.zone.z = z.z; this.zone.radius = z.radius;
+      this.zone.tx = z.tx; this.zone.tz = z.tz; this.zone.tradius = z.tradius;
+      this.zone.timer = z.timer; this.zone.active = z.active;
+      this.zone.shrinking = z.shrinking;
+      this.zoneWall.visible = z.active;
+      this.zoneRing.visible = z.active;
+      this.zoneWall.position.set(z.x, 75, z.z);
+      this.zoneWall.scale.set(Math.max(1, z.radius), 1, Math.max(1, z.radius));
+      this.zoneRing.position.set(z.tx, Math.max(1.2, getTerrainHeight(z.tx, z.tz) + 1), z.tz);
+      this.zoneRing.scale.set(Math.max(1, z.tradius), Math.max(1, z.tradius), 1);
+      for (const idx of snap.br.lootTaken) {
+        const item = this.loot[idx];
+        if (item && !item.taken) { item.taken = true; item.group.visible = false; }
+      }
+      for (const vs of snap.br.vehicles) {
+        const v = this.vehicles.find((veh) => veh.def.id === vs.id);
+        if (!v) continue;
+        v.x = vs.x; v.y = vs.y; v.z = vs.z; v.yaw = vs.yaw;
+        v.hp = vs.hp; v.destroyed = vs.destroyed;
+        v.occupied = Boolean(vs.occupied); v.speed = Number(vs.speed ?? 0);
+        this.host.vehicleVisuals?.()?.updateVisual(v);
+        if (vs.destroyed) this.host.vehicleVisuals?.()?.setDestroyed(vs.id, true);
+      }
+      if (snap.br.airdrop && this.airdrop) {
+        this.airdrop.spawned = true;
+        this.airdrop.landed = snap.br.airdrop.landed;
+        this.airdrop.pos.set(snap.br.airdrop.x, snap.br.airdrop.y, snap.br.airdrop.z);
+        this.airdrop.group.position.copy(this.airdrop.pos);
+        this.airdrop.group.visible = true;
+        this.airdrop.chute.visible = !snap.br.airdrop.landed;
+      }
+      this.updateLootVisuals(0, this.time);
+    }
+    // barricadas
+    if (snap.zombie) {
+      for (const barState of snap.zombie.barricades) {
+        const bar = this.barricades.find((b) => b.side === barState.side);
+        if (!bar) continue;
+        bar.hp = barState.hp;
+        bar.alive = barState.alive;
+        const frac = barState.maxHp > 0 ? barState.hp / barState.maxHp : 0;
+        bar.mesh.scale.y = barState.alive ? 0.35 + 0.65 * frac : 0.22;
+        if (barState.alive && !this.arenaWalls.includes(bar.aabb)) {
+          this.arenaWalls.push(bar.aabb);
+        }
+        if (!barState.alive) {
+          this.arenaWalls = this.arenaWalls.filter((w) => w !== bar.aabb);
+        }
+      }
+    }
+    if (snap.ended) this.mirrorEnded = true;
+    this.emitSnapshot();
+    return snap.events ?? [];
+  }
+
+  private ensureMirrorBot(entity: NetEntity): Bot {
+    let bot = this.bots.find((b) => b.netId === entity.id);
+    const kindChanged = bot && (bot.zombie ?? null) !== entity.zombieKind;
+    if (bot && kindChanged) {
+      bot.group.removeFromParent();
+      this.bots = this.bots.filter((b) => b !== bot);
+      bot = undefined;
+    }
+    if (bot) return bot;
+    const isZombie = Boolean(entity.zombieKind);
+    const fig = isZombie
+      ? this.buildZombieFigure(entity.zombieKind as ZombieKind)
+      : this.buildBotFigure(entity.team === 'ally' ? 1 : 0);
+    const chute = buildParachute(0x94a3b8);
+    chute.visible = false;
+    fig.group.add(chute);
+    fig.group.position.set(entity.x, entity.y, entity.z);
+    this.root.add(fig.group);
+    bot = {
+      name: entity.name,
+      team: entity.team === 'ally' ? 'ally' : 'enemy',
+      pos: new THREE.Vector3(entity.x, entity.y, entity.z),
+      yaw: entity.yaw, hp: entity.hp, shield: entity.shield,
+      alive: entity.alive, state: 'ground',
+      target: new THREE.Vector3(entity.x, 0, entity.z),
+      weapon: null, skill: 1,
+      ...fig, chute, nameSprite: null,
+      jumpAt: 0, landTime: -30, think: 0, fireCd: 0, burst: 0, reaction: 0,
+      strafeDir: 1, strafeTimer: 0,
+      zonePoint: new THREE.Vector3(entity.x, 0, entity.z),
+      combatBot: null, combatPlayer: false,
+      healTimer: 0, vy: 0, grenades: 0, grenadeCd: 0,
+      csCoins: 0, csKills: 0, csDeaths: 0, csShield: 0, walls: 0, wallCd: 0,
+      csWaypoint: new THREE.Vector3(entity.x, 0, entity.z),
+      weaponSkin: entity.weaponSkin, hasPulse: false, pulseCd: 999,
+      netId: entity.id, netCharacter: entity.character,
+      netOutfit: entity.outfit, netBackpack: entity.backpack,
+      gender: characterById(entity.character).gender,
+      outfitId: entity.outfit ?? 'padrao', backpackId: entity.backpack ?? 'padrao',
+      zombie: (entity.zombieKind as ZombieKind | null) ?? undefined,
+      zombieMaxHp: entity.maxHp,
+      downed: entity.downed,
+    };
+    bot.nameSprite = this.makeNameSprite(bot);
+    this.bots.push(bot);
+    this.attachBotFigure(bot);
+    return bot;
+  }
+
+  /** Convidado: interpolação das entidades + previsão/câmera locais. */
+  private mirrorUpdate(dt: number, t: number): void {
+    const lerpK = Math.min(1, dt * 12);
+    for (const bot of this.bots) {
+      if (bot.netTarget) {
+        const prevX = bot.pos.x;
+        const prevZ = bot.pos.z;
+        bot.pos.x = lerp(bot.pos.x, bot.netTarget.x, lerpK);
+        bot.pos.y = lerp(bot.pos.y, bot.netTarget.y, lerpK);
+        bot.pos.z = lerp(bot.pos.z, bot.netTarget.z, lerpK);
+        let dy = bot.netTarget.yaw - bot.yaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        bot.yaw += dy * lerpK;
+        const speed = dt > 0
+          ? Math.hypot(bot.pos.x - prevX, bot.pos.z - prevZ) / dt : 0;
+        const moving = clamp(speed / 6, 0, 1);
+        bot.group.position.copy(bot.pos);
+        bot.group.rotation.y = bot.yaw;
+        bot.group.rotation.x = (!bot.alive || bot.downed)
+          ? -Math.PI / 2
+          : bot.zombie === 'corredor' ? 0.1 : 0;
+        if (!bot.alive || bot.downed) {
+          bot.group.position.y = bot.pos.y + 0.35 * bot.group.scale.x;
+        }
+        const swing = Math.sin(t * 9 + bot.pos.x * 2) * 0.55 * moving;
+        bot.legL.rotation.x = swing;
+        bot.legR.rotation.x = -swing;
+        if (bot.zombie) {
+          bot.armL.rotation.x = -1.45 + Math.sin(t * 3 + bot.pos.z) * 0.12;
+          bot.armR.rotation.x = -1.35 + Math.cos(t * 2.6 + bot.pos.x) * 0.12;
+        } else {
+          bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
+          bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
+        }
+        this.poseBot(bot, t, moving, bot.weapon && !bot.zombie ? 1 : 0);
+      }
+    }
+    if (this.lantern) {
+      this.lantern.position.copy(this.playerPos).add(new THREE.Vector3(0, 3.2, 0));
+    }
+    const hero = this.host.hero;
+    // Parte 13: convidado no avião / caindo / de paraquedas
+    if (this.gameMode === 'br' && this.mirrorBrPhase === 'plane') {
+      this.playerPos.copy(this.planePos);
+      hero.group.visible = false;
+      const side = new THREE.Vector3(Math.cos(this.plane.rotation.y), 0, -Math.sin(this.plane.rotation.y));
+      const camPos = this.planePos.clone().addScaledVector(side, 34).add(new THREE.Vector3(0, 9, 0));
+      this.host.camera.position.lerp(camPos, Math.min(1, dt * 3));
+      this.host.camera.lookAt(this.planePos);
+      this.playerGroup.position.copy(this.playerPos);
+      return;
+    }
+    if (this.gameMode === 'br'
+      && (this.mirrorBrPhase === 'falling' || this.mirrorBrPhase === 'chute')) {
+      hero.group.visible = true;
+      const sinF = Math.sin(this.yaw); const cosF = Math.cos(this.yaw);
+      const wishX = -sinF * this.moveY + cosF * this.moveX;
+      const wishZ = -cosF * this.moveY - sinF * this.moveX;
+      const steer = this.mirrorBrPhase === 'chute' ? 13 : 26;
+      this.fallVel.x = lerp(this.fallVel.x, wishX * steer, dt * 1.6);
+      this.fallVel.z = lerp(this.fallVel.z, wishZ * steer, dt * 1.6);
+      this.fallVel.y = this.mirrorBrPhase === 'chute' ? -7.2 : Math.max(-34, this.fallVel.y - 30 * dt);
+      this.playerPos.addScaledVector(this.fallVel, dt);
+      const bb = this.brMap.bounds;
+      this.playerPos.x = clamp(this.playerPos.x, bb.minX, bb.maxX);
+      this.playerPos.z = clamp(this.playerPos.z, bb.minZ, bb.maxZ);
+      const supportF = Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+      if (this.playerPos.y <= supportF) {
+        this.playerPos.y = supportF;
+        this.mirrorBrPhase = 'ground';
+        this.phase = 'ground';
+        this.grounded = true;
+      }
+      this.playerChute.visible = this.mirrorBrPhase === 'chute';
+      hero.group.rotation.x = this.mirrorBrPhase === 'falling' ? 1.25 : 0;
+      this.facing = this.yaw + Math.PI;
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      const camDistF = this.mirrorBrPhase === 'chute' ? 10.5 : 8.5;
+      const camPosF = new THREE.Vector3(
+        this.playerPos.x + Math.sin(this.yaw) * camDistF,
+        this.playerPos.y + 3.2,
+        this.playerPos.z + Math.cos(this.yaw) * camDistF);
+      this.host.camera.position.lerp(camPosF, Math.min(1, dt * 10));
+      this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z);
+      return;
+    }
+    if (this.gameMode === 'br') {
+      hero.group.visible = this.hp > 0;
+      this.playerChute.visible = false;
+    }
+    // morto no CS/BR / caído no zumbi: câmera de espectador
+    if ((this.gameMode === 'cs' && this.hp <= 0)
+      || (this.gameMode === 'br' && this.hp <= 0 && this.mirrorBrPhase === 'ground')
+      || (this.gameMode === 'zombies' && this.playerDowned)) {
+      hero.group.rotation.x = -Math.PI / 2;
+      const ally = this.bots.find((b) => b.alive && b.team === 'ally' && !b.downed);
+      const center = (this.gameMode === 'zombies'
+        ? this.playerPos
+        : ally ? ally.pos : this.playerPos).clone().add(new THREE.Vector3(0, 1.2, 0));
+      const a = t * 0.4;
+      this.host.camera.position.set(
+        center.x + Math.sin(a) * 7.5, center.y + 3.4, center.z + Math.cos(a) * 7.5);
+      this.host.camera.lookAt(center);
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      return;
+    }
+    const mirrorDriving = Boolean(
+      (this.mirrorState?.self as Record<string, unknown> | undefined)?.driving);
+    if (mirrorDriving) {
+      // Parte 14: convidado dirigindo — sem previsão a pé; câmera atrás do veículo
+      hero.group.rotation.x = 0.1;
+      hero.group.position.y = -0.32;
+      hero.group.scale.y = 0.9;
+      this.facing = this.yaw + Math.PI;
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      this.playerWeapon.visible = false;
+      const camPosV = new THREE.Vector3(
+        this.playerPos.x + Math.sin(this.yaw) * 9.5,
+        this.playerPos.y + 3.8,
+        this.playerPos.z + Math.cos(this.yaw) * 9.5);
+      this.host.camera.position.lerp(camPosV, Math.min(1, dt * 8));
+      this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z);
+      return;
+    }
+    hero.group.position.y = this.stance === 'prone' ? 0.32 : 0;
+    hero.group.scale.y = lerp(
+      hero.group.scale.y, this.stance === 'crouch' ? 0.76 : 1, dt * 8);
+    hero.group.rotation.x = lerp(
+      hero.group.rotation.x, this.stance === 'prone' ? 1.38 : 0, dt * 8);
+    // previsão local do movimento (o anfitrião corrige no snapshot)
+    let speed = (this.sprint && this.stance === 'stand' ? 10.5 : 6.8)
+      * this.character.speedMult;
+    if (this.stance === 'crouch') speed = 3.4;
+    if (this.stance === 'prone') speed = 1.9;
+    if (this.scoped) speed = Math.min(speed, 4.2);
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const vx = (-sin * this.moveY + cos * this.moveX) * speed;
+    const vz = (-cos * this.moveY - sin * this.moveX) * speed;
+    const moving = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    if (moving > 0.04) {
+      const b = this.gameMode === 'zombies'
+        ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
+        : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
+      this.playerPos.x = clamp(this.playerPos.x + vx * dt, b.minX, b.maxX);
+      this.playerPos.z = clamp(this.playerPos.z + vz * dt, b.minZ, b.maxZ);
+      this.collideSolid(this.playerPos);
+      this.collideIce(this.playerPos);
+    }
+    const support = Math.max(
+      this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+    if (this.jumpQueued && this.grounded && this.stance === 'stand') {
+      this.vy = 8.8;
+      this.grounded = false;
+    }
+    this.jumpQueued = false;
+    if (!this.grounded || this.playerPos.y > support + 0.03) {
+      this.vy -= 24 * dt;
+      this.playerPos.y += this.vy * dt;
+      if (this.playerPos.y <= support) {
+        this.playerPos.y = support;
+        this.vy = 0;
+        this.grounded = true;
+      }
+    } else {
+      this.playerPos.y = support;
+      this.grounded = true;
+    }
+    const aimFacing = this.yaw + Math.PI;
+    let targetFacing = aimFacing;
+    if (moving > 0.04 && !this.scoped && !this.firing) {
+      targetFacing = Math.atan2(vx, vz);
+    }
+    let d = targetFacing - this.facing;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    this.facing += d * Math.min(1, dt * 14);
+    hero.group.position.y = this.stance === 'prone' ? 0.32 : 0;
+    hero.group.position.z = this.stance === 'prone' ? -0.55 : 0;
+    hero.group.scale.y = lerp(
+      hero.group.scale.y, this.stance === 'crouch' ? 0.76 : 1, dt * 8);
+    hero.update(t, moving * (this.sprint ? 1 : 0.72), this.scoped || this.firing || this.punchLeft > 0 ? 1 : 0);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.playerWeapon.rotation.x = this.pitch - this.recoil * 2.2 + (this.reloadLeft > 0 ? 0.38 : 0); // recuo + abaixa p/ recarregar
+    this.playerWeapon.visible = true;
+    const camDist = this.scoped ? 3.1 : 6.2;
+    const headH = this.stance === 'prone' ? 0.75 : this.stance === 'crouch' ? 1.25 : 1.7;
+    const shoulder = new THREE.Vector3(cos, 0, -sin)
+      .multiplyScalar(this.scoped ? 0.55 : 0.85);
+    const camPos = new THREE.Vector3(
+      this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
+      this.playerPos.y + headH + Math.sin(this.pitch) * camDist,
+      this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
+    ).add(shoulder);
+    const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
+    camPos.y = Math.max(camPos.y, floorY);
+    this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
+    const lookTarget = this.playerPos.clone()
+      .add(new THREE.Vector3(0, headH - 0.12, 0)).add(shoulder);
+    this.host.camera.lookAt(lookTarget);
+    this.updateCameraFov(dt);
+  }
+
+  private mirrorSnapshot(): MatchSnapshot {
+    const snap = this.mirrorState!;
+    const self = snap.self;
+    const ability = this.character.activeAbility;
+    const br = snap.br;
+    return {
+      phase: this.mirrorEnded ? 'ended'
+        : this.gameMode === 'br' ? this.mirrorBrPhase : 'ground',
+      prepLeft: 0,
+      altitude: this.gameMode === 'br'
+        ? Math.max(0, Math.round(this.playerPos.y
+          - Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0))) : 0,
+      alive: this.gameMode === 'zombies'
+        ? snap.entities.filter((e) => e.team === 'ally' && e.alive && !e.downed).length
+        : br ? br.alive : snap.entities.filter((e) => e.alive).length,
+      total: this.gameMode === 'cs' ? 8 : this.gameMode === 'br' ? TOTAL_PLAYERS : 4,
+      kills: this.kills,
+      hp: Math.max(0, Math.round(this.hp)),
+      shield: Math.max(0, Math.round(this.shield)),
+      medkits: this.medkits,
+      coins: Number(self.coins ?? 0),
+      slots: this.slots.map((s) => (s
+        ? {
+            icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
+            reserve: s.reserve, attachments: [...(s.attachments ?? [])],
+            skin: this.weaponSkins[s.id] ?? 'padrao',
+            skinName: weaponSkinById(this.weaponSkins[s.id]).name,
+          }
+        : null)),
+      activeSlot: this.activeSlot,
+      reloading: Boolean(self.reloading),
+      scoped: this.scoped,
+      scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
+      scopeLabel: scopeLabel(this.slots[this.activeSlot]?.attachments ?? []),
+      reticle: this.slots[this.activeSlot]
+        ? reticleFor(this.slots[this.activeSlot]!.id, this.slots[this.activeSlot]!.attachments ?? [])
+        : 'cross',
+      wallRechargeLeft: Number(self.wallRechargeLeft ?? 0),
+      stance: this.stance,
+      healing: Boolean(self.healing),
+      swimming: this.swimming,
+      underwater: this.underwater,
+      oxygen: Math.round(this.oxygen),
+      prompt: typeof self.prompt === 'string'
+        && !self.prompt.startsWith('🚀') && !self.prompt.startsWith('🛝')
+        && !self.prompt.startsWith('🚗') && !self.prompt.startsWith('🚤')
+        && !self.prompt.startsWith('🏍️') && !self.prompt.startsWith('🚪')
+        ? self.prompt : null,
+      player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.yaw },
+      zone: br ? {
+        x: br.zone.x, z: br.zone.z, radius: br.zone.radius,
+        tx: br.zone.tx, tz: br.zone.tz, tradius: br.zone.tradius,
+        timer: br.zone.timer,
+        label: !br.zone.active ? '🌀 Zona em breve'
+          : br.zone.shrinking ? '⚠️ Zona encolhendo!' : '🌀 Zona segura',
+        outside: br.zone.active
+          && Math.hypot(this.playerPos.x - br.zone.x, this.playerPos.z - br.zone.z) > br.zone.radius,
+      } : {
+        x: 0, z: 70, radius: 999, tx: 0, tz: 70, tradius: 999,
+        timer: 0, label: 'Online', outside: false,
+      },
+      airdrop: br?.airdrop
+        ? { x: br.airdrop.x, z: br.airdrop.z, landed: br.airdrop.landed } : null,
+      shots: [],
+      allies: snap.entities
+        .filter((e) => e.team === 'ally' && e.id !== this.netSelfId && e.alive)
+        .map((e) => ({ x: e.x, z: e.z, name: e.name, hp: e.hp, downed: e.downed })),
+      grenades: this.grenades,
+      walls: this.wallItems,
+      context: typeof self.prompt === 'string'
+        && (self.prompt.startsWith('🚀') || self.prompt.startsWith('🛝')
+          || self.prompt.startsWith('🚗') || self.prompt.startsWith('🚤')
+          || self.prompt.startsWith('🏍️') || self.prompt.startsWith('🚪'))
+        ? { kind: self.prompt.startsWith('🚀') ? 'launcher' as const
+            : self.prompt.startsWith('🛝') ? 'zipline' as const
+            : self.prompt.startsWith('🚪') ? 'exit' as const : 'vehicle' as const,
+            label: self.prompt }
+        : null,
+      driving: (self.driving && typeof self.driving === 'object')
+        ? { ...(self.driving as Record<string, unknown>),
+            skin: this.vehicleSkinId,
+            skinName: vehicleSkinById(this.vehicleSkinId).name } as MatchSnapshot['driving']
+        : null,
+      ziplining: false,
+      vehicles: br ? this.vehicles
+        .filter((v) => v.def.kind !== 'helicopter')
+        .map((v) => ({ x: v.x, z: v.z, kind: v.def.kind, destroyed: v.destroyed })) : [],
+      gameMode: this.gameMode,
+      brMap: { id: this.brMap.id, name: this.brMap.name, pois: POIS.map((p) => ({ name: p.name, x: p.x, z: p.z })) },
+      cs: snap.cs,
+      training: null,
+      ranked: false,
+      clanTag: this.clanTag,
+      ability: ability ? {
+        icon: ability.icon, name: ability.name,
+        cooldownLeft: Number(self.abilityCd ?? 0),
+        cooldown: ability.cooldown,
+        activeLeft: Number(self.abilityActive ?? 0),
+      } : null,
+      revealed: Array.isArray(self.revealed)
+        ? (self.revealed as MatchSnapshot['revealed']) : [],
+      online: this.netInfo
+        ? { ...this.netInfo, hostPaused: snap.hostPaused }
+        : null,
+      zombie: snap.zombie,
+    };
+  }
+
+  /** Converte evento de rede (acerto com coordenadas do mundo) p/ a tela. */
+  projectNetEvent(e: Record<string, unknown>): MatchEvent | null {
+    if (e.type === 'hit') {
+      const proj = new THREE.Vector3(
+        Number(e.wx ?? 0), Number(e.wy ?? 0), Number(e.wz ?? 0),
+      ).project(this.host.camera);
+      return {
+        type: 'hit',
+        damage: Number(e.damage ?? 0),
+        headshot: Boolean(e.headshot),
+        killed: Boolean(e.killed),
+        x: clamp((proj.x * 0.5 + 0.5) * 100, 5, 95),
+        y: clamp((-proj.y * 0.5 + 0.5) * 100, 5, 95),
+      };
+    }
+    if (e.type === 'hurt') return { type: 'hurt', fromAngle: Number(e.fromAngle ?? 0) };
+    if (e.type === 'feed') return { type: 'feed', text: String(e.text ?? '') };
+    if (e.type === 'banner') {
+      return { type: 'banner', title: String(e.title ?? ''), sub: String(e.sub ?? '') };
+    }
+    if (e.type === 'toast') return { type: 'toast', text: String(e.text ?? '') };
+    return null;
+  }
+
+  private emitSnapshot(): void {
+    if (!this.disposed) this.host.onSnapshot(this.snapshot());
+  }
+}
