@@ -1,6 +1,21 @@
-# Ilha Bermuda — Android (v36: Personagem Limpo, HUD e Colisão)
+# Ilha Bermuda — Android (v37: Arma na Mão Direita, Personagem e Guarda-Roupa)
 
-**v36 (atual):** personagem limpo sem “bolhas” (roupa/capacete/
+**v37 (atual):** causa da arma na esquerda era o rig dos modelos com
+nomes de osso espelhados (R no lado esquerdo anatômico) — corrigido:
+gatilho/coronha na mão/ombro direitos, esquerda no apoio, todas as
+armas/poses, IK de dois ossos. Só **Aurora e Atlas** (v23 limpos,
+sem bolha, tênis preto sola branca), antigos migram; **guarda-roupa
+grátis** no cofre/perfil/personagens: roupa principal equipável/
+desequipável (base sempre vestida), cores de camisa/top, bermuda,
+tênis, olhos, pele, cabelo + estilos de cabelo; bots variam cores/
+pele/cabelo; lobby com personagem mais para frente/perto. Movimento
+natural: respiração idle, cabelo preso balançando, transições suaves.
+**Minimapa maior** vista de cima do mapa real (terreno/estradas/
+locais/parque), zoom local ~200m, setinha com cone de visão, tiro
+inimigo até 150m = bolinha vermelha por ~3,5s. 249 testes
+automatizados. Não testado no Ace 2 Pro do Erick.
+
+**v36:** personagem limpo sem “bolhas” (roupa/capacete/
 mochila refeitos sem elipsoides; lobby sem mochila, capacete só com
 loot e viseira reta), HUD da partida/editor fiel ao formato do print
 do Erick (grade de armas/itens, equipe, fogo grande translúcido, HP

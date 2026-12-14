@@ -341,3 +341,20 @@ testes. Não testado no Ace 2 Pro.
   helicóptero/parque; mato mais denso e asfalto com relevo.
 - APK v36.0-personagem-hud-colisao, versionCode 41, mesmo
   package/assinatura, 243 testes. Não testado no Ace 2 Pro.
+
+## Feito na v37 (arma mão direita, Aurora/Atlas, guarda-roupa, minimapa)
+- Causa arma esquerda: nomes de osso do rig espelhados (R em +X =
+  esquerda anatômica com frente +Z); troca L/R na leitura do rig,
+  IK dois ossos, gatilho direita/esquerda apoio todas armas/poses.
+- Só Aurora/Atlas v23 limpos (sem bolha, tênis preto sola branca,
+  bordas de roupa/cinto com mais segmentos); Rafa/Iara migram.
+- Guarda-roupa grátis cofre/perfil/personagens: principal equipável/
+  desequipável (base sempre vestida), cores camisa/top, bermuda,
+  tênis, olhos, pele, cabelo e estilos; salvo, lobby/partida/online;
+  bots variam cores/pele/cabelo. Lobby personagem mais perto.
+- Respiração idle, cabelo balança (mola), transições suaves.
+- Minimapa maior foto de cima real (altura/estradas/locais/parque),
+  zoom local ~200m, setinha+cone visão, sem fundo vermelho, tiro
+  inimigo <=150m bolinha vermelha ~3,5s. Mapa todo só no mapa grande.
+- APK v37, versionCode 42, mesmo package/assinatura, 249 testes.
+  Não testado no Ace 2 Pro.
