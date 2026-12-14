@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v34.0 · Limpeza, Capacete e Mochila';
+const VERSION = 'v35.0 · Movimentação e Animação';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 

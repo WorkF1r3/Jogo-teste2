@@ -48,11 +48,11 @@ test('lobby: arte da arena do repo atrás do personagem, com recorte cover', () 
 
 test('identidade atual v34 instala por cima da v33 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="39"/);
-  assert.match(manifest, /android:versionName="34\.0-limpeza-capacete-mochila-hud"/);
+  assert.match(manifest, /android:versionCode="40"/);
+  assert.match(manifest, /android:versionName="35\.0-movimentacao-animacao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v34\.0 · Limpeza, Capacete e Mochila/);
-  assert.match(read('package.json'), /34\.0\.0-limpeza-capacete-mochila-hud/);
+  assert.match(main, /v35\.0 · Movimentação e Animação/);
+  assert.match(read('package.json'), /35\.0\.0-movimentacao-animacao/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

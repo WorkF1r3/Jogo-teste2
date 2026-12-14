@@ -63,6 +63,10 @@ import {
   chuteOpenStep, dragPlaneLook, planeCameraPosition,
   type JumpPlane, type ParachuteRig, type PlaneCabin, type PlaneLook,
 } from './flight.ts';
+import {
+  angleDelta, damp, landingAbsorb, stepPlanarVelocity, stepStanceBlend,
+  turnToward, type PoseOptions, type StanceBlend,
+} from './movement.ts';
 
 export type MatchPhase = 'prep' | 'plane' | 'falling' | 'chute' | 'ground' | 'ended';
 export type Stance = 'stand' | 'crouch' | 'prone';
@@ -220,6 +224,8 @@ export interface Bot {
   armR: THREE.Mesh;
   weaponMesh: THREE.Group;
   figure?: HumanFigure; // v24: modelo humano novo (sem quadrado)
+  animSpeed?: number; animTurnRate?: number; stanceBlend?: StanceBlend;
+  velX?: number; velZ?: number; landImpact?: number; netStance?: Stance;
   gender?: Gender; outfitId?: string; backpackId?: string; helmetLevel?: number;
   nameSprite: THREE.Sprite | null;
   jumpAt: number;
@@ -297,6 +303,8 @@ export interface HumanState {
   grenades: number;
   wallItems: number;
   stance: Stance;
+  stanceBlend?: StanceBlend; velX?: number; velZ?: number;
+  landAt?: number; landImpact?: number;
   scoped: boolean;
   pitch: number;
   vy: number;
@@ -476,6 +484,14 @@ export class Match {
 
   private moveX = 0;
   private moveY = 0;
+  // v35: mobilidade contínua (acelera/freia/vira sem teleporte)
+  private playerVel = { x: 0, z: 0 };
+  private stanceBlend: StanceBlend = { crouch: 0, prone: 0 };
+  private facingTurnRate = 0;
+  private coyoteLeft = 0;
+  private jumpBufferLeft = 0;
+  private landImpact = 0;
+  private cameraBobPhase = 0;
   private sprint = false;
   private jumpQueued = false;
   private vy = 0;
@@ -756,8 +772,72 @@ export class Match {
     bot.group.add(fig.group);
   }
 
-  private poseBot(bot: Bot, t: number, moving: number, aiming = 0, swimming = false): void {
-    if (bot.figure) bot.figure.pose(t, moving, aiming, swimming);
+  private poseBot(
+    bot: Bot, t: number, moving: number, aiming = 0, swimming = false,
+    opts: PoseOptions = {},
+  ): void {
+    if (!bot.figure) return;
+    const stance = opts.stance ?? bot.human?.stance ?? 'stand';
+    bot.stanceBlend = stepStanceBlend(
+      bot.stanceBlend ?? { crouch: 0, prone: 0 }, stance, 1 / 60);
+    bot.figure.pose(t, moving, aiming, swimming, {
+      stance,
+      crouchBlend: bot.stanceBlend.crouch,
+      proneBlend: bot.stanceBlend.prone,
+      speedMps: opts.speedMps ?? bot.animSpeed ?? moving * 6.5,
+      turnRate: opts.turnRate ?? bot.animTurnRate ?? 0,
+      pitch: opts.pitch ?? bot.human?.pitch ?? 0,
+      airborne: opts.airborne ?? Boolean(bot.human && !bot.human.grounded),
+      verticalVelocity: opts.verticalVelocity ?? bot.human?.vy ?? 0,
+      landing: opts.landing ?? landingAbsorb(
+        this.time - (bot.human?.landAt ?? bot.landTime), bot.landImpact ?? 8),
+      reload: opts.reload ?? (bot.human && bot.human.reloadLeft > 0 ? 0.5 : -1),
+      underwater: opts.underwater ?? false,
+      swimSpeed: opts.swimSpeed,
+      seated: opts.seated,
+      strafe: opts.strafe,
+      recoil: opts.recoil,
+    });
+    // Arma do bot acompanha ombro/postura sem ficar fixa no ar.
+    const crouch = bot.stanceBlend.crouch;
+    const prone = bot.stanceBlend.prone;
+    bot.weaponMesh.position.set(
+      0.24 - prone * 0.05,
+      1.34 - crouch * 0.3 - prone * 0.72,
+      0.34 + prone * 0.24,
+    );
+    bot.weaponMesh.rotation.x = (opts.pitch ?? bot.human?.pitch ?? 0)
+      + (bot.human && bot.human.reloadLeft > 0 ? 0.34 : 0);
+  }
+
+  /** Arma do jogador: ombro/mãos, balanço da corrida, recuo e recarga. */
+  private updatePlayerWeaponTransform(
+    speedMps: number, turnRate: number, t: number,
+  ): void {
+    const slot = this.slots[this.activeSlot];
+    const grip = slot ? WEAPON_MODEL_SPECS[slot.id].grip : { x: 0, y: 0, z: 0 };
+    const aimK = this.scoped || this.firing ? 1 : 0.45;
+    const runK = Math.min(1, speedMps / 10.5);
+    const bobY = Math.sin(this.cameraBobPhase * 2) * 0.018 * runK * (1 - aimK * 0.55);
+    const bobX = Math.cos(this.cameraBobPhase) * 0.014 * runK * (1 - aimK * 0.5);
+    const reloadK = this.reloadLeft > 0 && slot
+      ? Math.sin(Math.min(1, 1 - this.reloadLeft / Math.max(0.1, slot ? WEAPONS[slot.id].reloadTime : 1)) * Math.PI)
+      : 0;
+    const crouch = this.stanceBlend.crouch;
+    const prone = this.stanceBlend.prone;
+    const target = new THREE.Vector3(
+      0.24 - grip.x + bobX - turnRate * 0.012 - prone * 0.04,
+      1.34 - grip.y + bobY - crouch * 0.3 - prone * 0.72 - reloadK * 0.07
+        + this.recoil * 0.025,
+      0.34 - grip.z + prone * 0.26 - this.recoil * 0.055,
+    );
+    this.playerWeapon.position.lerp(target, 0.42);
+    this.playerWeapon.rotation.set(
+      this.pitch - this.recoil * 2.2 + reloadK * 0.38 - prone * 0.06,
+      -turnRate * 0.018 + bobX * 0.35,
+      turnRate * 0.012 + reloadK * 0.16,
+    );
+    void t;
   }
 
   private makeNameSprite(bot: Bot): THREE.Sprite | null {
@@ -906,7 +986,12 @@ export class Match {
       Math.cos(yaw) * Math.cos(this.cabinLook.pitch),
     );
     this.host.camera.lookAt(eye.clone().add(dir.multiplyScalar(10)));
-    this.host.hero.update(t, 0);
+    this.host.hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
+    this.bots.forEach((bot, i) => {
+      this.poseBot(bot, t + i * 0.37, 0, 0, false, {
+        seated: i < this.cabin.seats.length, speedMps: 0,
+      });
+    });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
   }
@@ -1230,6 +1315,7 @@ export class Match {
     this.playerPos.set(exit.x, Math.max(exit.y, 0.15), exit.z);
     this.playerPos.y = Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15);
     this.vy = 0;
+    this.playerVel.x = 0; this.playerVel.z = 0;
     this.grounded = true;
     this.emitSnapshot();
   }
@@ -2659,6 +2745,13 @@ export class Match {
       hero.group.rotation.x = lerp(hero.group.rotation.x, 0, dt * 4);
       hero.group.position.y = 0;
     }
+    hero.update(t, 0, 0, false, {
+      airborne: true,
+      verticalVelocity: this.fallVel.y,
+      speedMps: Math.hypot(this.fallVel.x, this.fallVel.z),
+      strafe: this.moveX,
+      pitch: this.pitch,
+    });
     this.facing = this.yaw + Math.PI;
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
@@ -2816,8 +2909,8 @@ export class Match {
     const hero = this.host.hero;
     hero.group.rotation.x = 0.1;
     hero.group.position.set(0, -0.32, 0);
-    hero.group.scale.set(1, 0.9, 1);
-    hero.update(t, 0);
+    hero.group.scale.set(1, 1, 1);
+    hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.playerWeapon.visible = false;
@@ -2846,7 +2939,9 @@ export class Match {
     hero.group.rotation.x = 0.12;
     hero.group.position.set(0, 0, 0);
     hero.group.scale.set(1, 1, 1);
-    hero.update(t, 0);
+    hero.update(t, 0, 0, false, {
+      airborne: true, verticalVelocity: -2, speedMps: ride.zip.speed,
+    });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.playerWeapon.visible = false;
@@ -2901,7 +2996,9 @@ export class Match {
     if (hSpeed > 2) this.facing = Math.atan2(vel.x, vel.z);
     const hero = this.host.hero;
     hero.group.rotation.x = lerp(hero.group.rotation.x, vel.y > 2 ? -0.25 : 0.55, dt * 4);
-    hero.update(t, 0);
+    hero.update(t, 0, 0, false, {
+      airborne: true, verticalVelocity: vel.y, speedMps: hSpeed, strafe: this.moveX,
+    });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.followCamera(9, 3.6, dt);
@@ -2973,19 +3070,35 @@ export class Match {
       this.oxygen = OXYGEN_MAX;
       this.swimVert = 0;
     }
-    let speed = (this.sprint && this.stance === 'stand' ? 10.5 : 6.8) * this.character.speedMult;
+    // v35: velocidade por postura/direção. Sprint de verdade só para
+    // frente; de lado/trás, mirando, curando, agachado ou deitado o
+    // corpo perde velocidade como uma pessoa, sem travar a mobilidade.
+    const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    const forwardK = inputMag > 0.01 ? this.moveY / inputMag : 0;
+    let speed = (this.sprint && this.stance === 'stand' && forwardK > 0.55
+      ? 10.5 : 6.8) * this.character.speedMult;
+    if (forwardK < -0.2) speed *= 0.72; // andando de costas
+    else if (Math.abs(this.moveX) > Math.abs(this.moveY)) speed *= 0.86; // lateral
     if (this.stance === 'crouch') speed = 3.4;
     if (this.stance === 'prone') speed = 1.9;
     if (this.scoped) speed = Math.min(speed, 4.2);
+    if (this.reloadLeft > 0) speed = Math.min(speed, 5.4);
     if (this.healLeft > 0) speed = Math.min(speed, 3.6);
     if (this.swimming) speed = this.sprint ? SWIM_SPRINT_SPEED : SWIM_SPEED;
 
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const vx = (-sin * this.moveY + cos * this.moveX) * speed;
-    const vz = (-cos * this.moveY - sin * this.moveX) * speed;
-    const moving = Math.min(1, Math.hypot(this.moveX, this.moveY));
-    if (moving > 0.04) {
+    const wishX = (-sin * this.moveY + cos * this.moveX) * speed;
+    const wishZ = (-cos * this.moveY - sin * this.moveX) * speed;
+    // Acelera/freia com inércia; no ar preserva impulso e só corrige.
+    stepPlanarVelocity(
+      this.playerVel, wishX, wishZ, dt, this.stance,
+      this.grounded || this.swimming, this.swimming);
+    const vx = this.playerVel.x;
+    const vz = this.playerVel.z;
+    const speedMps = Math.hypot(vx, vz);
+    const moving = Math.min(1, speedMps / 10.5);
+    if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
         : this.gameMode === 'cs'
@@ -2993,18 +3106,22 @@ export class Match {
         : this.gameMode === 'training'
           ? { minX: 8, maxX: 92, minZ: 272, maxZ: 372 }
           : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
+      const beforeX = this.playerPos.x;
+      const beforeZ = this.playerPos.z;
       this.playerPos.x = clamp(this.playerPos.x + vx * dt, b.minX, b.maxX);
       this.playerPos.z = clamp(this.playerPos.z + vz * dt, b.minZ, b.maxZ);
       this.collideSolid(this.playerPos);
       this.collideIce(this.playerPos);
+      // Parede cancela só o eixo bloqueado, sem grudar/deslizar torto.
+      if (Math.abs(this.playerPos.x - beforeX) < Math.abs(vx * dt) * 0.25) this.playerVel.x *= 0.25;
+      if (Math.abs(this.playerPos.z - beforeZ) < Math.abs(vz * dt) * 0.25) this.playerVel.z *= 0.25;
     }
+    this.stanceBlend = stepStanceBlend(this.stanceBlend, this.stance, dt);
     if (this.swimming) {
-      // vertical: botão de subir/mergulhar, pular sobe, olhar p/ baixo
-      // e andar mergulha (como antigamente), solto flutua na superfície
       let vert = this.swimVert;
       if (this.jumpQueued) vert = 1;
-      else if (vert === 0 && moving > 0.2 && this.pitch > 0.62) vert = -0.85;
-      else if (vert === 0 && moving > 0.2 && this.pitch < -0.3) vert = 0.7;
+      else if (vert === 0 && inputMag > 0.2 && this.pitch > 0.62) vert = -0.85;
+      else if (vert === 0 && inputMag > 0.2 && this.pitch < -0.3) vert = 0.7;
       const terrainNow = getTerrainHeight(this.playerPos.x, this.playerPos.z);
       const step = swimStep(this.playerPos.y, this.vy, this.oxygen, terrainNow, vert, dt);
       this.playerPos.y = step.y;
@@ -3018,74 +3135,121 @@ export class Match {
       }
       this.jumpQueued = false;
     } else {
-    const support = Math.max(this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
-    if (this.jumpQueued && this.grounded && this.stance === 'stand') {
-      this.vy = 8.8;
-      this.grounded = false;
-      this.host.hero.playAction('jump');
-    }
-    this.jumpQueued = false;
-    if (!this.grounded || this.playerPos.y > support + 0.03) {
-      this.vy -= 24 * dt;
-      this.playerPos.y += this.vy * dt;
-      if (this.playerPos.y <= support) {
-        this.playerPos.y = support;
-        this.vy = 0;
+      const support = Math.max(
+        this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
+      this.coyoteLeft = this.grounded ? 0.12 : Math.max(0, this.coyoteLeft - dt);
+      this.jumpBufferLeft = this.jumpQueued
+        ? 0.14 : Math.max(0, this.jumpBufferLeft - dt);
+      if (this.jumpBufferLeft > 0 && (this.grounded || this.coyoteLeft > 0)) {
+        // Agachado levanta pulando; deitado levanta primeiro (sem voar do chão).
+        if (this.stance === 'prone') {
+          this.stance = 'stand';
+        } else {
+          this.vy = this.stance === 'crouch' ? 7.6 : 8.8;
+          this.stance = 'stand';
+          this.grounded = false;
+          this.coyoteLeft = 0;
+          this.host.hero.playAction('jump');
+        }
+        this.jumpBufferLeft = 0;
+      }
+      this.jumpQueued = false;
+      if (!this.grounded || this.playerPos.y > support + 0.03) {
+        const fallBefore = this.vy;
+        this.vy -= 24 * dt;
+        this.playerPos.y += this.vy * dt;
+        if (this.playerPos.y <= support) {
+          this.playerPos.y = support;
+          this.landImpact = Math.max(0, -Math.min(fallBefore, this.vy));
+          this.landedAt = this.time;
+          this.vy = 0;
+          this.grounded = true;
+          if (this.landImpact > 13) this.playerVel.x *= 0.72, this.playerVel.z *= 0.72;
+        }
+      } else {
+        // Desce degrau/rampa suave em vez de colar instantaneamente.
+        this.playerPos.y = damp(this.playerPos.y, support, 22, dt);
+        if (Math.abs(this.playerPos.y - support) < 0.012) this.playerPos.y = support;
         this.grounded = true;
       }
-    } else {
-      this.playerPos.y = support;
-      this.grounded = true;
-    }
     }
 
-    // orientação do personagem
+    // Orientação com limite angular: virar correndo inclina o corpo.
     const aimFacing = this.yaw + Math.PI;
     let targetFacing = aimFacing;
-    if (moving > 0.04 && !this.scoped && !this.firing) targetFacing = Math.atan2(vx, vz);
-    let d = targetFacing - this.facing;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    this.facing += d * Math.min(1, dt * 14);
+    if (speedMps > 0.35 && !this.scoped && !this.firing) targetFacing = Math.atan2(vx, vz);
+    const prevFacing = this.facing;
+    this.facing = turnToward(
+      this.facing, targetFacing, dt, moving, this.stance);
+    const rawTurnRate = dt > 0 ? angleDelta(this.facing, prevFacing) / dt : 0;
+    this.facingTurnRate = damp(this.facingTurnRate, rawTurnRate, 10, dt);
+    this.cameraBobPhase += dt * (4.2 + speedMps * 0.72) * Math.min(1, moving * 1.7);
 
     const hero = this.host.hero;
-    // nadando: corpo inclinado na água; mergulhando segue o pitch
+    const proneK = this.stanceBlend.prone;
+    const crouchK = this.stanceBlend.crouch;
     const swimTilt = this.swimming ? (this.underwater ? 0.55 + this.pitch * 0.5 : 0.82) : 0;
-    hero.group.rotation.x = lerp(hero.group.rotation.x,
-      this.swimming ? swimTilt : this.stance === 'prone' ? 1.38 : 0, dt * 8);
-    hero.group.position.y = this.stance === 'prone' && !this.swimming ? 0.32 : 0;
-    hero.group.position.z = this.stance === 'prone' && !this.swimming ? -0.55 : 0;
-    hero.group.scale.y = lerp(hero.group.scale.y,
-      this.stance === 'crouch' && !this.swimming ? 0.76 : 1, dt * 8);
-    hero.update(t, this.swimming ? Math.max(0.35, moving) : moving * (this.sprint ? 1 : 0.72),
-      !this.swimming && (this.scoped || this.firing || this.punchLeft > 0) ? 1 : 0, this.swimming);
+    hero.group.rotation.x = damp(hero.group.rotation.x,
+      this.swimming ? swimTilt : proneK * 1.38, 8, dt);
+    hero.group.position.y = damp(hero.group.position.y,
+      !this.swimming ? proneK * 0.32 : 0, 9, dt);
+    hero.group.position.z = damp(hero.group.position.z,
+      !this.swimming ? -proneK * 0.55 : 0, 9, dt);
+    hero.group.scale.set(1, 1, 1); // sem deformar para agachar
+    const reloadProgress = this.reloadLeft > 0
+      ? 1 - this.reloadLeft / Math.max(0.1, WEAPONS[this.slots[this.activeSlot]?.id ?? 'mini-uzi'].reloadTime)
+      : -1;
+    hero.update(t, this.swimming ? Math.max(0.35, moving) : moving,
+      !this.swimming && (this.scoped || this.firing || this.punchLeft > 0)
+        ? 1 : this.slots[this.activeSlot] ? 0.48 : 0,
+      this.swimming, {
+        stance: this.stance,
+        crouchBlend: crouchK,
+        proneBlend: proneK,
+        speedMps,
+        strafe: this.moveX,
+        turnRate: this.facingTurnRate,
+        pitch: this.pitch,
+        airborne: !this.grounded && !this.swimming,
+        verticalVelocity: this.vy,
+        landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
+        reload: reloadProgress,
+        recoil: this.recoil,
+        underwater: this.underwater,
+        swimSpeed: speedMps,
+      });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
-    this.playerWeapon.rotation.x = this.pitch - this.recoil * 2.2 + (this.reloadLeft > 0 ? 0.38 : 0); // recuo + abaixa p/ recarregar
-    this.playerWeapon.visible = !this.swimming; // arma guardada nadando
+    this.updatePlayerWeaponTransform(speedMps, this.facingTurnRate, t);
+    this.playerWeapon.visible = !this.swimming;
 
-    // câmera terceira pessoa com ombro
+    // Câmera: altura mistura pela postura, balanço leve ao correr e
+    // mergulho de pouso, sem tirar a sensibilidade das configurações.
     const camDist = this.scoped ? 3.1 : 6.2;
-    const headH = this.stance === 'prone' ? 0.75 : this.stance === 'crouch' ? 1.25 : 1.7;
+    const headH = 1.7 - crouchK * 0.45 - proneK * 0.95;
+    const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
+      * (this.scoped ? 0.25 : 1)
+      - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
     const shoulder = new THREE.Vector3(cos, 0, -sin).multiplyScalar(this.scoped ? 0.55 : 0.85);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
-      this.playerPos.y + headH + Math.sin(this.pitch) * camDist,
+      this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
       this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
     ).add(shoulder);
-    // câmera pode mergulhar junto; fora d'água não entra no chão
     const floorY = this.underwater
       ? getTerrainHeight(camPos.x, camPos.z) + 0.4
       : Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
     this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
-    const lookTarget = this.playerPos.clone().add(new THREE.Vector3(0, headH - 0.12, 0)).add(shoulder);
+    const lookTarget = this.playerPos.clone()
+      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
     this.host.camera.lookAt(lookTarget);
   }
 
   private updateCameraFov(dt: number): void {
     const slot = this.slots[this.activeSlot];
-    const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58;
+    const sprintK = this.sprint && this.stance === 'stand' && Math.hypot(this.playerVel.x, this.playerVel.z) > 8 ? 1 : 0;
+    const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58 + sprintK * 3.5;
     const cam = this.host.camera;
     if (Math.abs(cam.fov - target) > 0.1) {
       cam.fov = lerp(cam.fov, target, Math.min(1, dt * 10));
@@ -3257,7 +3421,7 @@ export class Match {
       const radial = dist > ideal + 6 ? 1 : dist < ideal - 5 ? -0.7 : 0;
       dest = bot.pos.clone().addScaledVector(to, radial * 8).addScaledVector(side, 7);
       speed = 5.2;
-      bot.yaw = Math.atan2(to.x, to.z);
+      bot.yaw = turnToward(bot.yaw, Math.atan2(to.x, to.z), dt, 0.5);
       this.botShoot(bot, dt);
     } else if (this.gameMode === 'cs') {
       // avança pela lane até o lado rival; cobertura = strafe em combate
@@ -3294,28 +3458,43 @@ export class Match {
     }
 
     let moving = 0;
+    let wishX = 0;
+    let wishZ = 0;
     if (dest) {
       const to = dest.clone().sub(bot.pos);
       to.y = 0;
       const dist = to.length();
       if (dist > 1.2) {
         to.normalize();
-        // evita entrar na água funda
         const nextX = bot.pos.x + to.x * 4;
         const nextZ = bot.pos.z + to.z * 4;
         if (getTerrainHeight(nextX, nextZ) < 0.25 && getTerrainHeight(bot.pos.x, bot.pos.z) >= 0.25) {
           const side = new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(bot.strafeDir);
           to.copy(side);
         }
-        const bb = this.gameMode === 'cs' ? this.csMap.bounds
-          : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
-        bot.pos.x = clamp(bot.pos.x + to.x * speed * dt, bb.minX, bb.maxX);
-        bot.pos.z = clamp(bot.pos.z + to.z * speed * dt, bb.minZ, bb.maxZ);
-        this.collideSolid(bot.pos);
-        this.collideIce(bot.pos);
-        if (!combatTargetPos) bot.yaw = Math.atan2(to.x, to.z);
-        moving = 1;
+        // Chegando no destino, reduz a velocidade em vez de parar seco.
+        const arriveK = Math.min(1, dist / 7);
+        wishX = to.x * speed * (0.35 + arriveK * 0.65);
+        wishZ = to.z * speed * (0.35 + arriveK * 0.65);
+        if (!combatTargetPos) {
+          const prevYaw = bot.yaw;
+          bot.yaw = turnToward(bot.yaw, Math.atan2(to.x, to.z), dt, Math.min(1, speed / 10));
+          bot.animTurnRate = dt > 0 ? angleDelta(bot.yaw, prevYaw) / dt : 0;
+        }
       }
+    }
+    const botVel = { x: bot.velX ?? 0, z: bot.velZ ?? 0 };
+    stepPlanarVelocity(botVel, wishX, wishZ, dt);
+    bot.velX = botVel.x; bot.velZ = botVel.z;
+    bot.animSpeed = Math.hypot(botVel.x, botVel.z);
+    moving = Math.min(1, bot.animSpeed / 7.5);
+    if (bot.animSpeed > 0.03) {
+      const bb = this.gameMode === 'cs' ? this.csMap.bounds
+        : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
+      bot.pos.x = clamp(bot.pos.x + botVel.x * dt, bb.minX, bb.maxX);
+      bot.pos.z = clamp(bot.pos.z + botVel.z * dt, bb.minZ, bb.maxZ);
+      this.collideSolid(bot.pos);
+      this.collideIce(bot.pos);
     }
     const botTerrain = getTerrainHeight(bot.pos.x, bot.pos.z);
     const botSwimming = botTerrain < -0.95 && bot.pos.y < 0.45;
@@ -3327,13 +3506,13 @@ export class Match {
 
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
-    bot.group.rotation.x = botSwimming ? 0.75 : 0;
-    const swing = Math.sin(t * 9 + bot.pos.x) * 0.55 * moving;
-    bot.legL.rotation.x = swing;
-    bot.legR.rotation.x = -swing;
-    bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
-    bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
-    this.poseBot(bot, t, moving, bot.weapon ? 1 : 0, botSwimming);
+    bot.group.rotation.x = damp(bot.group.rotation.x, botSwimming ? 0.75 : 0, 7, dt);
+    bot.group.scale.set(1, 1, 1);
+    this.poseBot(bot, t, moving, bot.weapon ? (combatTargetPos ? 1 : 0.52) : 0, botSwimming, {
+      speedMps: bot.animSpeed ?? 0,
+      swimSpeed: bot.animSpeed ?? 0,
+      strafe: combatTargetPos ? bot.strafeDir * 0.7 : 0,
+    });
   }
 
   private randomZonePoint(): THREE.Vector3 {
@@ -3910,6 +4089,8 @@ export class Match {
     this.hp = 200;
     this.shield = this.csVest ? 100 : this.character.startShield;
     this.stance = 'stand';
+    this.playerVel.x = 0; this.playerVel.z = 0;
+    this.stanceBlend = { crouch: 0, prone: 0 };
     this.playerPos.copy(this.csSpawnPos('us', 1));
     this.facing = csFacingYaw(this.csMap, 'us'); // olhando para o time rival
     this.yaw = this.facing - Math.PI;
@@ -4173,6 +4354,7 @@ export class Match {
 
   /* ================= Parte 4: Treino de Mira ================= */
   private setupTraining(): void {
+    this.playerVel.x = 0; this.playerVel.z = 0;
     this.playerPos.set(48, Math.max(this.host.supportHeight(48, 20, 296), 0.15), 296);
     this.yaw = Math.PI; // mirando para o sul, para a fileira de alvos
     this.pitch = 0.2;
@@ -4279,12 +4461,8 @@ export class Match {
       bot.pos.y = bot.basePos.y;
       bot.pos.z = bot.basePos.z + (bot.training === 'dummy' ? Math.sin(t * 0.9 + bot.basePos.x) * 2.5 : 0);
       const vx = dt > 0 ? (bot.pos.x - prevX) / dt : 0;
-      const swing = Math.sin(t * 10 + bot.basePos.x) * 0.5 * Math.min(1, Math.abs(vx) / 3);
-      bot.legL.rotation.x = swing;
-      bot.legR.rotation.x = -swing;
-      bot.armL.rotation.x = -swing * 0.7;
-      bot.armR.rotation.x = swing * 0.7;
-      this.poseBot(bot, t, Math.min(1, Math.abs(vx) / 3));
+      bot.animSpeed = Math.abs(vx);
+      this.poseBot(bot, t, Math.min(1, Math.abs(vx) / 6), 0, false, { speedMps: Math.abs(vx) });
     }
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = Math.PI;
@@ -4477,6 +4655,7 @@ export class Match {
     this.root.add(this.lantern);
 
     // jogador no centro da defesa
+    this.playerVel.x = 0; this.playerVel.z = 0;
     this.playerPos.set(-148, Math.max(this.host.supportHeight(-148, 30, 176), 0.15), 176);
     this.facing = -Math.PI / 2; // olhando para a barricada oeste
     this.yaw = Math.PI / 2;
@@ -5059,14 +5238,27 @@ export class Match {
     const to = dest.clone().sub(bot.pos);
     to.y = 0;
     const dist = to.length();
-    if (dist < 0.6) return 0;
+    const vel = { x: bot.velX ?? 0, z: bot.velZ ?? 0 };
+    if (dist < 0.6) {
+      stepPlanarVelocity(vel, 0, 0, dt);
+      bot.velX = vel.x; bot.velZ = vel.z;
+      bot.animSpeed = Math.hypot(vel.x, vel.z);
+      return Math.min(1, bot.animSpeed / 6);
+    }
     to.normalize();
-    bot.pos.x = clamp(bot.pos.x + to.x * speed * dt, bounds.minX, bounds.maxX);
-    bot.pos.z = clamp(bot.pos.z + to.z * speed * dt, bounds.minZ, bounds.maxZ);
+    const arriveK = Math.min(1, dist / 6);
+    stepPlanarVelocity(vel, to.x * speed * (0.4 + arriveK * 0.6),
+      to.z * speed * (0.4 + arriveK * 0.6), dt);
+    bot.velX = vel.x; bot.velZ = vel.z;
+    bot.animSpeed = Math.hypot(vel.x, vel.z);
+    bot.pos.x = clamp(bot.pos.x + vel.x * dt, bounds.minX, bounds.maxX);
+    bot.pos.z = clamp(bot.pos.z + vel.z * dt, bounds.minZ, bounds.maxZ);
     this.collideSolid(bot.pos);
     this.collideIce(bot.pos);
-    bot.yaw = Math.atan2(to.x, to.z);
-    return 1;
+    const prevYaw = bot.yaw;
+    bot.yaw = turnToward(bot.yaw, Math.atan2(to.x, to.z), dt, Math.min(1, bot.animSpeed / 9));
+    bot.animTurnRate = dt > 0 ? angleDelta(bot.yaw, prevYaw) / dt : 0;
+    return Math.min(1, bot.animSpeed / 6.5);
   }
 
   private syncActorVisual(bot: Bot, moving: number, t: number, armsForward = false): void {
@@ -5076,17 +5268,10 @@ export class Match {
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
     if (!bot.downed) bot.group.rotation.x = bot.zombie === 'corredor' ? 0.1 : 0;
-    const swing = Math.sin(t * (bot.zombie === 'corredor' ? 13 : 8) + bot.pos.x * 2) * 0.55 * moving;
-    bot.legL.rotation.x = swing;
-    bot.legR.rotation.x = -swing;
-    if (armsForward) {
-      bot.armL.rotation.x = -1.45 + Math.sin(t * 3 + bot.pos.z) * 0.12;
-      bot.armR.rotation.x = -1.35 + Math.cos(t * 2.6 + bot.pos.x) * 0.12;
-    } else {
-      bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
-      bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
-    }
-    this.poseBot(bot, t, moving, bot.weapon && !armsForward ? 1 : 0);
+    bot.group.scale.set(1, 1, 1);
+    this.poseBot(bot, t, moving, bot.weapon && !armsForward ? 0.72 : 0, false, {
+      speedMps: bot.animSpeed ?? moving * 6,
+    });
   }
 
   private updateAllyCoop(bot: Bot, dt: number, t: number): void {
@@ -6361,27 +6546,35 @@ export class Match {
       bot.group.rotation.y = bot.yaw;
       bot.group.rotation.x = 0.1;
       bot.group.scale.set(1, 0.9, 1);
-      bot.legL.rotation.x = 0;
-      bot.legR.rotation.x = 0;
-      bot.armL.rotation.x = -0.85;
-      bot.armR.rotation.x = -0.85;
+      bot.group.scale.set(1, 1, 1);
+      this.poseBot(bot, t, 0, 0, false, { seated: true, speedMps: 0 });
       human.prevFiring = input.firing;
       return;
     }
-    bot.group.scale.set(1, human.stance === 'crouch' ? 0.76 : 1, 1);
-    // movimento (mesmas velocidades/limites do jogador local)
-    let speed = (input.sprint && human.stance === 'stand' ? 10.5 : 6.8)
+    bot.group.scale.set(1, 1, 1);
+    const inputMag = Math.min(1, Math.hypot(input.moveX, input.moveY));
+    const forwardK = inputMag > 0.01 ? input.moveY / inputMag : 0;
+    let speed = (input.sprint && human.stance === 'stand' && forwardK > 0.55 ? 10.5 : 6.8)
       * human.character.speedMult;
+    if (forwardK < -0.2) speed *= 0.72;
+    else if (Math.abs(input.moveX) > Math.abs(input.moveY)) speed *= 0.86;
     if (human.stance === 'crouch') speed = 3.4;
     if (human.stance === 'prone') speed = 1.9;
     if (human.scoped) speed = Math.min(speed, 4.2);
     if (human.healLeft > 0) speed = Math.min(speed, 3.6);
     const sin = Math.sin(input.yaw);
     const cos = Math.cos(input.yaw);
-    const vx = (-sin * input.moveY + cos * input.moveX) * speed;
-    const vz = (-cos * input.moveY - sin * input.moveX) * speed;
-    const moving = Math.min(1, Math.hypot(input.moveX, input.moveY));
-    if (moving > 0.04) {
+    const wishX = (-sin * input.moveY + cos * input.moveX) * speed;
+    const wishZ = (-cos * input.moveY - sin * input.moveX) * speed;
+    const vel = { x: human.velX ?? 0, z: human.velZ ?? 0 };
+    stepPlanarVelocity(vel, wishX, wishZ, dt, human.stance, human.grounded);
+    human.velX = vel.x; human.velZ = vel.z;
+    const vx = vel.x;
+    const vz = vel.z;
+    const speedMps = Math.hypot(vx, vz);
+    const moving = Math.min(1, speedMps / 10.5);
+    bot.animSpeed = speedMps;
+    if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
         : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
@@ -6392,45 +6585,55 @@ export class Match {
     }
     const support = Math.max(
       this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
-    if (human.jumpQueued && human.grounded && human.stance === 'stand') {
-      human.vy = 8.8;
-      human.grounded = false;
+    if (human.jumpQueued && human.grounded) {
+      if (human.stance === 'prone') human.stance = 'stand';
+      else {
+        human.vy = human.stance === 'crouch' ? 7.6 : 8.8;
+        human.stance = 'stand';
+        human.grounded = false;
+      }
     }
     human.jumpQueued = false;
     if (!human.grounded || bot.pos.y > support + 0.03) {
+      const fallBefore = human.vy;
       human.vy -= 24 * dt;
       bot.pos.y += human.vy * dt;
       if (bot.pos.y <= support) {
         bot.pos.y = support;
+        human.landImpact = Math.max(0, -Math.min(fallBefore, human.vy));
+        human.landAt = this.time;
+        bot.landImpact = human.landImpact;
         human.vy = 0;
         human.grounded = true;
       }
     } else {
-      bot.pos.y = support;
+      bot.pos.y = damp(bot.pos.y, support, 22, dt);
+      if (Math.abs(bot.pos.y - support) < 0.012) bot.pos.y = support;
       human.grounded = true;
     }
     const aimFacing = input.yaw + Math.PI;
     let targetFacing = aimFacing;
-    if (moving > 0.04 && !human.scoped && !input.firing) {
+    if (speedMps > 0.35 && !human.scoped && !input.firing) {
       targetFacing = Math.atan2(vx, vz);
     }
-    let d = targetFacing - bot.yaw;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    bot.yaw += d * Math.min(1, dt * 14);
-
-    // visual
+    const prevYaw = bot.yaw;
+    bot.yaw = turnToward(bot.yaw, targetFacing, dt, moving, human.stance);
+    bot.animTurnRate = dt > 0 ? angleDelta(bot.yaw, prevYaw) / dt : 0;
+    human.stanceBlend = stepStanceBlend(
+      human.stanceBlend ?? { crouch: 0, prone: 0 }, human.stance, dt);
+    bot.stanceBlend = human.stanceBlend;
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
-    bot.group.rotation.x = human.stance === 'prone' ? 1.38 : 0;
-    bot.group.scale.y = human.stance === 'crouch' ? 0.76 : 1;
-    const swing = Math.sin(t * 9 + bot.pos.x) * 0.55 * moving;
-    bot.legL.rotation.x = swing;
-    bot.legR.rotation.x = -swing;
-    bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
-    bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
-    this.poseBot(bot, t, moving, bot.weapon ? 1 : 0);
-    bot.weaponMesh.rotation.x = human.pitch;
+    bot.group.rotation.x = damp(
+      bot.group.rotation.x, human.stanceBlend.prone * 1.38, 8, dt);
+    bot.group.scale.set(1, 1, 1);
+    this.poseBot(bot, t, moving,
+      input.firing || human.scoped ? 1 : bot.weapon ? 0.5 : 0, false, {
+        stance: human.stance,
+        speedMps,
+        strafe: input.moveX,
+        pitch: human.pitch,
+      });
 
     // tiro (anfitrião calcula; convidado nunca informa dano)
     if (input.firing) this.humanFire(bot, !human.prevFiring);
@@ -7139,6 +7342,7 @@ export class Match {
       bot.alive = entity.alive;
       bot.downed = entity.downed;
       bot.netTarget = { x: entity.x, y: entity.y, z: entity.z, yaw: entity.yaw };
+      bot.netStance = entity.stance ?? 'stand';
       if (!bot.netTarget || bot.pos.lengthSq() === 0) {
         bot.pos.set(entity.x, entity.y, entity.z);
       }
@@ -7445,23 +7649,21 @@ export class Match {
         const moving = clamp(speed / 6, 0, 1);
         bot.group.position.copy(bot.pos);
         bot.group.rotation.y = bot.yaw;
+        bot.stanceBlend = stepStanceBlend(
+          bot.stanceBlend ?? { crouch: 0, prone: 0 }, bot.netStance ?? 'stand', dt);
         bot.group.rotation.x = (!bot.alive || bot.downed)
           ? -Math.PI / 2
-          : bot.zombie === 'corredor' ? 0.1 : 0;
+          : bot.zombie === 'corredor' ? 0.1 : bot.stanceBlend.prone * 1.38;
         if (!bot.alive || bot.downed) {
           bot.group.position.y = bot.pos.y + 0.35 * bot.group.scale.x;
         }
-        const swing = Math.sin(t * 9 + bot.pos.x * 2) * 0.55 * moving;
-        bot.legL.rotation.x = swing;
-        bot.legR.rotation.x = -swing;
-        if (bot.zombie) {
-          bot.armL.rotation.x = -1.45 + Math.sin(t * 3 + bot.pos.z) * 0.12;
-          bot.armR.rotation.x = -1.35 + Math.cos(t * 2.6 + bot.pos.x) * 0.12;
-        } else {
-          bot.armL.rotation.x = bot.weapon ? -1.15 : -swing * 0.7;
-          bot.armR.rotation.x = bot.weapon ? -1.3 : swing * 0.7;
-        }
-        this.poseBot(bot, t, moving, bot.weapon && !bot.zombie ? 1 : 0);
+        bot.animSpeed = damp(bot.animSpeed ?? 0, speed, 10, dt);
+        bot.group.scale.set(1, 1, 1);
+        this.poseBot(bot, t, Math.min(1, (bot.animSpeed ?? 0) / 8),
+          bot.weapon && !bot.zombie ? 0.62 : 0, false, {
+            speedMps: bot.animSpeed ?? 0,
+            stance: bot.netStance ?? 'stand',
+          });
       }
     }
     if (this.lantern) {
@@ -7550,7 +7752,8 @@ export class Match {
       // Parte 14: convidado dirigindo — sem previsão a pé; câmera atrás do veículo
       hero.group.rotation.x = 0.1;
       hero.group.position.y = -0.32;
-      hero.group.scale.y = 0.9;
+      hero.group.scale.set(1, 1, 1);
+      hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
       this.facing = this.yaw + Math.PI;
       this.playerGroup.position.copy(this.playerPos);
       this.playerGroup.rotation.y = this.facing;
@@ -7563,23 +7766,27 @@ export class Match {
       this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z);
       return;
     }
-    hero.group.position.y = this.stance === 'prone' ? 0.32 : 0;
-    hero.group.scale.y = lerp(
-      hero.group.scale.y, this.stance === 'crouch' ? 0.76 : 1, dt * 8);
-    hero.group.rotation.x = lerp(
-      hero.group.rotation.x, this.stance === 'prone' ? 1.38 : 0, dt * 8);
-    // previsão local do movimento (o anfitrião corrige no snapshot)
-    let speed = (this.sprint && this.stance === 'stand' ? 10.5 : 6.8)
+    // previsão local com a mesma inércia do anfitrião
+    this.stanceBlend = stepStanceBlend(this.stanceBlend, this.stance, dt);
+    const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    const forwardK = inputMag > 0.01 ? this.moveY / inputMag : 0;
+    let speed = (this.sprint && this.stance === 'stand' && forwardK > 0.55 ? 10.5 : 6.8)
       * this.character.speedMult;
+    if (forwardK < -0.2) speed *= 0.72;
+    else if (Math.abs(this.moveX) > Math.abs(this.moveY)) speed *= 0.86;
     if (this.stance === 'crouch') speed = 3.4;
     if (this.stance === 'prone') speed = 1.9;
     if (this.scoped) speed = Math.min(speed, 4.2);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const vx = (-sin * this.moveY + cos * this.moveX) * speed;
-    const vz = (-cos * this.moveY - sin * this.moveX) * speed;
-    const moving = Math.min(1, Math.hypot(this.moveX, this.moveY));
-    if (moving > 0.04) {
+    const wishX = (-sin * this.moveY + cos * this.moveX) * speed;
+    const wishZ = (-cos * this.moveY - sin * this.moveX) * speed;
+    stepPlanarVelocity(this.playerVel, wishX, wishZ, dt, this.stance, this.grounded);
+    const vx = this.playerVel.x;
+    const vz = this.playerVel.z;
+    const speedMps = Math.hypot(vx, vz);
+    const moving = Math.min(1, speedMps / 10.5);
+    if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
         : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
@@ -7590,55 +7797,86 @@ export class Match {
     }
     const support = Math.max(
       this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
-    if (this.jumpQueued && this.grounded && this.stance === 'stand') {
-      this.vy = 8.8;
-      this.grounded = false;
+    this.coyoteLeft = this.grounded ? 0.12 : Math.max(0, this.coyoteLeft - dt);
+    this.jumpBufferLeft = this.jumpQueued ? 0.14 : Math.max(0, this.jumpBufferLeft - dt);
+    if (this.jumpBufferLeft > 0 && (this.grounded || this.coyoteLeft > 0)) {
+      if (this.stance === 'prone') this.stance = 'stand';
+      else {
+        this.vy = this.stance === 'crouch' ? 7.6 : 8.8;
+        this.stance = 'stand';
+        this.grounded = false;
+        this.coyoteLeft = 0;
+        hero.playAction('jump');
+      }
+      this.jumpBufferLeft = 0;
     }
     this.jumpQueued = false;
     if (!this.grounded || this.playerPos.y > support + 0.03) {
+      const fallBefore = this.vy;
       this.vy -= 24 * dt;
       this.playerPos.y += this.vy * dt;
       if (this.playerPos.y <= support) {
         this.playerPos.y = support;
+        this.landImpact = Math.max(0, -Math.min(fallBefore, this.vy));
+        this.landedAt = this.time;
         this.vy = 0;
         this.grounded = true;
       }
     } else {
-      this.playerPos.y = support;
+      this.playerPos.y = damp(this.playerPos.y, support, 22, dt);
+      if (Math.abs(this.playerPos.y - support) < 0.012) this.playerPos.y = support;
       this.grounded = true;
     }
     const aimFacing = this.yaw + Math.PI;
     let targetFacing = aimFacing;
-    if (moving > 0.04 && !this.scoped && !this.firing) {
+    if (speedMps > 0.35 && !this.scoped && !this.firing) {
       targetFacing = Math.atan2(vx, vz);
     }
-    let d = targetFacing - this.facing;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    this.facing += d * Math.min(1, dt * 14);
-    hero.group.position.y = this.stance === 'prone' ? 0.32 : 0;
-    hero.group.position.z = this.stance === 'prone' ? -0.55 : 0;
-    hero.group.scale.y = lerp(
-      hero.group.scale.y, this.stance === 'crouch' ? 0.76 : 1, dt * 8);
-    hero.update(t, moving * (this.sprint ? 1 : 0.72), this.scoped || this.firing || this.punchLeft > 0 ? 1 : 0);
+    const prevFacing = this.facing;
+    this.facing = turnToward(this.facing, targetFacing, dt, moving, this.stance);
+    this.facingTurnRate = damp(this.facingTurnRate,
+      dt > 0 ? angleDelta(this.facing, prevFacing) / dt : 0, 10, dt);
+    this.cameraBobPhase += dt * (4.2 + speedMps * 0.72) * Math.min(1, moving * 1.7);
+    hero.group.position.y = damp(hero.group.position.y, this.stanceBlend.prone * 0.32, 9, dt);
+    hero.group.position.z = damp(hero.group.position.z, -this.stanceBlend.prone * 0.55, 9, dt);
+    hero.group.rotation.x = damp(
+      hero.group.rotation.x, this.stanceBlend.prone * 1.38, 8, dt);
+    hero.group.scale.set(1, 1, 1);
+    hero.update(t, moving,
+      this.scoped || this.firing || this.punchLeft > 0 ? 1 : 0.48, false, {
+        stance: this.stance,
+        crouchBlend: this.stanceBlend.crouch,
+        proneBlend: this.stanceBlend.prone,
+        speedMps,
+        strafe: this.moveX,
+        turnRate: this.facingTurnRate,
+        pitch: this.pitch,
+        airborne: !this.grounded,
+        verticalVelocity: this.vy,
+        landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
+        reload: this.reloadLeft > 0 ? 0.5 : -1,
+        recoil: this.recoil,
+      });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
-    this.playerWeapon.rotation.x = this.pitch - this.recoil * 2.2 + (this.reloadLeft > 0 ? 0.38 : 0); // recuo + abaixa p/ recarregar
+    this.updatePlayerWeaponTransform(speedMps, this.facingTurnRate, t);
     this.playerWeapon.visible = true;
     const camDist = this.scoped ? 3.1 : 6.2;
-    const headH = this.stance === 'prone' ? 0.75 : this.stance === 'crouch' ? 1.25 : 1.7;
+    const headH = 1.7 - this.stanceBlend.crouch * 0.45 - this.stanceBlend.prone * 0.95;
+    const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
+      - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
     const shoulder = new THREE.Vector3(cos, 0, -sin)
       .multiplyScalar(this.scoped ? 0.55 : 0.85);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
-      this.playerPos.y + headH + Math.sin(this.pitch) * camDist,
+      this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
       this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
     ).add(shoulder);
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
     this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
     const lookTarget = this.playerPos.clone()
-      .add(new THREE.Vector3(0, headH - 0.12, 0)).add(shoulder);
+      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
     this.host.camera.lookAt(lookTarget);
     this.updateCameraFov(dt);
   }

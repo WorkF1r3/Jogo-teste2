@@ -1,5 +1,5 @@
 // Parte 16 (realidade v34): polimento final — sem skins, só Bermuda,
-// varredura e textos v34.0/versionCode 39.
+// varredura e textos v34.0/versionCode 40.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -85,12 +85,12 @@ test('varredura v34: só Ilha Bermuda gera mundo são (POIs, estruturas, veícul
 
 test('textos v34 (versão, notícia, convite online)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(main, /v35\.0 · Movimentação e Animação/);
   assert.doesNotMatch(main, /Parte 13 · BR online|Parte 10 no ar|\(Parte 13\)/);
   const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /versionCode="39"/);
-  assert.match(manifest, /34\.0-limpeza-capacete-mochila-hud/);
+  assert.match(manifest, /versionCode="40"/);
+  assert.match(manifest, /35\.0-movimentacao-animacao/);
   assert.match(manifest, /sensorLandscape/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 16: polimento final/);

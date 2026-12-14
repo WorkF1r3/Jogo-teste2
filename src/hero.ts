@@ -10,7 +10,7 @@ import { backpackById, type BackpackDef } from './cosmetics.ts';
 import type { KayKitAction } from './kaykit.ts';
 import {
   AURORA_MODEL, ATLAS_MODEL, createHumanFigure, loadHumanTemplate,
-  type Gender, type HumanFigure,
+  type Gender, type HumanFigure, type PoseOptions,
 } from './characters.ts';
 
 export { AURORA_MODEL, ATLAS_MODEL };
@@ -27,7 +27,7 @@ export interface Hero {
   setBackpackById(id: string): void;
   setHelmet(level: number): void;
   setCharacter(id: CharacterId): void;
-  update(t: number, moving: number, aiming?: number, swimming?: boolean): void;
+  update(t: number, moving: number, aiming?: number, swimming?: boolean, opts?: PoseOptions): void;
   playAction(action: KayKitAction): boolean;
 }
 
@@ -81,8 +81,8 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
       character = id;
       activate(); // feminina/masculino selecionável
     },
-    update(t: number, moving: number, aiming = 0, swimming = false): void {
-      if (active) active.pose(t, moving, aiming, swimming);
+    update(t: number, moving: number, aiming = 0, swimming = false, opts: PoseOptions = {}): void {
+      if (active) active.pose(t, moving, aiming, swimming, opts);
     },
   };
 }

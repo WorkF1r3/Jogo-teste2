@@ -91,7 +91,7 @@ test('personagem reformado: peças 3D, mochilas/capacete montam e mira usa duas 
   const src = readFileSync(new URL('../src/hero.ts', import.meta.url), 'utf8') + readFileSync(new URL('../src/characters.ts', import.meta.url), 'utf8');
   assert.match(src, /forearmL/);
   assert.match(src, /shinL/);
-  assert.match(src, /duas mãos na arma/);
+  assert.match(src, /duas mãos em três alturas/);
   const matchSrc = readFileSync(new URL('../src/match.ts', import.meta.url), 'utf8');
   assert.match(matchSrc, /bot-humano/);
 });

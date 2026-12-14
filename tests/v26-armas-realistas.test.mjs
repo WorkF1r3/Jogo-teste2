@@ -138,7 +138,7 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(match, /WEAPON_MODEL_SPECS\[slot\.id\]\.grip/);
   assert.match(match, /punho da arma encaixado na mão direita/);
   assert.match(match, /buildWeaponMesh\(WEAPONS\[slot\.id\][^)]*slot\.attachments/);
-  assert.match(match, /reloadLeft > 0 \? 0\.38/);
+  assert.match(match, /reloadK \* 0\.38/);
   assert.match(weapons, /mergeGeometries/);
   assert.match(weapons, /modelXm8/);
   assert.match(weapons, /modelMp5/);
@@ -146,10 +146,10 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelMiniUzi/, 'modelo próprio da Mini Uzi inicial');
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="39"/);
-  assert.match(manifest, /34\.0-limpeza-capacete-mochila-hud/);
+  assert.match(manifest, /android:versionCode="40"/);
+  assert.match(manifest, /35\.0-movimentacao-animacao/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v34\.0 · Limpeza, Capacete e Mochila/);
+  assert.match(read('src/main.ts'), /v35\.0 · Movimentação e Animação/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {

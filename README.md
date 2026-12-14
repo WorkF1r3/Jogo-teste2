@@ -1,6 +1,14 @@
-# Ilha Bermuda — Android (v34: Limpeza, Capacete, Mochila e HUD)
+# Ilha Bermuda — Android (v35: Movimentação e Animação)
 
-**v34 (atual):** limpeza geral — **sem skins** de personagem/arma/veículo e
+**v35 (atual):** movimentação/animação realistas passo a passo —
+acelera/freia com inércia, vira com limite angular e inclinação,
+andar/correr/agachar/deitar/nadar/pular/cair/pousar com transições
+suaves, arma com duas mãos (baixa/pronta/no ombro, recuo e recarga),
+sem deformar o corpo para agachar. Jogador, bots e online usam a
+mesma mobilidade; câmera com balanço leve e altura por postura.
+233 testes automatizados. Não testado no Ace 2 Pro do Erick.
+
+**v34:** limpeza geral — **sem skins** de personagem/arma/veículo e
 sem mochilas fantasia; personagem na roupa padrão feminina/masculina,
 **capacete loot nível 1/2/3** (reduz headshot 25/40/55%) e **mochila
 realista nível 1/2/3** (alças/bolso/fecho). **Só o mapa Ilha Bermuda**
@@ -14,8 +22,6 @@ editor **HUD 1/HUD 2** com todos os botões movimentáveis (gelo, granada,
 mapa, equipe, microfone, aviso de abate), Transparência/Tamanho salvos,
 resetar/salvar; **mapa grande** com marca de ponto, zoom, equipe, rota do
 avião e zona. Save antigo migra sem perder moedas/progresso.
-Próxima parte: movimentação/mobilidade e animações mais realistas
-(segurar arma com duas mãos, deitar, nadar) passo a passo.
 
 Projeto **novo e só Android/APK**, feito do zero: splash do estúdio
 (Erick Studios) → carregamento → login convidado → lobby/perfil/configurações
@@ -51,6 +57,7 @@ arte originais (sem nome/logo/assets de terceiros).
 - `src/main.ts` — telas, lobby e HUD da partida
 - `src/match.ts` — motor da partida (avião, bots, loot, combate, zona)
 - `src/matchLogic.ts` — lógica pura testável (armas, mira, zona, recompensas)
+- `src/movement.ts` — mobilidade/animação v35 (inércia, virada, postura, passada, pouso)
 - `src/modesLogic.ts` — lógica pura da Parte 4 (loja do CS, acessórios, treino)
 - `src/cosmetics.ts` — equipamentos v34 (mochilas realistas, eventos, login diário, roleta, arenas CS)
 - `src/meta.ts` — lógica pura da Parte 6 (ligas/pontos/temporada + clã local)

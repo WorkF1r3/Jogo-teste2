@@ -12,6 +12,11 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BackpackDef, OutfitDef } from './cosmetics.ts';
 import type { KayKitAction } from './kaykit.ts';
+import {
+  bodyLean, clamp01, damp, gaitFrequency, smooth01, strideAmplitude,
+  type PoseOptions,
+} from './movement.ts';
+export type { PoseOptions } from './movement.ts';
 
 export type Gender = 'f' | 'm';
 export const AURORA_MODEL = 'models/aurora.glb';
@@ -55,7 +60,7 @@ export interface HumanFigure {
   group: THREE.Group;
   gender: Gender;
   bones: Map<string, THREE.Object3D>;
-  pose(t: number, moving: number, aiming?: number, swimming?: boolean): void;
+  pose(t: number, moving: number, aiming?: number, swimming?: boolean, opts?: PoseOptions): void;
   playAction(action: KayKitAction): boolean;
   setOutfit(outfit: OutfitDef | null): void;
   setBackpack(backpack: BackpackDef | null): void;
@@ -245,10 +250,12 @@ export function createHumanFigure(
   group.add(root);
   const bones = new Map<string, THREE.Object3D>();
   const baseY = new Map<string, number>();
+  const basePos = new Map<string, THREE.Vector3>();
   root.traverse((obj) => {
     if ((obj as THREE.Bone).isBone) {
       bones.set(obj.name, obj);
       baseY.set(obj.name, obj.position.y);
+      basePos.set(obj.name, obj.position.clone());
     }
     const mesh = obj as THREE.SkinnedMesh;
     if (mesh.isSkinnedMesh) {
@@ -270,6 +277,15 @@ export function createHumanFigure(
   let action: { name: KayKitAction; start: number; until: number } | null = null;
   let elapsed = 0;
   let lastT = 0;
+  // v35: estado contínuo da animação (sem salto entre poses/velocidades)
+  let gaitPhase = Math.random() * Math.PI * 2;
+  let swimPhase = Math.random() * Math.PI * 2;
+  let smoothMoving = 0;
+  let smoothAim = 0;
+  let smoothCrouch = 0;
+  let smoothProne = 0;
+  let smoothSwim = 0;
+  let smoothAir = 0;
 
   const rebuildGarments = (): void => {
     for (const mesh of garmentMeshes) {
@@ -308,57 +324,184 @@ export function createHumanFigure(
     const b = bones.get(name);
     if (b) b.rotation.set(x, y, z);
   };
-  const pose = (t: number, moving: number, aiming = 0, swimming = false): void => {
+  const isZombie = Boolean(opts.zombieKind);
+  const pose = (
+    t: number, moving: number, aiming = 0, swimming = false, opts: PoseOptions = {},
+  ): void => {
     const dt = Math.max(0, Math.min(0.05, t - lastT || 0.016));
     elapsed += dt;
     lastT = t;
-    for (const b of bones.values()) b.rotation.set(0, 0, 0);
+    for (const [name, b] of bones) {
+      b.rotation.set(0, 0, 0);
+      const base = basePos.get(name);
+      if (base) b.position.copy(base);
+    }
     const hips = bones.get('hips');
-    if (hips) hips.position.y = baseY.get('hips') ?? hips.position.y;
-    const run = Math.max(0, Math.min(1, moving));
-    const aim = Math.max(0, Math.min(1, aiming));
-    const phase = t * (6.5 + run * 5);
-    const stride = Math.sin(phase) * 0.78 * run;
-    if (opts.zombieKind) {
-      set('thighL', stride * 0.8); set('thighR', -stride * 0.8);
+    const stance = opts.stance ?? 'stand';
+    const speedMps = Math.max(0, opts.speedMps ?? moving * 7);
+    const targetMoving = clamp01(Math.max(moving, speedMps / 10.5));
+    smoothMoving = damp(smoothMoving, targetMoving, targetMoving > smoothMoving ? 11 : 8, dt);
+    smoothAim = damp(smoothAim, clamp01(aiming), aiming > smoothAim ? 16 : 10, dt);
+    smoothCrouch = damp(smoothCrouch,
+      clamp01(opts.crouchBlend ?? (stance === 'crouch' ? 1 : 0)), 10, dt);
+    smoothProne = damp(smoothProne,
+      clamp01(opts.proneBlend ?? (stance === 'prone' ? 1 : 0)), 8, dt);
+    smoothSwim = damp(smoothSwim, swimming ? 1 : 0, 7, dt);
+    smoothAir = damp(smoothAir, opts.airborne ? 1 : 0, opts.airborne ? 12 : 16, dt);
+    const run = smoothMoving;
+    const aim = smoothAim;
+    const crouch = smooth01(smoothCrouch) * (1 - smooth01(smoothProne));
+    const prone = smooth01(smoothProne);
+    const swim = smooth01(smoothSwim);
+    const air = smooth01(smoothAir);
+    const landing = clamp01(opts.landing ?? 0);
+    const pitch = Math.max(-1.15, Math.min(1.15, opts.pitch ?? 0));
+    const strafe = Math.max(-1, Math.min(1, opts.strafe ?? 0));
+    const lean = bodyLean(opts.turnRate ?? 0, strafe, run);
+    // A passada avança pela velocidade real: andar, correr, agachar e
+    // rastejar têm cadência/amplitude próprias e não patinam.
+    gaitPhase += dt * gaitFrequency(speedMps, stance) * Math.min(1, run * 1.6);
+    const phase = gaitPhase;
+    const strideAmp = strideAmplitude(speedMps, stance) * run;
+    const stride = Math.sin(phase) * strideAmp;
+    const counterStride = Math.sin(phase + Math.PI) * strideAmp;
+    if (isZombie) {
+      set('thighL', stride * 0.8); set('thighR', counterStride * 0.8);
       set('shinL', Math.max(0, -Math.cos(phase)) * 0.7 * run + 0.08);
       set('shinR', Math.max(0, Math.cos(phase)) * 0.7 * run + 0.08);
-      set('upperArmL', -1.45 + Math.sin(t * 3) * 0.12, 0, 0.18);
-      set('upperArmR', -1.35 + Math.cos(t * 2.6) * 0.12, 0, -0.18);
+      set('upperArmL', -1.45 + Math.sin(elapsed * 3) * 0.12, 0, 0.18);
+      set('upperArmR', -1.35 + Math.cos(elapsed * 2.6) * 0.12, 0, -0.18);
       set('forearmL', -0.18); set('forearmR', -0.28);
-      set('spine', 0.18); set('head', 0.12, Math.sin(t * 0.9) * 0.16);
+      set('spine', 0.18); set('head', 0.12, Math.sin(elapsed * 0.9) * 0.16);
       return;
     }
-    if (swimming) {
-      set('upperArmL', -2.5 + Math.sin(t * 3.4) * 0.9, 0, 0.25);
-      set('upperArmR', -2.5 + Math.sin(t * 3.4 + Math.PI) * 0.9, 0, -0.25);
-      set('forearmL', -0.5 + Math.cos(t * 3.4) * 0.4);
-      set('forearmR', -0.5 + Math.cos(t * 3.4 + Math.PI) * 0.4);
-      set('thighL', Math.sin(t * 7) * 0.45);
-      set('thighR', -Math.sin(t * 7) * 0.45);
-      set('shinL', 0.35 + Math.max(0, Math.cos(t * 7)) * 0.4);
-      set('shinR', 0.35 + Math.max(0, -Math.cos(t * 7)) * 0.4);
-      set('head', -0.35);
-      return;
+    if (swim > 0.01) {
+      // Crawl na superfície; mergulhado, braçada mais longa e pernada
+      // ondulante. Cabeça vira para respirar, tronco rola com a braçada.
+      const swimSpeed = Math.max(0.25, opts.swimSpeed ?? speedMps);
+      swimPhase += dt * (2.5 + swimSpeed * 0.72);
+      const sp = swimPhase;
+      const under = opts.underwater ? 1 : 0;
+      const strokeL = Math.sin(sp);
+      const strokeR = Math.sin(sp + Math.PI);
+      set('upperArmL', (-2.35 + strokeL * (0.95 + under * 0.2)) * swim, 0, (0.32 + Math.cos(sp) * 0.16) * swim);
+      set('upperArmR', (-2.35 + strokeR * (0.95 + under * 0.2)) * swim, 0, (-0.32 + Math.cos(sp + Math.PI) * 0.16) * swim);
+      set('forearmL', (-0.42 + Math.cos(sp) * 0.48) * swim, 0, 0.08 * swim);
+      set('forearmR', (-0.42 + Math.cos(sp + Math.PI) * 0.48) * swim, 0, -0.08 * swim);
+      set('handL', -0.25 * swim); set('handR', -0.25 * swim);
+      const kick = under ? Math.sin(sp * 1.7) : Math.sin(sp * 2.4);
+      set('thighL', kick * (under ? 0.34 : 0.42) * swim);
+      set('thighR', -kick * (under ? 0.34 : 0.42) * swim);
+      set('shinL', (0.28 + Math.max(0, Math.cos(sp * 2.4)) * 0.42) * swim);
+      set('shinR', (0.28 + Math.max(0, -Math.cos(sp * 2.4)) * 0.42) * swim);
+      set('footL', 0.55 * swim); set('footR', 0.55 * swim);
+      set('spine', (-0.08 + Math.sin(sp) * 0.05) * swim, Math.sin(sp) * 0.16 * swim, Math.sin(sp) * 0.2 * swim);
+      set('chest', -0.05 * swim, Math.sin(sp + 0.5) * 0.12 * swim, Math.sin(sp) * 0.16 * swim);
+      set('neck', (-0.28 - under * 0.12) * swim, (under ? 0 : Math.sin(sp) * 0.38) * swim);
+      set('head', (-0.3 - under * 0.1) * swim, (under ? 0 : Math.sin(sp) * 0.3) * swim);
+      if (hips) hips.position.y += Math.sin(sp * 2) * 0.018 * swim;
+      if (swim > 0.98) return;
     }
-    set('thighL', stride); set('thighR', -stride);
-    set('shinL', Math.max(0, -Math.cos(phase)) * 1.05 * run + 0.03);
-    set('shinR', Math.max(0, Math.cos(phase)) * 1.05 * run + 0.03);
-    set('footL', -stride * 0.45); set('footR', stride * 0.45);
+    const groundPose = (1 - swim) * (1 - air);
+    // Pernas: joelho dobra na fase de balanço, pé acompanha o solo.
+    // Agachado flexiona quadril/joelho sem escalar/deformar o corpo.
+    // Deitado rasteja alternando braço e perna opostos.
+    const crouchHip = -0.92 * crouch;
+    const crouchKnee = 1.28 * crouch;
+    const proneCrawl = prone * run;
+    set('thighL',
+      (stride + crouchHip + prone * (-0.18 + Math.sin(phase) * 0.34 * run)
+        + landing * -0.48) * groundPose
+      + air * ((opts.verticalVelocity ?? 0) > 0 ? -0.72 : -0.22));
+    set('thighR',
+      (counterStride + crouchHip + prone * (0.12 + Math.sin(phase + Math.PI) * 0.34 * run)
+        + landing * -0.38) * groundPose
+      + air * ((opts.verticalVelocity ?? 0) > 0 ? 0.28 : 0.42));
+    set('shinL',
+      (Math.max(0, -Math.cos(phase)) * (0.55 + strideAmp) * run + 0.04
+        + crouchKnee + prone * (0.42 + Math.max(0, Math.cos(phase)) * 0.5 * run)
+        + landing * 0.82) * groundPose + air * 1.0);
+    set('shinR',
+      (Math.max(0, Math.cos(phase)) * (0.55 + strideAmp) * run + 0.04
+        + crouchKnee + prone * (0.42 + Math.max(0, -Math.cos(phase)) * 0.5 * run)
+        + landing * 0.72) * groundPose + air * 0.48);
+    set('footL', (-stride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.25) * groundPose + air * 0.35);
+    set('footR', (-counterStride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.2) * groundPose + air * 0.2);
     if (hips) {
-      hips.position.y += Math.abs(Math.sin(phase)) * 0.045 * run
-        + Math.sin(t * 1.8) * 0.006 * (1 - run);
+      const bob = Math.abs(Math.sin(phase)) * (0.018 + speedMps * 0.004) * run;
+      hips.position.y += (bob - crouch * 0.34 - prone * 0.12 - landing * 0.17
+        + Math.sin(elapsed * 1.8) * 0.006 * (1 - run)) * groundPose;
+      hips.position.x += Math.sin(phase) * 0.018 * run * groundPose;
+      hips.position.z += (crouch * -0.08 + prone * 0.05) * groundPose;
+      hips.rotation.z = (Math.sin(phase) * 0.045 * run + lean.roll * 0.45) * groundPose;
+      hips.rotation.y = Math.sin(phase) * 0.07 * run * groundPose;
     }
-    set('spine', 0.1 * run * (1 - aim) + 0.05 * aim, Math.sin(phase) * 0.08 * run);
-    set('chest', 0.06 * aim, -0.14 * aim + Math.sin(t * 0.7) * 0.04 * (1 - run) * (1 - aim));
-    set('head', -0.05 * aim, Math.sin(t * 0.45) * 0.12 * (1 - run) * (1 - aim));
-    // duas mãos na arma: direita no gatilho, esquerda no guarda-mão
-    const swingL = -stride * 0.8;
-    const swingR = stride * 0.8;
-    set('upperArmL', swingL * (1 - aim) - 1.18 * aim, 0, 0.34 * aim);
-    set('upperArmR', swingR * (1 - aim) - 1.02 * aim, 0, -0.16 * aim);
-    set('forearmL', (-0.25 - Math.max(0, stride) * 0.6 * run) * (1 - aim) - 0.5 * aim, 0, 0.3 * aim);
-    set('forearmR', (-0.25 - Math.max(0, -stride) * 0.6 * run) * (1 - aim) - 0.62 * aim);
+    // Tronco/cabeça acompanham corrida, virada, postura e mira vertical.
+    set('spine',
+      (lean.pitch * run + crouch * 0.34 + prone * -0.18 + landing * 0.28
+        + pitch * 0.16 * aim) * groundPose + air * 0.12,
+      Math.sin(phase) * 0.07 * run * groundPose,
+      lean.roll * groundPose);
+    set('chest',
+      (0.04 * aim + crouch * 0.16 + prone * -0.24 + landing * 0.16
+        + pitch * 0.28 * aim) * groundPose + air * 0.08,
+      (-0.13 * aim + Math.sin(phase + 0.4) * 0.06 * run
+        + Math.sin(elapsed * 0.7) * 0.035 * (1 - run) * (1 - aim)) * groundPose,
+      lean.roll * 0.72 * groundPose);
+    set('neck',
+      (-crouch * 0.22 + prone * -0.42 - landing * 0.1 + pitch * 0.22 * aim) * groundPose,
+      Math.sin(elapsed * 0.45) * 0.08 * (1 - run) * (1 - aim) * groundPose);
+    set('head',
+      (-0.04 * aim - crouch * 0.12 + prone * -0.38 + pitch * 0.34 * aim) * groundPose,
+      Math.sin(elapsed * 0.45) * 0.12 * (1 - run) * (1 - aim) * groundPose);
+    // Arma com duas mãos em três alturas contínuas: baixa correndo,
+    // pronta andando e no ombro mirando. Cotovelos/mãos acompanham a
+    // mira vertical; recarga solta só a mão esquerda até o carregador.
+    const reload = opts.reload ?? -1;
+    const reloadK = reload >= 0 ? Math.sin(clamp01(reload) * Math.PI) : 0;
+    const recoil = clamp01(opts.recoil ?? 0);
+    const carry = Math.max(aim, 0.42 * (1 - run * 0.45));
+    const armPitch = pitch * (0.32 + aim * 0.48);
+    const swingK = Math.max(0, 1 - carry * 1.7);
+    const swingL = counterStride * 0.72 * swingK;
+    const swingR = stride * 0.72 * swingK;
+    const crawlL = Math.sin(phase + Math.PI) * 0.55 * proneCrawl;
+    const crawlR = Math.sin(phase) * 0.55 * proneCrawl;
+    set('upperArmL',
+      ((swingL + (-1.16 - 0.24 * aim + armPitch) * carry
+        + prone * -0.55 + crawlL - reloadK * 0.18) * groundPose)
+      + air * -0.85,
+      0,
+      (0.28 * carry + prone * 0.34 + reloadK * 0.22) * groundPose + air * 0.62);
+    set('upperArmR',
+      ((swingR + (-1.08 - 0.22 * aim + armPitch) * carry
+        + prone * -0.48 + crawlR + recoil * 0.08) * groundPose)
+      + air * -0.72,
+      0,
+      (-0.12 * carry - prone * 0.28) * groundPose - air * 0.58);
+    set('forearmL',
+      ((-0.28 - Math.max(0, counterStride) * 0.5 * run) * (1 - carry)
+        + (-0.58 - 0.18 * aim + pitch * 0.12) * carry
+        - prone * 0.48 - reloadK * 0.95) * groundPose + air * -0.35,
+      0,
+      (0.24 * carry + prone * 0.2 + reloadK * 0.3) * groundPose);
+    set('forearmR',
+      ((-0.28 - Math.max(0, stride) * 0.5 * run) * (1 - carry)
+        + (-0.72 - 0.16 * aim + pitch * 0.1) * carry
+        - prone * 0.42 + recoil * 0.12) * groundPose + air * -0.28,
+      0,
+      (-0.05 * carry - prone * 0.16) * groundPose);
+    set('handL', (-0.18 * carry - reloadK * 0.35) * groundPose, 0, 0.12 * carry * groundPose);
+    set('handR', (-0.22 * carry + recoil * 0.18) * groundPose, 0, -0.06 * carry * groundPose);
+    if (opts.seated) {
+      set('thighL', -1.42); set('thighR', -1.42);
+      set('shinL', 1.38); set('shinR', 1.38);
+      set('footL', -0.12); set('footR', -0.12);
+      set('upperArmL', -0.72, 0, 0.18); set('upperArmR', -0.72, 0, -0.18);
+      set('forearmL', -0.72, 0, 0.12); set('forearmR', -0.72, 0, -0.12);
+      set('spine', 0.06); set('head', Math.sin(elapsed * 0.5) * 0.08, Math.sin(elapsed * 0.37) * 0.14);
+      return;
+    }
     if (action && elapsed < action.until) {
       const k = Math.sin(Math.min(1,
         (elapsed - action.start) / Math.max(0.01, action.until - action.start)) * Math.PI);
@@ -375,7 +518,6 @@ export function createHumanFigure(
       if (action.name === 'pickup') { set('spine', 0.65 * k); set('upperArmR', -0.9 * k); }
     }
   };
-
   return {
     group, gender, bones, pose,
     playAction(name: KayKitAction): boolean {

@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "34.0.0-limpeza-capacete-mochila-hud",
+  "version": "35.0.0-movimentacao-animacao",
   "type": "module",
   "scripts": {
     "dev": "vite",

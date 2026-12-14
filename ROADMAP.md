@@ -289,3 +289,32 @@ testes. Não testado no Ace 2 Pro.
   esfera. Cabine do pré-jogo, câmera externa e paraquedas intactos.
 - APK v33.0-helicoptero-aviao, versionCode 38, mesmo
   package/assinatura, 217/217 testes. Não testado no Ace 2 Pro.
+
+
+## Feito na v34 (limpeza, capacete, mochila e HUD)
+- Sem skins de personagem/arma/veículo e sem mochilas fantasia;
+  roupa padrão feminina/masculina, capacete loot 1/2/3 e mochila
+  realista 1/2/3. Só Ilha Bermuda; paraquedas ram-air retangular;
+  Mini Uzi inicial com 120 munições; gel +1 a cada 50s; HUD/editor
+  HUD 1/HUD 2 movimentável com transparência/tamanho e mapa grande
+  com marca/zoom. APK v34, versionCode 39, 227/227 testes.
+
+## Feito na v35 (movimentação e animação realistas)
+- Nova lógica pura `src/movement.ts`: aceleração/freio com inércia,
+  controle aéreo leve, virada com limite angular, mistura suave de
+  agachar/deitar, cadência/amplitude da passada pela velocidade real,
+  inclinação ao virar/andar de lado e absorção de pouso.
+- Feminina/masculino/bots: andar/correr com quadril/joelho/pé,
+  agachar flexionando sem escalar/deformar, deitar rastejando com
+  cabeça erguida e cotovelos apoiados, nadar crawl com rolamento do
+  tronco/respiração/pernada e mergulho ondulante, pular/cair/pousar,
+  sentado em veículo/cabine.
+- Arma com duas mãos em alturas contínuas (baixa correndo, pronta
+  andando, no ombro mirando), acompanhando mira vertical, balanço da
+  corrida, virada, postura, recuo e recarga (mão esquerda no
+  carregador). Bots e humanos online usam a mesma mobilidade.
+- Câmera com altura misturada por postura, balanço leve ao correr,
+  mergulho de pouso e FOV de sprint; sensibilidade das configurações
+  preservada. Sem meshes novas (FPS/draw calls protegidos).
+- APK v35.0-movimentacao-animacao, versionCode 40, mesmo
+  package/assinatura, 233/233 testes. Não testado no Ace 2 Pro.

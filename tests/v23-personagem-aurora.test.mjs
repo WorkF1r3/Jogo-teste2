@@ -53,7 +53,7 @@ test('visual da referência + animações completas no código', () => {
   for (const action of ['punch', 'shoot', 'reload', 'throw', 'jump', 'cheer']) {
     assert.match(hero, new RegExp(`action\\.name === '${action}'`), `ação ${action}`);
   }
-  assert.match(hero, /duas mãos na arma/);
+  assert.match(hero, /duas mãos em três alturas/);
   assert.doesNotMatch(hero, /createKayKitFigure\(/, 'chibi fora');
   const credits = read('CREDITOS-ASSETS.md');
   assert.match(credits, /Woman Base Mesh/);
