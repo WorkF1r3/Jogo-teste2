@@ -1476,3 +1476,35 @@ button { font-family: inherit; cursor: pointer; }
   .hud-actions [data-testid="fire-btn"] { width: 104px; height: 104px; }
   .allies { font-size: 9.5px; }
 }
+
+/* v41: barrinha de armas no formato do print (silhueta original) */
+.weapon-stack { pointer-events: auto; }
+.weapon-stack .ammo-box { gap: 8px; }
+.weapon-stack .ammo-box [data-testid="ammo-text"] { font-variant-numeric: tabular-nums; }
+.weapon-stack .fire-mode { font-weight: 900; letter-spacing: .08em; color: #fde047 !important; }
+.weapon-stack .ammo-weapon { display: flex; align-items: center; flex: 1; min-width: 54px; color: rgba(255,255,255,.92); }
+.weapon-stack .ammo-weapon .weapon-silhouette { width: 100%; height: clamp(22px,5vh,34px); }
+.weapon-silhouette { fill: currentColor; display: block; pointer-events: none; }
+.weapon-slot.stacked { position: relative; color: rgba(255,255,255,.88); touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.weapon-slot.stacked .weapon-silhouette { width: 86%; height: clamp(26px,6.5vh,44px); }
+.weapon-slot.stacked.on { color: #fff; }
+.weapon-slot.stacked .slot-reserve { position: absolute; left: 5px; bottom: 3px;
+  font-size: clamp(13px,3.2vh,19px); font-weight: 900; color: #fff;
+  font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; }
+.weapon-slot.stacked .slot-mag { position: absolute; right: 5px; top: 3px;
+  font-size: 11px; font-weight: 900; color: #fde047; text-shadow: 0 1px 3px #000; }
+.weapon-slot.stacked .slot-name { position: absolute; right: 5px; bottom: 4px;
+  font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  color: rgba(255,255,255,.78); max-width: 62%; white-space: nowrap; overflow: hidden; }
+.weapon-slot.stacked.empty { opacity: .62; }
+.weapon-slot.stacked.empty .slot-reserve { font-size: 10px; text-transform: uppercase; }
+.weapon-stack.drawing .weapon-slot.stacked.on { animation: weapon-draw .18s ease-out; }
+@keyframes weapon-draw { from { filter: brightness(1.9); } to { filter: brightness(1); } }
+.hud-actions [data-testid="fire-btn"].melee .fire-bullet { width: 42%; height: 42%;
+  border-radius: 46% 46% 42% 42%; transform: none; box-shadow: none; }
+.match-hud .crosshair { transition: width .07s linear, height .07s linear; }
+@media (max-height: 430px) {
+  .weapon-stack .ammo-weapon { display: none; }
+  .weapon-slot.stacked .slot-name { display: none; }
+}

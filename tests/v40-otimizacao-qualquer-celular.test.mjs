@@ -81,10 +81,10 @@ test('cena usa perfil, resolução dinâmica, fog e LOD por degrau', () => {
   assert.match(store, /frameRate: 30 \| 60 \| 90 \| 120/);
 });
 
-test('identidade v40: versionCode 45, landscape, mesmo package', () => {
+test('identidade v40: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="45"/);
-  assert.match(manifest, /40\.0-otimizacao-qualquer-celular/);
+  assert.match(manifest, /versionCode="46"/);
+  assert.match(manifest, /41\.0-mira-movimentacao-armas/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
 });

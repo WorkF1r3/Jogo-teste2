@@ -143,7 +143,7 @@ test('identidade v37 instala por cima da v36 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
   assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 42);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v39\.0/);
+  assert.match(read('src/main.ts'), /v41\.0/);
 });
 
 test('minimapa: maior, foto de cima real, zoom local, cone e tiro inimigo', () => {

@@ -17,6 +17,8 @@ export interface WeaponDef {
   spread: number; // radianos (sem mira)
   headshotMult: number;
   auto: boolean;
+  recoil: number; // chute vertical por tiro (rad)
+  drawTime: number; // saque/troca rápida (s)
   zoomFov: number; // FOV ao mirar
   color: number;
   length: number;
@@ -28,47 +30,56 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // total (20 no pente + 100 de reserva), sem munição infinita.
     id: 'mini-uzi', name: 'Mini Uzi', icon: '🔫', damage: 9, pellets: 1,
     fireInterval: 0.075, magazine: 20, reloadTime: 1.25, range: 85, spread: 0.038,
-    headshotMult: 1.5, auto: true, zoomFov: 45, color: 0x23272c, length: 0.46,
+    headshotMult: 1.5, auto: true,
+    recoil: 0.01, drawTime: 0.16, zoomFov: 45, color: 0x23272c, length: 0.46,
   },
   pistola: {
     id: 'pistola', name: 'Pistola P9', icon: '🔫', damage: 16, pellets: 1,
     fireInterval: 0.28, magazine: 12, reloadTime: 1.1, range: 90, spread: 0.02,
-    headshotMult: 1.8, auto: false, zoomFov: 44, color: 0x2b3036, length: 0.22,
+    headshotMult: 1.8, auto: false,
+    recoil: 0.014, drawTime: 0.14, zoomFov: 44, color: 0x2b3036, length: 0.22,
   },
   xm8: {
     id: 'xm8', name: 'XM8', icon: '🎯', damage: 18, pellets: 1,
     fireInterval: 0.105, magazine: 30, reloadTime: 1.6, range: 185, spread: 0.014,
-    headshotMult: 2.0, auto: true, zoomFov: 40, color: 0x3f4448, length: 0.84,
+    headshotMult: 2.0, auto: true,
+    recoil: 0.011, drawTime: 0.24, zoomFov: 40, color: 0x3f4448, length: 0.84,
   },
   rifle: {
     id: 'rifle', name: 'Rifle Tempestade', icon: '🎯', damage: 19, pellets: 1,
     fireInterval: 0.115, magazine: 30, reloadTime: 1.7, range: 190, spread: 0.016,
-    headshotMult: 2.0, auto: true, zoomFov: 40, color: 0x2e343a, length: 0.92,
+    headshotMult: 2.0, auto: true,
+    recoil: 0.013, drawTime: 0.26, zoomFov: 40, color: 0x2e343a, length: 0.92,
   },
   smg: {
     id: 'smg', name: 'SMG Vespa', icon: '🐝', damage: 13, pellets: 1,
     fireInterval: 0.07, magazine: 36, reloadTime: 1.4, range: 110, spread: 0.03,
-    headshotMult: 1.7, auto: true, zoomFov: 44, color: 0x2b3036, length: 0.62,
+    headshotMult: 1.7, auto: true,
+    recoil: 0.01, drawTime: 0.18, zoomFov: 44, color: 0x2b3036, length: 0.62,
   },
   mp5: {
     id: 'mp5', name: 'MP5', icon: '🐝', damage: 14, pellets: 1,
     fireInterval: 0.075, magazine: 32, reloadTime: 1.35, range: 120, spread: 0.026,
-    headshotMult: 1.7, auto: true, zoomFov: 44, color: 0x23272c, length: 0.68,
+    headshotMult: 1.7, auto: true,
+    recoil: 0.009, drawTime: 0.18, zoomFov: 44, color: 0x23272c, length: 0.68,
   },
   mp40: {
     id: 'mp40', name: 'MP40', icon: '⚙️', damage: 17, pellets: 1,
     fireInterval: 0.115, magazine: 32, reloadTime: 1.55, range: 105, spread: 0.032,
-    headshotMult: 1.75, auto: true, zoomFov: 45, color: 0x2b2f33, length: 0.83,
+    headshotMult: 1.75, auto: true,
+    recoil: 0.012, drawTime: 0.2, zoomFov: 45, color: 0x2b2f33, length: 0.83,
   },
   escopeta: {
     id: 'escopeta', name: 'Escopeta Trovão', icon: '💥', damage: 11, pellets: 7,
     fireInterval: 0.85, magazine: 6, reloadTime: 2.3, range: 42, spread: 0.055,
-    headshotMult: 1.5, auto: false, zoomFov: 46, color: 0x33383d, length: 0.92,
+    headshotMult: 1.5, auto: false,
+    recoil: 0.034, drawTime: 0.3, zoomFov: 46, color: 0x33383d, length: 0.92,
   },
   sniper: {
     id: 'sniper', name: 'Sniper Falcão', icon: '🦅', damage: 78, pellets: 1,
     fireInterval: 1.45, magazine: 5, reloadTime: 2.6, range: 380, spread: 0.002,
-    headshotMult: 2.2, auto: false, zoomFov: 24, color: 0x2f3a33, length: 1.18,
+    headshotMult: 2.2, auto: false,
+    recoil: 0.042, drawTime: 0.38, zoomFov: 24, color: 0x2f3a33, length: 1.18,
   },
 };
 
@@ -180,7 +191,7 @@ export function clampSensitivity(value: number): number {
 
 /** Radianos de rotação da câmera por pixel arrastado. */
 export function lookSensitivity(sensitivity: number, scoped = false): number {
-  return (clampSensitivity(sensitivity) / 100) * 0.0042 * (scoped ? 0.45 : 1);
+  return (clampSensitivity(sensitivity) / 100) * 0.0046 * (scoped ? 0.45 : 1);
 }
 
 /* Sensibilidade separada por modo de mira, como nos BR mobile (FF2019):
@@ -197,7 +208,7 @@ export interface SensitivitySettings {
   sensitivityScope8?: number;
 }
 export const SENSITIVITY_MODE_FACTOR: Record<SensitivityMode, number> = {
-  free: 1, ads: 0.72, scope2: 0.52, scope4: 0.36, scope8: 0.24,
+  free: 1, ads: 0.78, scope2: 0.58, scope4: 0.42, scope8: 0.30,
 };
 export function sensitivityModeFor(scoped: boolean, scopeZoomValue: number): SensitivityMode {
   if (!scoped) return 'free';
@@ -212,7 +223,7 @@ export function lookSensitivityForMode(s: SensitivitySettings, mode: Sensitivity
     : mode === 'scope2' ? s.sensitivityScope2 ?? s.sensitivity
     : mode === 'scope4' ? s.sensitivityScope4 ?? s.sensitivity
     : s.sensitivityScope8 ?? s.sensitivity;
-  return (clampSensitivity(raw) / 100) * 0.0042 * SENSITIVITY_MODE_FACTOR[mode];
+  return (clampSensitivity(raw) / 100) * 0.0046 * SENSITIVITY_MODE_FACTOR[mode];
 }
 
 /* ---------------- Nadar / mergulhar ----------------
@@ -330,6 +341,54 @@ export function applyAimAssist(
     z: dir.z + (target.z - dir.z) * snap,
   });
   return { dir: blended, stuck: true, angle };
+}
+
+export interface ShotSpreadOptions {
+  scoped?: boolean;
+  scopeZoom?: number;
+  speedMps?: number;
+  stance?: 'stand' | 'crouch' | 'prone';
+  airborne?: boolean;
+  assistStuck?: boolean;
+  assist?: number;
+  bloom?: number; // 0..1, cresce segurando o gatilho
+  attachmentSpreadMult?: number;
+}
+
+/**
+ * Dispersão dinâmica: primeiro tiro firme, rajada abre; correr/pular
+ * abre mais, agachar/deitar e mirar fecham. É a mesma conta para o
+ * jogador, convidado online e para o tamanho da mira na tela.
+ */
+export function shotSpread(def: WeaponDef, opts: ShotSpreadOptions = {}): number {
+  const speed = Math.max(0, opts.speedMps ?? 0);
+  let mult = 1 + Math.min(1.15, speed / 7) * 0.72;
+  if (opts.airborne) mult *= 1.65;
+  if (opts.stance === 'crouch') mult *= 0.68;
+  if (opts.stance === 'prone') mult *= 0.48;
+  if (opts.scoped) mult *= (opts.scopeZoom ?? 0) >= 2 ? 0.16 : 0.30;
+  mult *= 1 + Math.max(0, Math.min(1, opts.bloom ?? 0)) * 0.85;
+  mult *= Math.max(0.2, Math.min(1.5, opts.attachmentSpreadMult ?? 1));
+  if (opts.assistStuck) {
+    mult *= 1 - 0.55 * (Math.max(0, Math.min(100, opts.assist ?? 0)) / 100);
+  }
+  return def.spread * mult;
+}
+
+/** Recuo acumulado tem teto por arma; recuperar é exponencial e rápido. */
+export function recoilAfterShot(current: number, def: WeaponDef, attachmentMult = 1): number {
+  const cap = def.id === 'sniper' || def.id === 'escopeta' ? 0.075 : 0.052;
+  return Math.min(cap, Math.max(0, current) + def.recoil * Math.max(0.2, attachmentMult));
+}
+export function recoilRecovered(current: number, dt: number): number {
+  return Math.max(0, current) * Math.exp(-7.5 * Math.max(0, dt));
+}
+export function bloomAfterShot(current: number, def: WeaponDef): number {
+  const gain = def.auto ? 0.16 : 0.30;
+  return Math.min(1, Math.max(0, current) + gain);
+}
+export function bloomRecovered(current: number, dt: number): number {
+  return Math.max(0, current) * Math.exp(-5.2 * Math.max(0, dt));
 }
 
 /** Dano com queda por distância (escopeta/SMG perdem força longe). */

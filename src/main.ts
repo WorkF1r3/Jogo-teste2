@@ -7,7 +7,7 @@
 import './style.css';
 import { GameScene } from './scene';
 import { Match, type MatchEvent, type MatchHost, type MatchSnapshot } from './match';
-import { WEAPON_IDS, WEAPONS, matchRewards, type MatchResult } from './matchLogic';
+import { WEAPON_IDS, WEAPONS, matchRewards, type MatchResult, type WeaponId } from './matchLogic';
 import {
   ATTACHMENTS, ATTACHMENT_IDS, CS_SHOP, GAME_MODES, brMapById, resolveBrMap,
   csRewards, type CsResult, type GameModeId, type TrainingResult,
@@ -44,7 +44,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v39.0 · Chapéu, Capacete e Colete';
+const VERSION = 'v41.0 · Mira, Movimentação e Barrinha de Armas';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -3541,6 +3541,25 @@ function applyHudLayout(root: ParentNode = app): void {
   }
 }
 
+
+/** Silhueta original da arma p/ barrinha do HUD (formato do print, sem asset copiado). */
+function weaponSilhouette(id: WeaponId | 'melee' | null): string {
+  const paths: Record<string, string> = {
+    rifle: 'M4 24 L34 21 L48 12 L54 16 L46 23 L78 20 L96 17 L97 22 L76 26 L68 38 L61 39 L63 27 L48 29 L42 40 L35 38 L38 29 L18 31 L8 36 L4 31 Z',
+    xm8: 'M5 25 L30 20 L42 10 L55 12 L52 20 L82 18 L96 20 L95 26 L70 28 L64 40 L56 40 L58 29 L42 31 L36 41 L29 39 L32 30 L14 32 L6 35 Z',
+    smg: 'M8 25 L38 21 L50 14 L56 19 L48 24 L76 22 L92 24 L91 29 L66 30 L61 43 L53 42 L54 31 L40 32 L34 41 L28 38 L31 31 L14 32 L8 30 Z',
+    mp5: 'M7 24 L36 20 L47 12 L54 17 L46 23 L74 21 L93 23 L92 28 L65 29 L59 42 L51 41 L53 30 L39 31 L33 40 L27 37 L30 30 L13 31 L7 29 Z',
+    mp40: 'M5 25 L34 22 L44 15 L50 20 L43 25 L78 23 L95 25 L94 30 L62 31 L57 44 L49 43 L50 32 L36 33 L30 41 L24 38 L27 32 L10 32 L5 29 Z',
+    'mini-uzi': 'M18 22 L52 19 L70 21 L84 24 L83 29 L58 30 L54 44 L46 43 L45 31 L34 32 L29 40 L23 37 L26 30 L17 28 Z',
+    pistola: 'M22 18 L72 16 L84 20 L82 27 L52 28 L48 43 L38 44 L34 29 L24 28 Z',
+    escopeta: 'M3 24 L36 21 L52 16 L58 21 L50 26 L82 24 L97 26 L96 31 L66 32 L58 39 L51 36 L54 32 L38 33 L30 39 L22 35 L26 30 L8 31 L3 28 Z',
+    sniper: 'M2 26 L34 23 L44 14 L58 14 L60 20 L50 24 L84 22 L98 24 L98 28 L68 29 L62 40 L55 39 L57 30 L42 31 L36 40 L29 37 L33 30 L12 31 L3 31 Z',
+    melee: 'M28 38 C24 28 30 16 42 13 L44 20 C50 14 60 15 66 21 C74 20 80 27 77 35 C74 44 62 48 50 47 L34 46 C30 44 29 42 28 38 Z',
+  };
+  const d = paths[id ?? ''] ?? 'M18 24 L82 24 L82 30 L18 30 Z';
+  return `<svg class="weapon-silhouette" viewBox="0 0 100 54" aria-hidden="true"><path d="${d}"></path></svg>`;
+}
+
 function showMatchHud(): void {
   if (!profile || !currentMatch) return;
   const match = currentMatch;
@@ -3676,7 +3695,7 @@ function showMatchHud(): void {
       <button class="weapon-slot stacked" data-testid="slot-0" aria-label="Arma primária"></button>
       <button class="weapon-slot stacked" data-testid="slot-1" aria-label="Arma secundária"></button>
       <button class="weapon-slot stacked melee" data-testid="slot-2" aria-label="Corpo a corpo"></button>
-      <div class="ammo-box"><b data-testid="ammo-text">—</b><span data-testid="weapon-name">Sem arma</span></div>
+      <div class="ammo-box"><b data-testid="ammo-text">—</b><span class="fire-mode" data-testid="fire-mode">AUTO</span><span class="ammo-weapon" data-testid="ammo-weapon"></span><span data-testid="weapon-name">Sem arma</span></div>
     </div>
     <div class="weapon-bar item-bar">
       <button class="weapon-slot item" data-testid="grenade-btn" aria-label="Granada: segure para mirar o arco, solte para arremessar">💣<span data-testid="grenade-count">0</span><em>Item</em></button>
@@ -3863,6 +3882,14 @@ function showMatchHud(): void {
   bindPress('slot-0', () => match.switchWeapon(0));
   bindPress('slot-1', () => match.switchWeapon(1));
   bindPress('slot-2', () => match.switchWeapon(2));
+  hud.addEventListener('wheel', (e) => {
+    if (!lastSnapshot || lastSnapshot.phase !== 'ground') return;
+    const dir = e.deltaY > 0 ? 1 : -1;
+    for (let step = 1; step <= 3; step++) {
+      const idx = (lastSnapshot.activeSlot + dir * step + 6) % 3;
+      if (idx === 2 || lastSnapshot.slots[idx]) { match.switchWeapon(idx); break; }
+    }
+  }, { passive: true });
   const sprintBtn = app.querySelector('[data-testid="sprint-btn"]') as HTMLButtonElement;
   sprintBtn.addEventListener('click', () => {
     const on = !sprintBtn.classList.contains('on');
@@ -4087,25 +4114,39 @@ function updateMatchHud(s: MatchSnapshot): void {
 
   const active = s.slots[s.activeSlot];
   const melee = s.activeSlot === 2;
-  setText('ammo-text', melee ? '👊' : active ? `${active.ammo} / ${active.reserve}` : '—');
-  setText('weapon-name', s.reloading ? 'Recarregando...' : s.healing ? 'Usando kit...' : melee ? 'Corpo a corpo' : active ? active.name : 'Sem arma · ache loot');
+  // Barrinha no formato do print: munição grande, AUTO/SEMI, silhueta
+  // da arma ativa; slots com silhueta + reserva; corpo a corpo com ∞.
+  setText('ammo-text', melee ? '∞' : active ? `${active.ammo}/${active.reserve}` : '—');
+  setText('fire-mode', s.drawing ? 'SACANDO' : s.reloading ? 'RECARREGANDO'
+    : melee ? 'CORPO A CORPO' : active ? (active.auto ? 'AUTO' : 'SEMI') : '—');
+  const ammoWeapon = hud.querySelector('[data-testid="ammo-weapon"]') as HTMLSpanElement | null;
+  if (ammoWeapon) {
+    const silhouette = weaponSilhouette(melee ? 'melee' : active?.id ?? null);
+    if (ammoWeapon.innerHTML !== silhouette) ammoWeapon.innerHTML = silhouette;
+  }
+  setText('weapon-name', s.healing ? 'Usando kit...' : melee ? 'Soco' : active ? active.name : 'Sem arma · ache loot');
+  hud.querySelector('[data-testid="weapon-stack"]')?.classList.toggle('drawing', s.drawing);
+  hud.querySelector('[data-testid="sprint-btn"]')?.classList.toggle('on', s.sprinting);
   for (let i = 0; i < 2; i++) {
     const slotEl = hud.querySelector(`[data-testid="slot-${i}"]`) as HTMLButtonElement | null;
     if (!slotEl) continue;
     const slot = s.slots[i];
     setHudHtml(slotEl, slot
-      ? `<span class="slot-icon">${slot.icon}</span><span class="slot-info"><b>${esc(slot.name)}</b><small>${slot.ammo} / ${slot.reserve}</small></span>`
-      : `<span class="slot-icon">▢</span><span class="slot-info"><b>${i === 0 ? 'Primária' : 'Secundária'}</b><small class="empty">vazio</small></span>`);
+      ? `${weaponSilhouette(slot.id)}<span class="slot-reserve">${slot.reserve}</span><span class="slot-mag">${slot.ammo}</span><span class="slot-name">${esc(slot.name)}</span>`
+      : `<span class="slot-icon">▢</span><span class="slot-name">${i === 0 ? 'Primária' : 'Secundária'}</span><span class="slot-reserve empty">vazio</span>`);
     slotEl.classList.toggle('on', s.activeSlot === i && Boolean(slot));
+    slotEl.classList.toggle('empty', !slot);
   }
   const meleeEl = hud.querySelector('[data-testid="slot-2"]') as HTMLButtonElement | null;
   if (meleeEl) {
-    setHudHtml(meleeEl, `<span class="slot-icon">👊</span><span class="slot-info"><b>Soco</b><small>corpo a corpo</small></span>`);
+    setHudHtml(meleeEl, `${weaponSilhouette('melee')}<span class="slot-reserve">∞</span><span class="slot-name">Soco</span>`);
     meleeEl.classList.toggle('on', melee);
   }
   const fireBtn = hud.querySelector('[data-testid="fire-btn"]') as HTMLButtonElement | null;
-  if (fireBtn && fireBtn.textContent !== (active && !melee ? '🎯' : '👊')) {
-    fireBtn.textContent = active && !melee ? '🎯' : '👊';
+  if (fireBtn) {
+    // Não trocar textContent: isso apagava a bala desenhada do botão.
+    fireBtn.classList.toggle('melee', melee);
+    fireBtn.setAttribute('aria-label', melee ? 'Socar' : 'Atirar');
   }
   const scopeBtn = hud.querySelector('[data-testid="scope-btn"]');
   scopeBtn?.classList.toggle('on', s.scoped);
@@ -4115,6 +4156,10 @@ function updateMatchHud(s: MatchSnapshot): void {
   if (crosshair) {
     crosshair.style.display = s.phase === 'ground' && !s.driving && !s.ziplining && !s.scoped ? 'block' : 'none';
     crosshair.classList.toggle('scoped', s.scoped);
+    // Mira dinâmica: abre correndo/atirando, fecha parado/agachado.
+    const crossPx = Math.max(16, Math.min(58, 16 + s.aimSpread * 850 + (s.sprinting ? 8 : 0)));
+    crosshair.style.width = `${crossPx}px`;
+    crosshair.style.height = `${crossPx}px`;
   }
 
   const pickupBtn = hud.querySelector('[data-testid="pickup-btn"]') as HTMLButtonElement | null;

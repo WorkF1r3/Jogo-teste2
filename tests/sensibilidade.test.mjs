@@ -84,7 +84,7 @@ test('partida: mesmo arrastar gira proporcional à sensibilidade, sem reiniciar'
   match.toggleScope();
   assert.equal(match.isScoped, true);
   const scoped = dragYaw(match, settings, 100);
-  assert.ok(Math.abs(scoped / mid - 0.72) < 1e-6, 'mira de ferro gira 72% do livre (v21: slider próprio)');
+  assert.ok(Math.abs(scoped / mid - 0.78) < 1e-6, 'mira de ferro gira 78% do livre (v41: menos pesada)');
 });
 
 test('sensibilidade persiste ao fechar/abrir (localStorage)', () => {

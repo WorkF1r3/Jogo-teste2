@@ -197,7 +197,7 @@ test('Explorar Bermuda: sem bots, sem zona, veículos livres', () => {
 test('identidade v36 instala por cima da v35 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="45"/);
+  assert.match(manifest, /android:versionCode="46"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v39\.0 · Chapéu, Capacete e Colete/);
+  assert.match(read('src/main.ts'), /v41\.0 · Mira, Movimentação e Barrinha de Armas/);
 });

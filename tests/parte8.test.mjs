@@ -320,7 +320,8 @@ test('espelho do convidado: snapshot do anfitrião vira mundo + HUD local', () =
   guest.match.queueJump();
   guest.match.csBuy('vest');
   const { input: sent, buys } = guest.match.drainNetInput(70);
-  assert.equal(sent.moveY, 1);
+  assert.ok(Math.abs(Math.hypot(sent.moveX, sent.moveY) - 1) < 1e-9, 'diagonal normalizada (v41)');
+  assert.ok(sent.moveY > 0.85 && sent.moveY < 0.92);
   assert.deepEqual(sent.actions, ['jump']);
   assert.deepEqual(buys, ['vest']);
   assert.equal(sent.aimAssist, 70);

@@ -26,8 +26,8 @@ export function angleDelta(target: number, current: number): number {
 export function turnToward(
   current: number, target: number, dt: number, speedNorm = 0, stance: StanceId = 'stand',
 ): number {
-  const base = stance === 'prone' ? 4.2 : stance === 'crouch' ? 7.5 : 11.5;
-  const maxStep = base * (1 - 0.28 * clamp01(speedNorm)) * Math.max(0, dt);
+  const base = stance === 'prone' ? 4.8 : stance === 'crouch' ? 8.5 : 13;
+  const maxStep = base * (1 - 0.22 * clamp01(speedNorm)) * Math.max(0, dt);
   const d = angleDelta(target, current);
   return current + Math.max(-maxStep, Math.min(maxStep, d));
 }
@@ -39,9 +39,78 @@ export interface MoveTuning {
 }
 export function moveTuning(stance: StanceId, swimming = false): MoveTuning {
   if (swimming) return { accel: 7.5, brake: 5.5, airControl: 0 };
-  if (stance === 'prone') return { accel: 7, brake: 11, airControl: 0 };
-  if (stance === 'crouch') return { accel: 15, brake: 20, airControl: 0 };
-  return { accel: 27, brake: 34, airControl: 7.5 };
+  if (stance === 'prone') return { accel: 8, brake: 12, airControl: 0 };
+  if (stance === 'crouch') return { accel: 17, brake: 22, airControl: 0 };
+  return { accel: 30, brake: 38, airControl: 9 };
+}
+
+export interface MoveInput { x: number; y: number; magnitude: number; forwardK: number }
+
+/**
+ * Entrada analógica do joystick/teclado: zona morta pequena, diagonal
+ * limitada a 1 (antes W+D andava 41% mais rápido) e curva suave para
+ * inclinar pouco = andar devagar, empurrar tudo = correr.
+ */
+export function normalizeMoveInput(x: number, y: number): MoveInput {
+  const rawX = Number.isFinite(x) ? x : 0;
+  const rawY = Number.isFinite(y) ? y : 0;
+  const rawMag = Math.hypot(rawX, rawY);
+  const deadzone = 0.07;
+  if (rawMag <= deadzone) return { x: 0, y: 0, magnitude: 0, forwardK: 0 };
+  const clampedMag = Math.min(1, rawMag);
+  const scaled = Math.pow((clampedMag - deadzone) / (1 - deadzone), 1.12);
+  const nx = rawX / rawMag;
+  const ny = rawY / rawMag;
+  return {
+    x: nx * scaled,
+    y: ny * scaled,
+    magnitude: scaled,
+    forwardK: ny,
+  };
+}
+
+export interface GroundMoveOptions {
+  stance: StanceId;
+  sprintHeld?: boolean;
+  scoped?: boolean;
+  scopeZoom?: number;
+  firing?: boolean;
+  reloading?: boolean;
+  healing?: boolean;
+  swimming?: boolean;
+  speedMult?: number;
+}
+
+/**
+ * Velocidade-alvo no estilo BR mobile: empurrar o joystick todo para
+ * frente corre (sem depender só do botão), lateral/trás são mais
+ * lentos e mirar/atirar/curar seguram o corpo. A mesma regra vale
+ * para jogador local, convidado no anfitrião e previsão do convidado.
+ */
+export function groundMoveSpeed(input: MoveInput, opts: GroundMoveOptions): number {
+  if (opts.swimming) return opts.sprintHeld || input.magnitude > 0.92 ? 6.4 : 4.6;
+  const mult = Number.isFinite(opts.speedMult) ? Math.max(0.5, Math.min(1.5, opts.speedMult ?? 1)) : 1;
+  const autoSprint = input.magnitude >= 0.92 && input.forwardK >= 0.82;
+  const sprinting = opts.stance === 'stand' && !opts.scoped && !opts.firing
+    && !opts.reloading && !opts.healing
+    && (autoSprint || (opts.sprintHeld && input.forwardK > 0.45));
+  let speed = (sprinting ? 10.4 : 6.8) * mult;
+  if (input.forwardK < -0.2) speed *= 0.74;
+  else if (Math.abs(input.x) > Math.abs(input.y)) speed *= 0.88;
+  if (opts.stance === 'crouch') speed = 3.5 * mult;
+  if (opts.stance === 'prone') speed = 2.0 * mult;
+  if (opts.scoped) speed = Math.min(speed, (opts.scopeZoom ?? 0) >= 4 ? 3.2 : 4.1);
+  else if (opts.firing) speed = Math.min(speed, 6.0);
+  if (opts.reloading) speed = Math.min(speed, 5.6);
+  if (opts.healing) speed = Math.min(speed, 3.8);
+  return speed;
+}
+
+export function isSprinting(input: MoveInput, opts: GroundMoveOptions): boolean {
+  return opts.stance === 'stand' && !opts.scoped && !opts.firing
+    && !opts.reloading && !opts.healing && !opts.swimming
+    && ((input.magnitude >= 0.92 && input.forwardK >= 0.82)
+      || (Boolean(opts.sprintHeld) && input.forwardK > 0.45));
 }
 
 /**

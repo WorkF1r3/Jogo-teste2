@@ -31,6 +31,7 @@ import {
   WEAPONS, BOT_NAMES, ZONE_PHASES, ZONE_START_RADIUS,
   WALL_DURATION, WALL_HP, WALL_MAX_CARRIED, WALL_RECHARGE_SECONDS, WALL_START, explosionDamage,
   aimAssistCone, aimAssistSlowdown, applyAimAssist, angleBetween, lookSensitivity,
+  shotSpread, recoilAfterShot, recoilRecovered, bloomAfterShot, bloomRecovered,
   lookSensitivityForMode, sensitivityModeFor, isDeepWater, swimStep,
   SWIM_SPEED, SWIM_SPRINT_SPEED, OXYGEN_MAX,
   damageAtDistance, helmetHeadshotReduction, helmetLevelOfKind, makeRng, resultPlacement, rollLootKind, rollWeapon,
@@ -67,8 +68,8 @@ import {
   type JumpPlane, type ParachuteRig, type PlaneCabin, type PlaneLook,
 } from './flight.ts';
 import {
-  angleDelta, damp, landingAbsorb, stepPlanarVelocity, stepStanceBlend,
-  turnToward, type PoseOptions, type StanceBlend,
+  angleDelta, damp, groundMoveSpeed, isSprinting, landingAbsorb, normalizeMoveInput,
+  stepPlanarVelocity, stepStanceBlend, turnToward, type PoseOptions, type StanceBlend,
 } from './movement.ts';
 
 export type MatchPhase = 'prep' | 'plane' | 'falling' | 'chute' | 'ground' | 'ended';
@@ -122,9 +123,12 @@ export interface MatchSnapshot {
   vestLevel: number; // colete equipado 0..3 (v39)
   medkits: number;
   coins: number;
-  slots: Array<{ icon: string; name: string; ammo: number; reserve: number; attachments: AttachmentId[]; skin: string; skinName: string } | null>;
+  slots: Array<{ id: WeaponId; icon: string; name: string; ammo: number; reserve: number; auto: boolean; attachments: AttachmentId[]; skin: string; skinName: string } | null>;
   activeSlot: number;
   reloading: boolean;
+  drawing: boolean; // saque/troca rápida em andamento
+  sprinting: boolean;
+  aimSpread: number; // radianos, p/ mira dinâmica na tela
   scoped: boolean;
   scopeZoom: number; // 0 ferro, 2/4/8 luneta
   scopeLabel: string;
@@ -318,6 +322,8 @@ export interface HumanState {
   jumpQueued: boolean;
   fireCd: number;
   reloadLeft: number;
+  drawLeft?: number;
+  bloom?: number;
   healLeft: number;
   grenadeCd: number;
   wallCd: number;
@@ -518,6 +524,9 @@ export class Match {
   private healLeft = 0;
   private scoped = false;
   private recoil = 0;
+  private bloom = 0;
+  private drawLeft = 0;
+  private sprintingNow = false;
   private facing = 0;
   private landedAt = -1;
   private endSent = false;
@@ -1713,8 +1722,26 @@ export class Match {
   }
 
   /* ================= entrada do jogador ================= */
-  setMove(x: number, y: number): void { this.moveX = x; this.moveY = y; }
-  setSprint(v: boolean): void { this.sprint = v; }
+  setMove(x: number, y: number): void {
+    const input = normalizeMoveInput(x, y);
+    this.moveX = input.x;
+    this.moveY = input.y;
+  }
+  setSprint(v: boolean): void {
+    this.sprint = v;
+    // Botão de correr levanta do agachado/deitado, como no BR mobile.
+    if (v && this.phase === 'ground' && !this.driving && !this.swimming
+      && this.stance !== 'stand') {
+      const wasProne = this.stance === 'prone';
+      this.stance = 'stand';
+      if (this.netRole === 'guest') {
+        // host: deitado -> agachado -> em pé
+        if (wasProne) this.pendingActions.push('crouch');
+        this.pendingActions.push('crouch');
+      }
+      this.emitSnapshot();
+    }
+  }
   /** Botões de nado do HUD: +1 subir à superfície, -1 mergulhar, 0 flutuar. */
   setSwimVert(v: number): void { this.swimVert = Math.max(-1, Math.min(1, v)); }
   /** Botões de voo do HUD: +1 subir, -1 descer, 0 pairar. */
@@ -1764,24 +1791,30 @@ export class Match {
     }
     const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
     let sens = lookSensitivityForMode(s, sensitivityModeFor(this.scoped, zoom));
-    // Mira que gruda: desacelera o arrasto perto do alvo + magnetismo suave.
-    const target = this.bestAimTarget();
-    if (target && s.aimAssist > 0) {
-      sens *= aimAssistSlowdown(s.aimAssist, target.angle);
-      const a = s.aimAssist / 100;
-      // magnetismo proporcional ao arrastar: evento pequeno não puxa
-      // sozinho (a 120Hz isso virava mira grudenta/estranha)
-      const pull = a * 0.045 * Math.min(1, Math.hypot(dx, dy) / 55);
-      let dyaw = target.yawTo - this.yaw;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      this.yaw += dyaw * pull;
-      this.pitch += (target.pitchTo - this.pitch) * pull;
-    }
+    // Mira que gruda: primeiro desacelera perto do alvo, aplica o
+    // arrasto do dedo e só então puxa um pouco para o alvo já na nova
+    // posição. Antes puxava antes do arrasto e brigava com o dedo.
+    const before = s.aimAssist > 0 ? this.bestAimTarget() : null;
+    if (before) sens *= aimAssistSlowdown(s.aimAssist, before.angle);
     this.yaw -= dx * sens;
     const pitchLim = this.phase === 'falling' || this.phase === 'chute'
       ? [-1.25, 1.35] : [-0.55, 1.2];
     this.pitch = clamp(this.pitch + dy * sens, pitchLim[0], pitchLim[1]);
+    if (s.aimAssist > 0 && this.phase === 'ground') {
+      const target = this.bestAimTarget();
+      if (target) {
+        const a = s.aimAssist / 100;
+        const strength = this.firing ? 0.11 : this.scoped ? 0.045 : 0.02;
+        const pull = a * strength * Math.min(1, Math.hypot(dx, dy) / 70);
+        let dyaw = target.yawTo - this.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        this.yaw += dyaw * pull;
+        this.pitch = clamp(
+          this.pitch + (target.pitchTo - this.pitch) * pull,
+          pitchLim[0], pitchLim[1]);
+      }
+    }
   }
 
   jumpFromPlane(): void {
@@ -1836,6 +1869,7 @@ export class Match {
 
   toggleCrouch(): void {
     if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    // Deitado -> agachado -> em pé, sem levantar de uma vez.
     this.stance = this.stance === 'crouch' ? 'stand' : 'crouch';
     if (this.netRole === 'guest') this.pendingActions.push('crouch');
     this.emitSnapshot();
@@ -1861,7 +1895,11 @@ export class Match {
       this.firing = v && !this.playerDowned && this.hp > 0 && !this.paused;
       if (this.firing && !was) {
         const slot = this.slots[this.activeSlot];
-        if (slot) this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${slot.id}:sil` : slot.id);
+        if (slot && this.drawLeft <= 0) {
+          this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${slot.id}:sil` : slot.id);
+          this.recoil = recoilAfterShot(this.recoil, WEAPONS[slot.id], recoilMult(slot.attachments ?? []));
+          this.bloom = bloomAfterShot(this.bloom, WEAPONS[slot.id]);
+        }
       }
       return;
     }
@@ -1916,18 +1954,26 @@ export class Match {
 
   /** Slots do HUD: 0 arma de cima, 1 arma de baixo, 2 corpo a corpo. */
   switchWeapon(index: number): void {
+    if (index < 0 || index > 2 || index === this.activeSlot) return;
+    if (index !== 2 && !this.slots[index]) return;
+    const draw = index === 2 ? 0.12 : WEAPONS[this.slots[index]!.id].drawTime;
     if (this.netRole === 'guest') {
-      if (index === 2 || this.slots[index]) {
-        this.pendingActions.push(index === 0 ? 'slot0' : index === 1 ? 'slot1' : 'slot2');
-        this.activeSlot = index; // espelho local imediato; host confirma
-      }
+      this.pendingActions.push(index === 0 ? 'slot0' : index === 1 ? 'slot1' : 'slot2');
+      this.activeSlot = index; // espelho local imediato; host confirma
+      this.scoped = false;
+      this.reloadLeft = 0;
+      this.drawLeft = draw;
+      this.bloom = 0;
+      this.refreshPlayerWeapon();
+      this.host.sfx('click');
+      this.emitSnapshot();
       return;
     }
-    if (index === this.activeSlot) return;
-    if (index !== 2 && !this.slots[index]) return;
     this.activeSlot = index;
     this.scoped = false; // trocar de arma sai da luneta
-    this.reloadLeft = 0;
+    this.reloadLeft = 0; // cancela a recarga, mas o saque leva um instante
+    this.drawLeft = draw;
+    this.bloom = 0;
     this.refreshPlayerWeapon();
     this.host.sfx('click');
     this.emitSnapshot();
@@ -2058,6 +2104,22 @@ export class Match {
     if (human.events.length < 32) human.events.push(e);
   }
 
+  private currentAimSpread(assistStuck = false): number {
+    const slot = this.slots[this.activeSlot];
+    if (!slot) return 0;
+    return shotSpread(WEAPONS[slot.id], {
+      scoped: this.scoped,
+      scopeZoom: scopeZoom(slot.attachments ?? []),
+      speedMps: Math.hypot(this.playerVel.x, this.playerVel.z),
+      stance: this.stance,
+      airborne: !this.grounded && !this.swimming,
+      assistStuck,
+      assist: this.host.getSettings().aimAssist,
+      bloom: this.bloom,
+      attachmentSpreadMult: spreadMult(slot.attachments ?? [], this.scoped),
+    });
+  }
+
   private aimDirection(): THREE.Vector3 {
     const p = this.pitch - this.recoil; // recoil chuta a mira para cima
     return new THREE.Vector3(
@@ -2069,18 +2131,19 @@ export class Match {
   /** v36: tiro converge para o CENTRO da tela (antes saía paralelo ao
    *  ombro e errava a mira/crosshair, batendo na parede do lado). */
   private aimRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
-    const origin = this.headPos();
+    const head = this.headPos();
     const camDir = new THREE.Vector3();
     this.host.camera.getWorldDirection(camDir);
     // câmera ainda não posicionada neste frame (transição/teste): usa yaw/pitch
     if (camDir.lengthSq() < 0.5
-      || this.host.camera.position.distanceTo(origin) > 14
+      || this.host.camera.position.distanceTo(head) > 14
       || camDir.angleTo(this.aimDirection()) > 0.25) {
-      return { origin, dir: this.aimDirection() };
+      return { origin: head, dir: this.aimDirection() };
     }
-    const aimPoint = this.host.camera.position.clone().addScaledVector(camDir, 90);
-    const dir = aimPoint.sub(origin).normalize();
-    return { origin, dir };
+    // Tiro sai pelo centro exato da tela/crosshair. Antes a origem era
+    // a cabeça e o ponto era 90m à frente: de perto havia paralaxe e
+    // o tiro passava ao lado de onde a mira estava.
+    return { origin: this.host.camera.position.clone(), dir: camDir.normalize() };
   }
 
   private headPos(): THREE.Vector3 {
@@ -2098,17 +2161,28 @@ export class Match {
     let best: { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3 } | null = null;
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
-      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.25 * bot.group.scale.x, 0));
-      const to = chest.clone().sub(origin);
-      const dist = to.length();
+      const scale = bot.group.scale.x;
+      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.18 * scale, 0));
+      const head = bot.pos.clone().add(new THREE.Vector3(0, 1.68 * scale, 0));
+      const toChest = chest.clone().sub(origin);
+      const dist = toChest.length();
       if (dist > 240) continue;
-      const angle = angleBetween(dir as Vec3Like, to as Vec3Like);
+      const chestAngle = angleBetween(dir as Vec3Like, toChest as Vec3Like);
+      const headAngle = angleBetween(
+        dir as Vec3Like, head.clone().sub(origin) as Vec3Like);
+      // Arrastar para cima/subir capa: se a mira já está perto da
+      // cabeça, a assistência favorece a cabeça em vez de puxar de
+      // volta para o peito.
+      const useHead = headAngle < chestAngle * 1.18;
+      const point = useHead ? head : chest;
+      const angle = useHead ? headAngle : chestAngle;
       if (angle > cone * 1.7) continue;
-      if (this.segmentBlocked(origin, chest)) continue;
+      if (this.segmentBlocked(origin, point)) continue;
       if (!best || angle < best.angle) {
+        const to = point.clone().sub(origin);
         const yawTo = Math.atan2(-to.x, -to.z);
-        const pitchTo = Math.asin(clamp(-to.y / Math.max(1, dist), -1, 1));
-        best = { bot, angle, yawTo, pitchTo, point: chest };
+        const pitchTo = Math.asin(clamp(-to.y / Math.max(1, to.length()), -1, 1));
+        best = { bot, angle, yawTo, pitchTo, point };
       }
     }
     return best;
@@ -2223,7 +2297,7 @@ export class Match {
   /* ================= combate do jogador ================= */
   private tryFire(firstPress = false): void {
     if (this.phase !== 'ground' || this.paused || this.hp <= 0) return;
-    if (this.fireCd > 0 || this.reloadLeft > 0 || this.healLeft > 0) return;
+    if (this.fireCd > 0 || this.reloadLeft > 0 || this.healLeft > 0 || this.drawLeft > 0) return;
     const slot = this.slots[this.activeSlot];
 
     if (!slot) {
@@ -2266,8 +2340,6 @@ export class Match {
       flash.visible = true;
       setTimeout(() => { flash.visible = false; }, 45);
     }
-    this.recoil = Math.min(0.05, this.recoil + (def.id === 'sniper' || def.id === 'escopeta' ? 0.035 : 0.012) * recoilMult(slot.attachments ?? []));
-
     const settings = this.host.getSettings();
     const ray = this.aimRay();
     const origin = ray.origin;
@@ -2277,26 +2349,18 @@ export class Match {
     let assistStuck = false;
     const target = this.bestAimTarget();
     if (target && settings.aimAssist > 0) {
-      const head = target.bot.pos.clone().add(new THREE.Vector3(0, 1.73 * target.bot.group.scale.x, 0));
-      const chest = target.bot.pos.clone().add(new THREE.Vector3(0, 1.12 * target.bot.group.scale.x, 0));
-      const headAngle = angleBetween(baseDir as Vec3Like, head.clone().sub(origin) as Vec3Like);
-      // arrastar pra capa: mira mais perto da cabeça que do peito já puxa p/ headshot
-      const aimPoint = headAngle < target.angle ? head : chest;
+      // target.point já é cabeça quando o arrasto subiu pra capa,
+      // senão peito — sem puxar de volta para baixo.
       const assisted = applyAimAssist(
         baseDir as Vec3Like,
-        aimPoint.clone().sub(origin) as Vec3Like,
+        target.point.clone().sub(origin) as Vec3Like,
         settings.aimAssist,
       );
       assistStuck = assisted.stuck;
       baseDir = new THREE.Vector3(assisted.dir.x, assisted.dir.y, assisted.dir.z);
     }
 
-    const moving = Math.hypot(this.moveX, this.moveY) > 0.15;
-    // cabeça adulta é menor: com a assistência grudada a dispersão cai,
-    // senão arrastar pra capa vira loteria (a 0% continua errando)
-    const spread = def.spread * (this.scoped ? 0.3 : 1) * spreadMult(slot.attachments ?? [], this.scoped) * (moving ? 1.5 : 1)
-      * (this.stance === 'crouch' ? 0.7 : this.stance === 'prone' ? 0.5 : 1)
-      * (assistStuck ? 1 - 0.6 * (settings.aimAssist / 100) : 1);
+    const spread = this.currentAimSpread(assistStuck);
 
     for (let pellet = 0; pellet < def.pellets; pellet++) {
       const dir = baseDir.clone();
@@ -2310,6 +2374,10 @@ export class Match {
       }
       this.fireRay(origin, dir, def);
     }
+    // Recuo entra DEPOIS do tiro: o primeiro tiro vai no centro da
+    // mira e os seguintes sobem, como no BR mobile.
+    this.recoil = recoilAfterShot(this.recoil, def, recoilMult(slot.attachments ?? []));
+    this.bloom = bloomAfterShot(this.bloom, def);
     if (slot.ammo === 0) this.reload();
     this.emitSnapshot();
   }
@@ -2724,7 +2792,8 @@ export class Match {
       }
       return;
     }
-    this.recoil = Math.max(0, this.recoil - dt * 0.09);
+    this.recoil = recoilRecovered(this.recoil, dt);
+    this.bloom = bloomRecovered(this.bloom, dt);
 
     if (this.endDelay > 0) {
       this.endDelay -= dt;
@@ -3196,7 +3265,9 @@ export class Match {
     // timers
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.punchLeft = Math.max(0, this.punchLeft - dt);
-    if (this.firing) this.tryFire(false);
+    const wasDrawing = this.drawLeft > 0;
+    this.drawLeft = Math.max(0, this.drawLeft - dt);
+    if (this.firing) this.tryFire(wasDrawing && this.drawLeft <= 0);
     if (this.reloadLeft > 0) {
       this.reloadLeft -= dt;
       if (this.reloadLeft <= 0) {
@@ -3243,17 +3314,19 @@ export class Match {
     // frente; de lado/trás, mirando, curando, agachado ou deitado o
     // corpo perde velocidade como uma pessoa, sem travar a mobilidade.
     const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
-    const forwardK = inputMag > 0.01 ? this.moveY / inputMag : 0;
-    let speed = (this.sprint && this.stance === 'stand' && forwardK > 0.55
-      ? 10.5 : 6.8) * this.character.speedMult;
-    if (forwardK < -0.2) speed *= 0.72; // andando de costas
-    else if (Math.abs(this.moveX) > Math.abs(this.moveY)) speed *= 0.86; // lateral
-    if (this.stance === 'crouch') speed = 3.4;
-    if (this.stance === 'prone') speed = 1.9;
-    if (this.scoped) speed = Math.min(speed, 4.2);
-    if (this.reloadLeft > 0) speed = Math.min(speed, 5.4);
-    if (this.healLeft > 0) speed = Math.min(speed, 3.6);
-    if (this.swimming) speed = this.sprint ? SWIM_SPRINT_SPEED : SWIM_SPEED;
+    const moveInput = {
+      x: this.moveX, y: this.moveY, magnitude: inputMag,
+      forwardK: inputMag > 0.01 ? this.moveY / inputMag : 0,
+    };
+    const moveOpts = {
+      stance: this.stance, sprintHeld: this.sprint, scoped: this.scoped,
+      scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
+      firing: this.firing, reloading: this.reloadLeft > 0,
+      healing: this.healLeft > 0, swimming: this.swimming,
+      speedMult: this.character.speedMult,
+    };
+    this.sprintingNow = isSprinting(moveInput, moveOpts);
+    const speed = groundMoveSpeed(moveInput, moveOpts);
 
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
@@ -3309,7 +3382,7 @@ export class Match {
       if (this.jumpBufferLeft > 0 && (this.grounded || this.coyoteLeft > 0)) {
         // Agachado levanta pulando; deitado levanta primeiro (sem voar do chão).
         if (this.stance === 'prone') {
-          this.stance = 'stand';
+          this.stance = 'crouch';
         } else {
           this.vy = this.stance === 'crouch' ? 7.6 : 8.8;
           this.stance = 'stand';
@@ -3392,12 +3465,12 @@ export class Match {
 
     // Câmera: altura mistura pela postura, balanço leve ao correr e
     // mergulho de pouso, sem tirar a sensibilidade das configurações.
-    const camDist = this.scoped ? 3.1 : 6.2;
+    const camDist = this.scoped ? 2.55 : 5.9;
     const headH = 1.7 - crouchK * 0.45 - proneK * 0.95;
     const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
       * (this.scoped ? 0.25 : 1)
       - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
-    const shoulder = new THREE.Vector3(cos, 0, -sin).multiplyScalar(this.scoped ? 0.55 : 0.85);
+    const shoulder = new THREE.Vector3(cos, 0, -sin).multiplyScalar(this.scoped ? 0.42 : 0.78);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
       this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
@@ -3410,13 +3483,14 @@ export class Match {
     const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
     this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
     const lookTarget = this.playerPos.clone()
-      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
+      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55 + this.recoil * camDist, 0))
+      .add(shoulder);
     this.host.camera.lookAt(lookTarget);
   }
 
   private updateCameraFov(dt: number): void {
     const slot = this.slots[this.activeSlot];
-    const sprintK = this.sprint && this.stance === 'stand' && Math.hypot(this.playerVel.x, this.playerVel.z) > 8 ? 1 : 0;
+    const sprintK = this.sprintingNow && Math.hypot(this.playerVel.x, this.playerVel.z) > 8 ? 1 : 0;
     const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58 + sprintK * 3.5;
     const cam = this.host.camera;
     if (Math.abs(cam.fov - target) > 0.1) {
@@ -5794,14 +5868,17 @@ export class Match {
       coins: this.coinsCollected,
       slots: this.slots.map((s) => (s
         ? {
-            icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
-            reserve: s.reserve, attachments: [...(s.attachments ?? [])],
+            id: s.id, icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
+            reserve: s.reserve, auto: WEAPONS[s.id].auto, attachments: [...(s.attachments ?? [])],
             skin: this.weaponSkins[s.id] ?? 'padrao',
             skinName: weaponSkinById(this.weaponSkins[s.id]).name,
           }
         : null)),
       activeSlot: this.activeSlot,
       reloading: this.reloadLeft > 0,
+      drawing: this.drawLeft > 0,
+      sprinting: this.sprintingNow,
+      aimSpread: this.currentAimSpread(),
       scoped: this.scoped,
       scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
       scopeLabel: scopeLabel(this.slots[this.activeSlot]?.attachments ?? []),
@@ -6117,7 +6194,7 @@ export class Match {
         human.jumpQueued = true;
         break;
       case 'crouch':
-        human.stance = human.stance === 'crouch' ? 'stand' : 'crouch';
+        human.stance = human.stance === 'crouch' ? 'stand' : 'crouch'; // deitado vira agachado
         break;
       case 'prone':
         human.stance = human.stance === 'prone' ? 'stand' : 'prone';
@@ -6131,6 +6208,7 @@ export class Match {
           && slot.ammo < magazineCapacity(slot.id, slot.attachments ?? [])
           && slot.reserve > 0) {
           human.reloadLeft = WEAPONS[slot.id].reloadTime * human.character.reloadMult;
+          human.scoped = false;
           this.netEventTo(human, { type: 'sfx', name: 'reload' });
         }
         break;
@@ -6141,7 +6219,10 @@ export class Match {
         const idx = action === 'slot0' ? 0 : action === 'slot1' ? 1 : 2;
         if ((idx === 2 || human.slots[idx]) && idx !== human.activeSlot) {
           human.activeSlot = idx;
+          human.scoped = false;
           human.reloadLeft = 0;
+          human.drawLeft = idx === 2 ? 0.12 : WEAPONS[human.slots[idx]!.id].drawTime;
+          human.bloom = 0;
           this.syncHumanWeapon(bot);
         }
         break;
@@ -6678,6 +6759,8 @@ export class Match {
     const human = bot.human!;
     const input = human.input;
     human.fireCd = Math.max(0, human.fireCd - dt);
+    human.drawLeft = Math.max(0, (human.drawLeft ?? 0) - dt);
+    human.bloom = bloomRecovered(human.bloom ?? 0, dt);
     human.grenadeCd = Math.max(0, human.grenadeCd - dt);
     human.wallCd = Math.max(0, human.wallCd - dt);
     human.abilityCd = Math.max(0, human.abilityCd - dt);
@@ -6758,20 +6841,18 @@ export class Match {
       return;
     }
     bot.group.scale.set(1, 1, 1);
-    const inputMag = Math.min(1, Math.hypot(input.moveX, input.moveY));
-    const forwardK = inputMag > 0.01 ? input.moveY / inputMag : 0;
-    let speed = (input.sprint && human.stance === 'stand' && forwardK > 0.55 ? 10.5 : 6.8)
-      * human.character.speedMult;
-    if (forwardK < -0.2) speed *= 0.72;
-    else if (Math.abs(input.moveX) > Math.abs(input.moveY)) speed *= 0.86;
-    if (human.stance === 'crouch') speed = 3.4;
-    if (human.stance === 'prone') speed = 1.9;
-    if (human.scoped) speed = Math.min(speed, 4.2);
-    if (human.healLeft > 0) speed = Math.min(speed, 3.6);
+    if (input.sprint && human.stance !== 'stand') human.stance = 'stand';
+    const moveInput = normalizeMoveInput(input.moveX, input.moveY);
+    const speed = groundMoveSpeed(moveInput, {
+      stance: human.stance, sprintHeld: input.sprint, scoped: human.scoped,
+      scopeZoom: scopeZoom(human.slots[human.activeSlot]?.attachments ?? []),
+      firing: input.firing, reloading: human.reloadLeft > 0,
+      healing: human.healLeft > 0, speedMult: human.character.speedMult,
+    });
     const sin = Math.sin(input.yaw);
     const cos = Math.cos(input.yaw);
-    const wishX = (-sin * input.moveY + cos * input.moveX) * speed;
-    const wishZ = (-cos * input.moveY - sin * input.moveX) * speed;
+    const wishX = (-sin * moveInput.y + cos * moveInput.x) * speed;
+    const wishZ = (-cos * moveInput.y - sin * moveInput.x) * speed;
     const vel = { x: human.velX ?? 0, z: human.velZ ?? 0 };
     stepPlanarVelocity(vel, wishX, wishZ, dt, human.stance, human.grounded);
     human.velX = vel.x; human.velZ = vel.z;
@@ -6789,7 +6870,7 @@ export class Match {
     const support = Math.max(
       this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
     if (human.jumpQueued && human.grounded) {
-      if (human.stance === 'prone') human.stance = 'stand';
+      if (human.stance === 'prone') human.stance = 'crouch';
       else {
         human.vy = human.stance === 'crouch' ? 7.6 : 8.8;
         human.stance = 'stand';
@@ -6928,7 +7009,7 @@ export class Match {
   private humanFire(bot: Bot, firstPress: boolean): void {
     const human = bot.human!;
     if (!bot.alive || bot.downed || human.fireCd > 0
-      || human.reloadLeft > 0 || human.healLeft > 0) return;
+      || human.reloadLeft > 0 || human.healLeft > 0 || (human.drawLeft ?? 0) > 0) return;
     if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
     const slot = human.slots[human.activeSlot];
     const yaw = human.input.yaw;
@@ -7013,10 +7094,15 @@ export class Match {
       }
     }
 
-    const moving = Math.hypot(human.input.moveX, human.input.moveY) > 0.15;
-    const spread = def.spread * (human.scoped ? 0.3 : 1)
-      * spreadMult(slot.attachments ?? [], human.scoped) * (moving ? 1.5 : 1)
-      * (human.stance === 'crouch' ? 0.7 : human.stance === 'prone' ? 0.5 : 1);
+    const spread = shotSpread(def, {
+      scoped: human.scoped,
+      scopeZoom: scopeZoom(slot.attachments ?? []),
+      speedMps: Math.hypot(human.velX ?? 0, human.velZ ?? 0),
+      stance: human.stance,
+      airborne: !human.grounded,
+      bloom: human.bloom ?? 0,
+      attachmentSpreadMult: spreadMult(slot.attachments ?? [], human.scoped),
+    });
     for (let pellet = 0; pellet < def.pellets; pellet++) {
       const pelletDir = dir.clone();
       if (spread > 0) {
@@ -7030,6 +7116,7 @@ export class Match {
       }
       this.humanFireRay(bot, origin, pelletDir, def);
     }
+    human.bloom = bloomAfterShot(human.bloom ?? 0, def);
     if (slot.ammo === 0) this.humanAction(bot, 'reload');
   }
 
@@ -7844,6 +7931,9 @@ export class Match {
 
   /** Convidado: interpolação das entidades + previsão/câmera locais. */
   private mirrorUpdate(dt: number, t: number): void {
+    this.recoil = recoilRecovered(this.recoil, dt);
+    this.bloom = bloomRecovered(this.bloom, dt);
+    this.drawLeft = Math.max(0, this.drawLeft - dt);
     const lerpK = Math.min(1, dt * 12);
     for (const bot of this.bots) {
       if (bot.netTarget) {
@@ -7981,14 +8071,18 @@ export class Match {
     // previsão local com a mesma inércia do anfitrião
     this.stanceBlend = stepStanceBlend(this.stanceBlend, this.stance, dt);
     const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
-    const forwardK = inputMag > 0.01 ? this.moveY / inputMag : 0;
-    let speed = (this.sprint && this.stance === 'stand' && forwardK > 0.55 ? 10.5 : 6.8)
-      * this.character.speedMult;
-    if (forwardK < -0.2) speed *= 0.72;
-    else if (Math.abs(this.moveX) > Math.abs(this.moveY)) speed *= 0.86;
-    if (this.stance === 'crouch') speed = 3.4;
-    if (this.stance === 'prone') speed = 1.9;
-    if (this.scoped) speed = Math.min(speed, 4.2);
+    const moveInput = {
+      x: this.moveX, y: this.moveY, magnitude: inputMag,
+      forwardK: inputMag > 0.01 ? this.moveY / inputMag : 0,
+    };
+    const moveOpts = {
+      stance: this.stance, sprintHeld: this.sprint, scoped: this.scoped,
+      scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
+      firing: this.firing, reloading: this.reloadLeft > 0,
+      speedMult: this.character.speedMult,
+    };
+    this.sprintingNow = isSprinting(moveInput, moveOpts);
+    const speed = groundMoveSpeed(moveInput, moveOpts);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const wishX = (-sin * this.moveY + cos * this.moveX) * speed;
@@ -8009,7 +8103,7 @@ export class Match {
     this.coyoteLeft = this.grounded ? 0.12 : Math.max(0, this.coyoteLeft - dt);
     this.jumpBufferLeft = this.jumpQueued ? 0.14 : Math.max(0, this.jumpBufferLeft - dt);
     if (this.jumpBufferLeft > 0 && (this.grounded || this.coyoteLeft > 0)) {
-      if (this.stance === 'prone') this.stance = 'stand';
+      if (this.stance === 'prone') this.stance = 'crouch';
       else {
         this.vy = this.stance === 'crouch' ? 7.6 : 8.8;
         this.stance = 'stand';
@@ -8071,12 +8165,12 @@ export class Match {
     this.playerGroup.rotation.y = this.facing;
     this.updatePlayerWeaponTransform(speedMps, this.facingTurnRate, t);
     this.playerWeapon.visible = true;
-    const camDist = this.scoped ? 3.1 : 6.2;
+    const camDist = this.scoped ? 2.55 : 5.9;
     const headH = 1.7 - this.stanceBlend.crouch * 0.45 - this.stanceBlend.prone * 0.95;
     const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
       - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
     const shoulder = new THREE.Vector3(cos, 0, -sin)
-      .multiplyScalar(this.scoped ? 0.55 : 0.85);
+      .multiplyScalar(this.scoped ? 0.42 : 0.78);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
       this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
@@ -8087,7 +8181,8 @@ export class Match {
     const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
     this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
     const lookTarget = this.playerPos.clone()
-      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
+      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55 + this.recoil * camDist, 0))
+      .add(shoulder);
     this.host.camera.lookAt(lookTarget);
     this.updateCameraFov(dt);
   }
@@ -8115,14 +8210,17 @@ export class Match {
       coins: Number(self.coins ?? 0),
       slots: this.slots.map((s) => (s
         ? {
-            icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
-            reserve: s.reserve, attachments: [...(s.attachments ?? [])],
+            id: s.id, icon: WEAPONS[s.id].icon, name: WEAPONS[s.id].name, ammo: s.ammo,
+            reserve: s.reserve, auto: WEAPONS[s.id].auto, attachments: [...(s.attachments ?? [])],
             skin: this.weaponSkins[s.id] ?? 'padrao',
             skinName: weaponSkinById(this.weaponSkins[s.id]).name,
           }
         : null)),
       activeSlot: this.activeSlot,
       reloading: Boolean(self.reloading),
+      drawing: this.drawLeft > 0,
+      sprinting: this.sprintingNow,
+      aimSpread: this.currentAimSpread(),
       scoped: this.scoped,
       scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
       scopeLabel: scopeLabel(this.slots[this.activeSlot]?.attachments ?? []),

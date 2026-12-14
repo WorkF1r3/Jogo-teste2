@@ -19,8 +19,8 @@ function allSrc(dir = join(root, 'src')) {
 test('identidade final: package, versão, nome, landscape, minSdk', () => {
   const m = read('android/AndroidManifest.xml');
   assert.match(m, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(m, /android:versionCode="45"/);
-  assert.match(m, /android:versionName="40.0-otimizacao-qualquer-celular"/);
+  assert.match(m, /android:versionCode="46"/);
+  assert.match(m, /android:versionName="41.0-mira-movimentacao-armas"/);
   assert.match(m, /android:label="Ilha Bermuda"/);
   assert.match(m, /android:screenOrientation="sensorLandscape"/);
   assert.match(m, /android:minSdkVersion="26"/);
@@ -31,7 +31,7 @@ test('auditoria de conteúdo v34: só Ilha Bermuda, sem skins, capacete/mochila/
   for (const needle of [
     'ERICK STUDIOS',           // splash/branding original
     'Ilha Bermuda',            // mapa único
-    'v39.0 · Chapéu, Capacete e Colete', // versão final
+    'v41.0 · Mira, Movimentação e Barrinha de Armas', // versão final
     'ParaquedasRamAirRetangular', // paraquedas ram-air retangular
     'helmet3',                 // capacete loot nível 3
     'mini-uzi',                // arma inicial fraca

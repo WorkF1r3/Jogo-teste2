@@ -403,3 +403,22 @@ testes. Não testado no Ace 2 Pro.
   de textura 2/4/8 por perfil. Gameplay/HUD/personagem iguais.
 - APK v40, versionCode 45, mesmo package/assinatura, 267 testes.
   Não testado em celular fraco real nem no Ace 2 Pro.
+
+## Feito na v41 (mira, movimentação e barrinha de armas)
+- Mira: tiro pelo centro exato da tela (sem paralaxe de perto), primeiro
+  tiro sem chute prévio, recuo por arma depois do tiro com teto e
+  recuperação, dispersão dinâmica (parado/agachado/mirando fecha;
+  correr/pular/rajada abre), crosshair abre/fecha com a dispersão real.
+- Assistência: arrasto do dedo primeiro, magnetismo depois; alvo favorece
+  a cabeça quando o arrasto sobe pra capa, sem puxar de volta pro peito.
+  Sensibilidade por modo menos pesada (ADS 78%, 2x 58%, 4x 42%, 8x 30%).
+- Movimentação: joystick analógico com zona morta e diagonal limitada,
+  empurrar tudo pra frente corre, lateral/trás mais lentos, atirar/mirar/
+  curar seguram, botão de correr levanta, deitado->agachado->em pé.
+  Mesma regra p/ local, convidado no anfitrião e previsão do convidado.
+- Barrinha no formato do print: munição grande, AUTO/SEMI, silhueta
+  original da arma ativa, slots com silhueta + reserva + pente, corpo a
+  corpo com ∞, saque rápido por arma (pistola 0,14s, sniper 0,38s),
+  troca por toque/1-2-3/roda do mouse.
+- APK v41, versionCode 46, mesmo package/assinatura, 276 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.
