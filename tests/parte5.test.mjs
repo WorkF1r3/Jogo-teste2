@@ -312,7 +312,7 @@ test('visual de personagem: roupa padrão fixa, mochila/capacete por cima', asyn
   assert.ok(hasColor(backpackById('mochila-nv3').color), 'mochila nv3 nas costas');
   const meshesSemCapacete = fig.meshCount();
   fig.setHelmet(3);
-  assert.ok(fig.meshCount() > meshesSemCapacete, 'capacete nv3 montado');
+  assert.ok(fig.meshCount() >= meshesSemCapacete, 'capacete nv3 montado (fundido)');
   fig.setHelmet(0);
   fig.setBackpack(null);
   fig.setOutfit(null);

@@ -53,7 +53,7 @@ test('visual da referência + animações completas no código', () => {
   for (const action of ['punch', 'shoot', 'reload', 'throw', 'jump', 'cheer']) {
     assert.match(hero, new RegExp(`action\\.name === '${action}'`), `ação ${action}`);
   }
-  assert.match(hero, /duas mãos em três alturas/);
+  assert.match(hero, /arma na mão DIREITA de verdade/);
   assert.doesNotMatch(hero, /createKayKitFigure\(/, 'chibi fora');
   const credits = read('CREDITOS-ASSETS.md');
   assert.match(credits, /Woman Base Mesh/);
@@ -75,7 +75,7 @@ test('masculino Atlas no mesmo formato + seleção feminina/masculino', async ()
   assert.equal(json.asset.extras.license, 'CC0 1.0');
   assert.equal(json.skins[0].joints.length, 17);
   const byId = Object.fromEntries(CHARACTERS.map((c) => [c.id, c.gender]));
-  assert.deepEqual(byId, { vex: 'm', nina: 'f', rafa: 'm', iara: 'f' });
+  assert.deepEqual(byId, { nina: 'f', vex: 'm' }); // v37: só Aurora/Atlas
   const hero = read('src/hero.ts') + read('src/characters.ts');
   assert.match(hero, /feminina\/masculino selecionável/);
   assert.match(hero, /loadHumanTemplate\(gender\)/);

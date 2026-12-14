@@ -407,13 +407,13 @@ test('motor: vitória nas 10 ondas, extração e continuar no infinito', () => {
   assert.ok(zombies(match).length > 0, 'horda infinita nasceu');
 });
 
-test('motor: Pulso Sonda da Iara revela infectados; skins/passiva não quebram', () => {
+test('motor: Aurora sem habilidade antiga; zumbis seguem', () => {
   const { match, getSnapshot } = makeMatch({ seed: 13, character: 'iara' });
   run(match, 14);
+  assert.equal(match.character.name, 'Aurora');
   assert.ok(zombies(match).length > 0);
-  match.useAbility();
-  const s = getSnapshot();
-  assert.ok(s.revealed.length > 0, 'infectados revelados no minimapa');
+  assert.equal(match.useAbility(), false);
+  assert.equal(getSnapshot().ability, null);
 });
 
 test('motor: simulação longa de várias ondas sem travar e com teto de infectados', () => {

@@ -1345,7 +1345,7 @@ button { font-family: inherit; cursor: pointer; }
    direita, fogo grande translúcido, HP fino embaixo no centro. */
 .match-hud { font-family: "Segoe UI", Roboto, system-ui, sans-serif; }
 .hud-top-left { top: 0; left: 0; gap: 0; }
-.match-hud .minimap { width: min(18vw, 27vh); height: min(18vw, 27vh);
+.match-hud .minimap { width: min(23vw, 36vh); height: min(23vw, 36vh);
   border-radius: 0; border: 1px solid rgba(255,255,255,.75); box-shadow: none; }
 .hud-side-icons { position: absolute; left: calc(min(18vw, 27vh) + 10px); top: 6px;
   display: flex; flex-direction: column; gap: 7px; }

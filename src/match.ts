@@ -48,7 +48,7 @@ import {
 } from './zombieLogic.ts';
 import {
   BACKPACKS, backpackById, csFacingYaw, csSpawnXZ,
-  resolveCsMap, vehicleSkinById, weaponSkinById,
+  decodeWardrobe, resolveCsMap, vehicleSkinById, WARDROBE_COLORS, weaponSkinById,
   type CsMapChoice, type CsMapDef, type EquippedWeaponSkins,
 } from './cosmetics.ts';
 import { mergeStaticGroupMeshes } from './map/builders/meshOptimizer.ts';
@@ -414,7 +414,8 @@ export class Match {
   wallItems = WALL_START;
   private wallRechargeT = 0;
   stats: MatchStats = { ...EMPTY_STATS };
-  character: CharacterDef = characterById('vex');
+  character: CharacterDef = characterById('nina');
+  mainOutfitEquipped = true;
   coinsCollected = 0;
   slots: Array<WeaponSlot | null> = [null, null];
   activeSlot = 0;
@@ -521,7 +522,7 @@ export class Match {
   private zoneTick = 0;
   private airdrop: { pos: THREE.Vector3; group: THREE.Group; chute: THREE.Group; landed: boolean; spawned: boolean } | null = null;
   private tracers: Array<{ mesh: THREE.Mesh; life: number }> = [];
-  private recentShots: Array<{ x: number; z: number; t: number }> = [];
+  private recentShots: Array<{ x: number; z: number; t: number; enemy?: boolean }> = [];
   // Parte 3: veículos / tirolesa / lançador / granada / parede
   vehicles: VehicleState[] = [];
   private collidersCache: WorldColliders | null = null;
@@ -604,6 +605,7 @@ export class Match {
     rankedPoints?: number | null; clanTag?: string;
     zombieDifficulty?: ZombieDifficulty;
     explore?: boolean; // v36: Explorar Bermuda, sem bots/zona
+    mainOutfitEquipped?: boolean;
     // Parte 8: online — humanos da sala (inclui o anfitrião) e papel local
     online?: { role: 'host' | 'guest'; selfId: string; humans: OnlineHumanSetup[] };
   }) {
@@ -623,6 +625,7 @@ export class Match {
     this.trainingBest30 = opts.trainingBest30 ?? 0;
     this.trainingBest60 = opts.trainingBest60 ?? 0;
     this.character = characterById(opts.character);
+    this.mainOutfitEquipped = opts.mainOutfitEquipped ?? true;
     this.weaponSkins = opts.weaponSkins ?? {};
     this.vehicleSkinId = vehicleSkinById(opts.vehicleSkin).id;
     this.csMap = resolveCsMap(opts.csMap, makeRng((opts.seed ?? 1) ^ 0x5eed));
@@ -672,7 +675,7 @@ export class Match {
     host.hero.group.scale.set(1, 1, 1);
     host.hero.setHelmet(0);
     host.hero.group.visible = this.gameMode === 'br';
-    this.playerWeapon.position.set(0.24, 1.34, 0.34); // punho na mão direita
+    this.playerWeapon.position.set(-0.2, 1.34, 0.25); // punho na mão direita (x<0)
     this.playerGroup.add(this.playerWeapon);
     this.playerGroup.add(this.playerChute);
     this.playerPos.copy(this.planePos);
@@ -754,12 +757,22 @@ export class Match {
     const backpack = Math.abs(colorIdx) % 3 === 0 ? BACKPACKS[Math.abs(colorIdx * 3 + 1) % BACKPACKS.length] : null;
     const helmetLevel = [0, 0, 0, 1, 0, 2, 0, 3][Math.abs(colorIdx) % 8]; // só alguns pegaram loot
     group.userData.gender = gender;
-    group.userData.outfitId = 'padrao';
+    group.userData.outfitId = 'principal';
+    // bots variam cores/pele/cabelo p/ não ficar todo mundo igual
+    const pick = (cat: string, salt: number): string => {
+      const list = WARDROBE_COLORS[cat];
+      return list[Math.abs(colorIdx * salt + salt) % list.length].id;
+    };
+    group.userData.wardrobe = {
+      shirt: pick('shirt', 3), shorts: pick('shorts', 5), shoes: pick('shoes', 7),
+      eyes: pick('eyes', 11), skin: pick('skin', 13), hair: pick('hair', 17),
+      hairStyle: ['preso', 'solto', 'curto', 'espetado'][Math.abs(colorIdx) % 4],
+    };
     group.userData.backpackId = backpack?.id ?? 'nenhuma';
     group.userData.helmetLevel = helmetLevel;
     const dummy = (): THREE.Mesh => new THREE.Mesh() as THREE.Mesh;
     const weaponMesh = new THREE.Group();
-    weaponMesh.position.set(0.22, 1.34, 0.34); // punho na mão direita do bot
+    weaponMesh.position.set(-0.2, 1.34, 0.25); // punho na mão direita do bot (x<0)
     group.add(weaponMesh);
     return { group, legL: dummy(), legR: dummy(), armL: dummy(), armR: dummy(), weaponMesh };
   }
@@ -773,13 +786,17 @@ export class Match {
     }
     if (bot.figure) return;
     const gender = (bot.gender ?? bot.group.userData.gender ?? 'f') as Gender;
-    const outfitId = 'padrao';
+    const outfitId = bot.outfitId ?? bot.group.userData.outfitId ?? 'principal';
     const backpackId = bot.backpackId ?? bot.group.userData.backpackId ?? 'padrao';
     const helmetLevel = bot.helmetLevel ?? bot.group.userData.helmetLevel ?? 0;
     const template = this.humanTemplates.get(gender);
     if (!template) return;
+    const decoded = decodeWardrobe(outfitId);
     const fig = createHumanFigure(template, gender, {
       outfit: null,
+      outfitEquipped: decoded.equipped,
+      wardrobe: outfitId.includes(':')
+        ? decoded.wardrobe : (bot.group.userData.wardrobe ?? decoded.wardrobe),
       backpack: backpackId === 'nenhuma' ? null : backpackById(backpackId),
       helmetLevel: bot.zombie ? 0 : helmetLevel,
       lod: true,
@@ -839,7 +856,7 @@ export class Match {
       const localHand = bot.group.worldToLocal(worldHand);
       bot.weaponMesh.position.copy(localHand).sub(off);
     } else {
-      bot.weaponMesh.position.set(0.24 - grip.x, 1.34 - grip.y - crouch * 0.3 - prone * 0.72, 0.34 - grip.z + prone * 0.24);
+      bot.weaponMesh.position.set(-0.2 - grip.x, 1.34 - grip.y - crouch * 0.3 - prone * 0.72, 0.34 - grip.z + prone * 0.24);
     }
   }
 
@@ -870,7 +887,7 @@ export class Match {
         .applyEuler(this.playerWeapon.rotation);
       this.playerWeapon.position.copy(localHand).sub(off);
     } else {
-      this.playerWeapon.position.set(0.24 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
+      this.playerWeapon.position.set(-0.2 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
     }
   }
 
@@ -2166,7 +2183,7 @@ export class Match {
     if (slot) {
       // punho da arma encaixado na mão direita; coronha perto do ombro
       const grip = WEAPON_MODEL_SPECS[slot.id].grip;
-      this.playerWeapon.position.set(0.24 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
+      this.playerWeapon.position.set(-0.2 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
     }
     if (slot) this.playerWeapon.add(buildWeaponMesh(WEAPONS[slot.id], this.weaponSkins[slot.id] ?? 'padrao', slot.attachments ?? []));
   }
@@ -3726,7 +3743,7 @@ export class Match {
 
     bot.fireCd = def.fireInterval * (2.1 - bot.skill * 0.55) * (0.85 + this.rng() * 0.5);
     if (def.id === 'sniper' || def.id === 'escopeta') bot.fireCd *= 1.5;
-    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time });
+    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time, enemy: bot.team === 'enemy' });
 
     // precisão equilibrada: sem aimbot, pior longe e contra alvo se mexendo/agachado
     let hitChance = 0.34 * bot.skill * (bot.team === 'enemy' ? this.difficulty.hitMult : 1);
@@ -5751,7 +5768,9 @@ export class Match {
       airdrop: this.airdrop?.spawned
         ? { x: this.airdrop.pos.x, z: this.airdrop.pos.z, landed: this.airdrop.landed }
         : null,
-      shots: this.recentShots.filter((s) => this.time - s.t < 2.5),
+      // tiro inimigo até 150m: bolinha vermelha no minimapa por ~3,5s
+      shots: this.recentShots.filter((s) => s.enemy && this.time - s.t < 3.5
+        && Math.hypot(s.x - this.playerPos.x, s.z - this.playerPos.z) <= 150),
       allies: this.bots
         .filter((b) => b.alive && b.team === 'ally')
         .map((b) => ({
@@ -6876,7 +6895,7 @@ export class Match {
     }
     slot.ammo -= 1;
     human.fireCd = def.fireInterval;
-    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time });
+    this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time, enemy: bot.team === 'enemy' });
     if (bot.pos.distanceTo(this.playerPos) < 130) {
       this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
     }
@@ -7074,7 +7093,7 @@ export class Match {
         : this.phase === 'falling' ? 'falling'
           : this.phase === 'chute' ? 'chute' : 'ground'));
     entities[0].helmet = this.helmetLevel;
-    entities[0].outfit = 'padrao';
+    entities[0].outfit = this.mainOutfitEquipped ? 'principal' : 'base';
     for (const bot of this.bots) {
       if (bot.zombie && !bot.alive) continue; // pool de infectados mortos
       if (bot.training) continue;
@@ -7085,11 +7104,11 @@ export class Match {
         bot.hp, bot.shield, bot.alive, Boolean(bot.downed),
         bot.weapon?.id ?? null,
         slot ? (bot.human!.weaponSkins[slot.id] ?? 'padrao') : bot.weaponSkin,
-        Boolean(bot.human), bot.netCharacter ?? 'vex',
+        Boolean(bot.human), bot.netCharacter ?? 'nina',
         bot.human?.jacket ?? 0,
         bot.zombie ?? null, bot.group.scale.x,
         bot.human?.stance ?? 'stand', guestTeam, bot.state);
-      entity.outfit = 'padrao';
+      entity.outfit = bot.human?.outfit ?? bot.outfitId ?? 'principal';
       entity.backpack = bot.human?.backpack ?? bot.backpackId ?? 'padrao';
       entity.helmet = bot.human?.helmetLevel ?? bot.helmetLevel ?? 0;
       if (bot.zombie) entity.maxHp = Math.round(bot.zombieMaxHp ?? bot.hp);
@@ -7731,7 +7750,7 @@ export class Match {
       netId: entity.id, netCharacter: entity.character,
       netOutfit: entity.outfit, netBackpack: entity.backpack,
       gender: characterById(entity.character).gender,
-      outfitId: entity.outfit ?? 'padrao', backpackId: entity.backpack ?? 'padrao',
+      outfitId: entity.outfit ?? 'principal', backpackId: entity.backpack ?? 'padrao',
       zombie: (entity.zombieKind as ZombieKind | null) ?? undefined,
       zombieMaxHp: entity.maxHp,
       downed: entity.downed,

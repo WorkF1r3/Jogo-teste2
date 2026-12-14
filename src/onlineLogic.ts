@@ -144,7 +144,17 @@ export function sanitizeChatText(raw: unknown): string {
   return cleanText(raw, 120);
 }
 
-const CHARACTER_IDS = ['vex', 'nina', 'rafa', 'iara'];
+const CHARACTER_IDS = ['nina', 'vex'];
+function sanitizeCharacter(raw: unknown): string {
+  if (raw === 'iara') return 'nina';
+  if (raw === 'rafa') return 'vex';
+  return CHARACTER_IDS.includes(String(raw)) ? String(raw) : 'nina';
+}
+function sanitizeOutfit(raw: unknown): string {
+  // guarda-roupa: principal|base:cores:cabelo (ids curtos validados no decode)
+  const code = typeof raw === 'string' ? raw.slice(0, 90) : '';
+  return /^(principal|base)(:[a-z-]{2,12}){0,7}$/.test(code) ? code : 'principal';
+}
 const BACKPACK_IDS = ['padrao', 'mochila-nv2', 'mochila-nv3'];
 function sanitizeBackpack(raw: unknown): string {
   return typeof raw === 'string' && BACKPACK_IDS.includes(raw) ? raw : 'padrao';
@@ -238,9 +248,9 @@ export function parseGuestMessage(raw: unknown): GuestMessage | null {
         version: Math.floor(clampNum(m.version, 0, 999, 0)),
         token,
         name: sanitizeOnlineName(m.name),
-        character: CHARACTER_IDS.includes(String(m.character)) ? String(m.character) : 'vex',
+        character: sanitizeCharacter(m.character),
         jacket: Math.floor(clampNum(m.jacket, 0, 4, 0)),
-        outfit: 'padrao', // sem skin de personagem
+        outfit: sanitizeOutfit(m.outfit),
         backpack: sanitizeBackpack(m.backpack),
         clanTag: cleanText(m.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
         weaponSkins: sanitizeWeaponSkins(m.weaponSkins),
@@ -281,9 +291,9 @@ function sanitizePlayers(raw: unknown): OnlinePlayerInfo[] {
     return [{
       id,
       name: sanitizeOnlineName(p.name),
-      character: CHARACTER_IDS.includes(String(p.character)) ? String(p.character) : 'vex',
+      character: sanitizeCharacter(p.character),
       jacket: Math.floor(clampNum(p.jacket, 0, 4, 0)),
-      outfit: 'padrao', // sem skin de personagem
+      outfit: sanitizeOutfit(p.outfit),
       backpack: sanitizeBackpack(p.backpack),
       clanTag: cleanText(p.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
       host: p.host === true,
@@ -304,9 +314,9 @@ function sanitizeHumans(raw: unknown): OnlineHumanSetup[] {
     return [{
       id,
       name: sanitizeOnlineName(h.name),
-      character: CHARACTER_IDS.includes(String(h.character)) ? String(h.character) : 'vex',
+      character: sanitizeCharacter(h.character),
       jacket: Math.floor(clampNum(h.jacket, 0, 4, 0)),
-      outfit: 'padrao', // sem skin de personagem
+      outfit: sanitizeOutfit(h.outfit),
       backpack: sanitizeBackpack(h.backpack),
       clanTag: cleanText(h.clanTag, 4).toUpperCase().replace(/[^A-Z0-9]/g, ''),
       team: h.team === 'enemy' ? 'enemy' as const : 'ally' as const,

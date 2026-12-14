@@ -78,10 +78,10 @@ test('lógica: dano de explosão e personagens', () => {
   assert.ok(explosionDamage(0) >= 90);
   assert.ok(explosionDamage(3) < explosionDamage(0));
   assert.equal(explosionDamage(GRENADE_RADIUS + 1), 0);
-  assert.equal(CHARACTERS.length, 4); // Parte 6: + Iara Sonda
-  assert.equal(CHARACTERS[0].priceCoins, 0, 'Vex é grátis');
-  assert.ok(CHARACTERS[1].speedMult > 1 && CHARACTERS[1].healMult > 1, 'Nina rápida e cura mais');
-  assert.equal(CHARACTERS[2].startShield, 50, 'Rafa começa com escudo');
+  assert.equal(CHARACTERS.length, 2); // v37: só Aurora/Atlas
+  assert.deepEqual(CHARACTERS.map((c) => c.name), ['Aurora', 'Atlas']);
+  assert.ok(CHARACTERS.every((c) => c.priceCoins === 0), 'os dois grátis');
+  assert.ok(CHARACTERS.every((c) => c.speedMult === 1 && c.startShield === 0), 'sem vantagem antiga');
 });
 
 test('veículo terrestre: entrar, dirigir, sair e ícone no snapshot', () => {
@@ -245,19 +245,12 @@ test('Parede Tempestade: bloqueia tiro, toma dano e é destruída', () => {
   assert.equal(match['iceWalls'].length, 0, 'parede destruída pela explosão');
 });
 
-test('personagens: escudo do Rafa, cura e velocidade da Nina', () => {
+test('personagens: Aurora/Atlas iguais, antigos migram', () => {
   const rafa = makeMatch({ seed: 27, character: 'rafa' });
-  assert.equal(rafa.match.shield, 50, 'Rafa começa com 50 de escudo');
-
-  const nina = makeMatch({ seed: 28, character: 'nina' });
-  landPlayer(nina.match);
-  teleport(nina.match, 40, 20);
-  nina.match.hp = 80;
-  nina.match.medkits = 1;
-  nina.match.heal();
-  run(nina.match, 3.2);
-  assert.ok(nina.match.hp > 175, `Nina curou mais (hp=${Math.round(nina.match.hp)})`);
-
+  assert.equal(rafa.match.character.name, 'Atlas', 'Rafa antigo vira Atlas');
+  assert.equal(rafa.match.shield, 0, 'sem escudo de personagem removido');
+  const iara = makeMatch({ seed: 28, character: 'iara' });
+  assert.equal(iara.match.character.name, 'Aurora', 'Iara antiga vira Aurora');
   const measure = (character) => {
     const { match } = makeMatch({ seed: 29, character });
     landPlayer(match);
@@ -269,10 +262,7 @@ test('personagens: escudo do Rafa, cura e velocidade da Nina', () => {
     run(match, 1.5);
     return Math.abs(match.playerPos.z - z0);
   };
-  const vexDist = measure('vex');
-  const ninaDist = measure('nina');
-  assert.ok(ninaDist > vexDist * 1.04,
-    `Nina corre mais (${ninaDist.toFixed(1)}m vs ${vexDist.toFixed(1)}m)`);
+  assert.ok(Math.abs(measure('vex') - measure('nina')) < 0.6, 'mesma velocidade');
 });
 
 test('passe: progresso de missões, níveis, resgate e virada de dia', () => {
@@ -311,8 +301,8 @@ test('perfil antigo migra e resultado da partida alimenta o passe', () => {
   }));
   const profile = loadOrCreateProfile('Erick');
   assert.equal(profile.coins, 900, 'moedas preservadas');
-  assert.equal(profile.character, 'vex');
-  assert.deepEqual(profile.unlockedCharacters, ['vex']);
+  assert.equal(profile.character, 'nina');
+  assert.deepEqual(profile.unlockedCharacters, ['nina', 'vex']);
   assert.ok(profile.pass && profile.pass.passXp === 0);
   applyMatchResult(profile,
     { kills: 2, won: false, placement: 3, quit: false },
@@ -322,7 +312,7 @@ test('perfil antigo migra e resultado da partida alimenta o passe', () => {
   assert.equal(profile.pass.missionProgress['d-vehicle'], 1);
   assert.ok(profile.pass.passXp > 0);
   const saved = JSON.parse(localStorage.getItem('ilha_bermuda_profile_v2'));
-  assert.equal(saved.character, 'vex');
+  assert.equal(saved.character, 'nina');
   assert.ok(saved.pass.passXp > 0, 'passe salvo no aparelho');
 });
 

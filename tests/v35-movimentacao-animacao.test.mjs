@@ -89,7 +89,7 @@ test('feminina/masculino: correr, arma duas mãos, agachar, deitar e nadar sem d
     assert.ok(maxThigh > 0.35, `${gender} perna correndo`);
     assert.ok(minArmL < -0.55, `${gender} mão esquerda na arma`);
     assert.ok(minArmR < -0.1, `${gender} mão direita no gatilho`);
-    assert.ok(bone(fig, 'upperArmL').z > 0.3, `${gender} mão esquerda cruza p/ apoio`);
+    assert.ok(bone(fig, 'upperArmL').z < -0.3, `${gender} mão esquerda cruza p/ apoio`);
     assert.ok(bone(fig, 'forearmR').x < -0.4);
     for (let i = 0; i < 45; i++) pose(0.3, 1, false, {
       stance: 'crouch', crouchBlend: 1, speedMps: 3.2, pitch: -0.35,
@@ -179,14 +179,14 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
   const chars = read('src/characters.ts');
   assert.match(chars, /gaitPhase \+=/);
   assert.match(chars, /Crawl na superfície/);
-  assert.match(chars, /duas mãos em três alturas/);
+  assert.match(chars, /arma na mão DIREITA de verdade/);
 });
 
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="41"/);
+  assert.match(manifest, /android:versionCode="42"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v36\.0 · Personagem Limpo, HUD e Colisão/);
-  assert.match(read('package.json'), /36\.0\.0-personagem-hud-colisao/);
+  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
+  assert.match(read('package.json'), /37\.0\.0-arma-mao-direita-personagem/);
 });

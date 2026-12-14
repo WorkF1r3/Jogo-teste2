@@ -247,63 +247,18 @@ test('perfil: migração da Parte 5 sem perda + ranqueada/clã aplicados nos res
   assert.ok((migrated.clan.progress['c-training'] ?? 0) >= 1, 'treino conta no clã');
 });
 
-test('Iara Sonda: 4º personagem com habilidade ativa, visual próprio e preço', () => {
-  assert.equal(CHARACTERS.length, 4);
-  const iara = characterById('iara');
-  assert.equal(iara.name, 'Iara Sonda');
-  assert.ok(iara.priceCoins > 0);
-  assert.ok(iara.activeAbility && iara.activeAbility.id === 'pulse');
-  assert.equal(iara.activeAbility.cooldown, 35);
+test('v37: só Aurora/Atlas, antigos migram, sem habilidade antiga', () => {
+  assert.equal(CHARACTERS.length, 2);
+  assert.equal(characterById('iara').name, 'Aurora');
+  assert.equal(characterById('rafa').name, 'Atlas');
+  assert.ok(CHARACTERS.every((c) => !c.activeAbility && c.priceCoins === 0));
   const hero = buildHero(0, 'iara');
   assert.equal(hero.character, 'iara');
-  let meshes = 0;
-  hero.group.traverse((o) => { if (o.isMesh) meshes++; });
-  assert.ok(meshes >= 0, 'Iara é a feminina humana (modelo carrega async)');
   hero.setCharacter('vex');
-  hero.setCharacter('iara');
-  assert.equal(hero.character, 'iara');
-});
-
-test('Pulso Sonda no Battle Royale: revela rivais, recarga e estatísticas', () => {
+  assert.equal(hero.character, 'vex');
   const { match, getSnapshot } = makeMatch({ seed: 9, character: 'iara', rankedPoints: 800, clanTag: 'ERK' });
-  landPlayer(match);
-  run(match, 20); // bots pousam
-  // coloca um rival perto e outro longe
-  const enemies = match.bots.filter((b) => b.team === 'enemy' && b.alive);
-  assert.ok(enemies.length > 5);
-  enemies[0].pos.copy(match.playerPos).add(new THREE.Vector3(30, 0, 0));
-  enemies[0].state = 'ground';
-  for (const b of enemies.slice(1)) b.pos.set(match.playerPos.x + 400, b.pos.y, match.playerPos.z + 400);
-  assert.equal(getSnapshot().ability.name, 'Pulso Sonda');
-  assert.equal(match.useAbility(), true, 'pulso disparou');
-  const snap = getSnapshot();
-  assert.ok(snap.revealed.some((r) => r.name === enemies[0].name), 'rival perto revelado no minimapa');
-  assert.ok(snap.ability.cooldownLeft >= 34, 'recarga de 35s começou');
-  assert.equal(match.useAbility(), false, 'não usa de novo durante a recarga');
-  assert.equal(match.stats.abilityUses, 1);
-  run(match, 7);
-  assert.equal(getSnapshot().revealed.length, 0, 'revelação acaba após 6s');
-  assert.equal(snap.clanTag, 'ERK', 'tag do clã no snapshot');
-});
-
-test('Pulso Sonda no Contra Squad + bots com pulso + regressão casual/treino', () => {
-  const cs = makeMatch({ gameMode: 'cs', seed: 4, character: 'iara', rankedPoints: 1500 });
-  assert.equal(cs.match.useAbility(), false, 'na fase de compra não usa');
-  cs.match.csReady();
-  const enemy = cs.match.bots.find((b) => b.team === 'enemy');
-  enemy.pos.copy(cs.match.playerPos).add(new THREE.Vector3(25, 0, 0));
-  assert.equal(cs.match.useAbility(), true, 'no round o pulso funciona');
-  assert.ok(cs.getSnapshot().revealed.length >= 1, 'inimigo do CS revelado');
-  assert.ok(cs.match.bots.some((b) => b.hasPulse), 'alguns bots têm Pulso Sonda simples');
-  // round termina normalmente (regressão CS ranqueado)
-  for (const b of cs.match.bots.filter((x) => x.team === 'enemy' && x.alive)) {
-    cs.match.damageBot(b, 9999, true, false);
-  }
-  assert.equal(cs.getSnapshot().cs.scoreUs, 1);
-
-  const training = makeMatch({ gameMode: 'training', seed: 2, character: 'iara' });
-  assert.equal(training.getSnapshot().ranked, false, 'treino nunca é ranqueado');
-  const casual = makeMatch({ seed: 3 });
-  assert.equal(casual.getSnapshot().ability, null, 'Vex não tem botão de habilidade ativa');
-  assert.equal(casual.match.aliveCount(), 50, 'BR casual segue com 50 jogadores');
+  assert.equal(match.character.name, 'Aurora');
+  assert.equal(getSnapshot().ability, null, 'sem botão de habilidade removida');
+  assert.equal(match.useAbility(), false);
+  assert.equal(getSnapshot().clanTag, 'ERK');
 });

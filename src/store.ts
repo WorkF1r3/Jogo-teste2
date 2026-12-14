@@ -2,7 +2,7 @@
 // Código novo, feito do zero para a Parte 1 (Android).
 
 import {
-  applyMatchToPass, applyTrainingToPass, characterById, emptyPassState, ensurePassPeriods,
+  applyMatchToPass, applyTrainingToPass, characterById, emptyPassState, ensurePassPeriods, migrateCharacterId,
   type CharacterId, type MatchStats, type PassState,
 } from './progression.ts';
 import type { BrMapChoice, CsResult, GameModeId, TrainingResult } from './modesLogic.ts';
@@ -17,23 +17,23 @@ export { ZOMBIE_DIFFICULTIES, ZOMBIE_SHOP, zombieDifficultyById, zombieRewards }
 export type { ZombieDifficulty, ZombieResult } from './zombieLogic.ts';
 import {
   BACKPACKS, LEGACY_BACKPACK_LEVEL, OUTFITS, VEHICLE_SKINS, WEAPON_SKINS, applyToEvents, backpackIdForLevel, doubleCoinsActive,
-  backpackById, emptyEventsState, ensureEventPeriods, outfitById, vehicleSkinById, weaponSkinById,
-  type CsMapChoice, type EquippedWeaponSkins, type EventsState,
+  backpackById, DEFAULT_WARDROBE, emptyEventsState, encodeWardrobe, ensureEventPeriods, outfitById, sanitizeWardrobe, vehicleSkinById, wardrobeHex, weaponSkinById,
+  type CsMapChoice, type EquippedWeaponSkins, type EventsState, type WardrobeState,
 } from './cosmetics.ts';
 export {
   BACKPACKS, LOGIN_REWARDS, OUTFITS, RARITY_LABEL, VEHICLE_SKINS, WEAPON_SKINS, WHEEL_PRIZES,
   claimDailyLogin, claimEvent, cosmeticPrice, csMapById, deleteSkinPack,
   doubleCoinsActive, downloadSkinPack, downloadedSkinKb, ensureEventPeriods,
   eventActive, eventClaimId, eventDeadlineLabel, eventDefs, isSkinDownloaded,
-  backpackById, loginDayAvailable, outfitById, skinPackCatalog, skinRarity, skinSizeKb,
+  backpackById, DEFAULT_WARDROBE, encodeWardrobe, HAIR_STYLES, loginDayAvailable, outfitById, sanitizeWardrobe, skinPackCatalog, skinRarity, skinSizeKb, WARDROBE_CATEGORIES, WARDROBE_COLORS, wardrobeHex,
   spinWheel, totalSkinKb, vehicleSkinById, weaponSkinById, wheelAvailable,
 } from './cosmetics.ts';
-export type { SkinPackItem, SkinPackKind, SkinRarity } from './cosmetics.ts';
+export type { SkinPackItem, SkinPackKind, SkinRarity, WardrobeState } from './cosmetics.ts';
 export type { CsMapChoice, CsMapId, EventsState } from './cosmetics.ts';
 export { CS_MAPS } from './cosmetics.ts';
 export type { CsResult, GameModeId, TrainingResult };
 export type { CharacterId, MatchStats, PassState };
-export { CHARACTERS, MISSIONS, PASS_REWARDS, PASS_LEVEL_XP, characterById, ensurePassPeriods, missionClaimId, passLevel } from './progression.ts';
+export { CHARACTERS, MISSIONS, PASS_REWARDS, PASS_LEVEL_XP, characterById, ensurePassPeriods, migrateCharacterId, missionClaimId, passLevel } from './progression.ts';
 import {
   LEAGUES, applyRankedDelta, applyToClan, claimClanMission, clanChatMessages, clanLevel,
   clanMembers, createClanState, emptyRankedState, ensureClanWeek, ensureSeason,
@@ -84,6 +84,9 @@ export interface Profile {
   vehicleSkin: string;
   unlockedOutfits: string[];
   outfit: string;
+  /** guarda-roupa: roupa principal equipada (base apropriada sempre) */
+  mainOutfitEquipped: boolean;
+  wardrobe: WardrobeState; // cores/cabelo grátis do guarda-roupa
   disabledOutfits: string[];
   disabledWeaponSkins: string[];
   disabledVehicleSkins: string[];
@@ -314,15 +317,12 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
         : [],
       createdAt: typeof saved.createdAt === 'number' ? saved.createdAt : Date.now(),
       character: characterById(saved.character).id,
-      unlockedCharacters: Array.isArray(saved.unlockedCharacters)
-        ? [...new Set(['vex' as CharacterId, ...saved.unlockedCharacters.filter(
-            (c): c is CharacterId => c === 'vex' || c === 'nina' || c === 'rafa' || c === 'iara')])]
-        : ['vex'],
+      unlockedCharacters: ['nina', 'vex'] as CharacterId[], // v37: só Aurora/Atlas
       pass: sanitizePass(saved.pass),
       gameMode: 'br', csMatches: 0, csWins: 0, csKills: 0, trainingBest30: 0, trainingBest60: 0,
       unlockedWeaponSkins: ['padrao'], weaponSkins: {},
       unlockedVehicleSkins: ['padrao'], vehicleSkin: 'padrao',
-      unlockedOutfits: ['padrao'], outfit: 'padrao', disabledOutfits: [],
+      unlockedOutfits: ['padrao'], outfit: 'padrao', mainOutfitEquipped: true, wardrobe: { ...DEFAULT_WARDROBE }, disabledOutfits: [],
       disabledWeaponSkins: [], disabledVehicleSkins: [],
       unlockedBackpacks: ['padrao'], backpack: 'padrao', disabledBackpacks: [],
       csMap: 'aleatorio', brMap: 'bermuda', events: emptyEventsState(),
@@ -339,7 +339,7 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
     profile.csKills = clamp(saved.csKills, 0, 9_999_999, 0);
     profile.trainingBest30 = clamp(saved.trainingBest30, 0, 9_999_999, 0);
     profile.trainingBest60 = clamp(saved.trainingBest60, 0, 9_999_999, 0);
-    if (!profile.unlockedCharacters.includes(profile.character)) profile.character = 'vex';
+    profile.character = migrateCharacterId(profile.character);
     // Parte 5: migração sem perda (perfis antigos ganham os campos novos)
     profile.unlockedWeaponSkins = sanitizeIdList(saved.unlockedWeaponSkins, WEAPON_SKINS.map((x) => x.id));
     profile.weaponSkins = {};
@@ -356,6 +356,9 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
     profile.unlockedOutfits = sanitizeIdList(saved.unlockedOutfits, OUTFITS.map((x) => x.id));
     profile.outfit = profile.unlockedOutfits.includes(String(saved.outfit))
       ? outfitById(saved.outfit).id : 'padrao';
+    profile.mainOutfitEquipped =
+      (saved as Partial<Profile>).mainOutfitEquipped !== false;
+    profile.wardrobe = sanitizeWardrobe((saved as Partial<Profile>).wardrobe);
     profile.disabledOutfits = sanitizeIdList(
       (saved as Partial<Profile>).disabledOutfits, OUTFITS.map((x) => x.id))
       .filter((id) => id !== 'padrao');
@@ -425,13 +428,13 @@ export function loadOrCreateProfile(nicknameWanted: string): Profile {
     claimedMissions: [],
     friends: [],
     createdAt: Date.now(),
-    character: 'vex',
-    unlockedCharacters: ['vex'],
+    character: 'nina',
+    unlockedCharacters: ['nina', 'vex'],
     pass: emptyPassState(),
     gameMode: 'br', csMatches: 0, csWins: 0, csKills: 0, trainingBest30: 0, trainingBest60: 0,
     unlockedWeaponSkins: ['padrao'], weaponSkins: {},
     unlockedVehicleSkins: ['padrao'], vehicleSkin: 'padrao',
-    unlockedOutfits: ['padrao'], outfit: 'padrao', disabledOutfits: [],
+    unlockedOutfits: ['padrao'], outfit: 'padrao', mainOutfitEquipped: true, wardrobe: { ...DEFAULT_WARDROBE }, disabledOutfits: [],
       disabledWeaponSkins: [], disabledVehicleSkins: [],
       unlockedBackpacks: ['padrao'], backpack: 'padrao', disabledBackpacks: [],
     csMap: 'aleatorio', brMap: 'bermuda', events: emptyEventsState(),

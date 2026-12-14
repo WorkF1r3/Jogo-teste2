@@ -92,15 +92,17 @@ export function stepStanceBlend(
 /** Frequência da passada pela velocidade real, sem patinar os pés. */
 export function gaitFrequency(speedMps: number, stance: StanceId = 'stand'): number {
   const speed = Math.max(0, speedMps);
-  if (stance === 'prone') return 2.2 + speed * 1.15;
-  if (stance === 'crouch') return 4.6 + speed * 1.05;
-  return 5.2 + speed * 0.82;
+  if (stance === 'prone') return 2.0 + speed * 1.05;
+  if (stance === 'crouch') return 4.2 + speed * 0.95;
+  // cadência de gente correndo: sobe com a velocidade sem virar
+  // passinhos de robô nem passada gigante que patina
+  return 4.6 + speed * 0.78;
 }
 export function strideAmplitude(speedMps: number, stance: StanceId = 'stand'): number {
   const speed = Math.max(0, speedMps);
-  if (stance === 'prone') return Math.min(0.52, 0.18 + speed * 0.16);
-  if (stance === 'crouch') return Math.min(0.62, 0.2 + speed * 0.11);
-  return Math.min(0.92, 0.24 + speed * 0.075);
+  if (stance === 'prone') return Math.min(0.46, 0.16 + speed * 0.14);
+  if (stance === 'crouch') return Math.min(0.54, 0.18 + speed * 0.1);
+  return Math.min(0.78, 0.2 + speed * 0.062);
 }
 
 /** Inclinação lateral ao virar/andar de lado e para frente ao correr. */
@@ -138,4 +140,6 @@ export interface PoseOptions {
   seated?: boolean;
   /** distância punho->apoio da arma (m), p/ mão esquerda alcançar */
   weaponReach?: number;
+  /** false = sem arma nas mãos (lobby/idle): braços relaxados balançam */
+  holdingWeapon?: boolean;
 }

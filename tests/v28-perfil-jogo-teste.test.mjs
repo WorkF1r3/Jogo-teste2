@@ -71,8 +71,8 @@ test('ranking, patente e estatísticas reais visíveis como no repo', () => {
 test('personagem sem skin: roupa padrão, capacete loot e mochilas realistas equipáveis', () => {
   // v34: outfit não é mais equipável — roupa padrão fixa, sem catálogo de skins
   assert.doesNotMatch(profile, /data-profile-outfit/, 'sem seletor de roupa/skin no perfil');
-  assert.match(profile, /Roupa padrão atual: top\/camiseta branca, shorts bege, cinto preto e tênis preto/);
-  assert.match(profile, /Capacete nível 1\/2\/3 é loot da partida/);
+  assert.match(profile, /Guarda-roupa/);
+  assert.match(profile, /wardrobe-toggle/);
   // mochilas realistas nv1/2/3 continuam equipáveis pelo perfil
   assert.match(profile, /Mochilas realistas — toque para equipar/);
   assert.match(profile, /BACKPACKS\.filter\(\(b\) => p\.unlockedBackpacks\.includes\(b\.id\)\)/);
@@ -92,11 +92,11 @@ test('landscape sem corte e identidade v34', () => {
   assert.match(css, /@media \(max-height:400px\)[\s\S]*\.pf-card \{ width:372px/);
   assert.match(css, /@media \(max-width:900px\) \{ \.pf-stage \{ display:none/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="41"/);
-  assert.match(manifest, /android:versionName="36\.0-personagem-hud-colisao"/);
+  assert.match(manifest, /android:versionCode="42"/);
+  assert.match(manifest, /android:versionName="37\.0-arma-mao-direita-personagem"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v36\.0 · Personagem Limpo, HUD e Colisão/);
-  assert.match(read('package.json'), /36\.0\.0-personagem-hud-colisao/);
+  assert.match(main, /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
+  assert.match(read('package.json'), /37\.0\.0-arma-mao-direita-personagem/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

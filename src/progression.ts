@@ -1,7 +1,7 @@
 // Parte 3: personagens originais selecionáveis + passe de missões.
 // Lógica pura e testável em Node; o perfil salvo fica em store.ts.
 
-export type CharacterId = 'vex' | 'nina' | 'rafa' | 'iara';
+export type CharacterId = 'nina' | 'vex';
 
 export interface CharacterDef {
   id: CharacterId;
@@ -11,60 +11,51 @@ export interface CharacterDef {
   abilityName: string;
   abilityDesc: string;
   priceCoins: number; // 0 = grátis
-  // habilidade passiva real na partida
-  speedMult: number; // multiplicador de corrida/caminhada
-  healMult: number; // multiplicador de cura do kit médico
-  startShield: number; // escudo ao pousar
-  reloadMult: number; // multiplicador do tempo de recarga (<1 = mais rápido)
-  // visual
+  speedMult: number;
+  healMult: number;
+  startShield: number;
+  reloadMult: number;
   skin: number;
   hair: number;
-  hairStyle: 'dj' | 'ponytail' | 'cap' | 'antenna';
-  // Parte 6: habilidade ATIVA com botão e recarga (só a Iara, por enquanto)
+  hairStyle: 'bun' | 'short';
   activeAbility?: { id: 'pulse'; name: string; icon: string; cooldown: number; duration: number; radius: number };
   pants: number;
   css: string;
-  gender: 'f' | 'm'; // modelo 3D adulto feminino/masculino
+  gender: 'f' | 'm';
 }
 
+/** v37: só os dois primeiros personagens — feminina e masculino da
+ *  referência, corpo-base p/ trocar a roupa principal. Personagens
+ *  antigos removidos; mais personagens vêm depois. */
 export const CHARACTERS: CharacterDef[] = [
   {
-    id: 'vex', name: 'Vex', title: 'DJ da Tempestade', icon: '🎧',
-    abilityName: 'Ritmo Acelerado',
-    abilityDesc: 'Recarrega as armas 20% mais rápido.',
+    id: 'nina', name: 'Aurora', title: 'Primeira Sobrevivente', icon: '🌅',
+    abilityName: 'Base da Ilha',
+    abilityDesc: 'Personagem feminina inicial. Roupa principal equipável no guarda-roupa.',
     priceCoins: 0,
-    speedMult: 1, healMult: 1, startShield: 0, reloadMult: 0.8,
-    skin: 0xc98a5e, hair: 0x1d1526, hairStyle: 'dj', pants: 0x232733, css: '#7c3aed', gender: 'm',
-  },
-  {
-    id: 'nina', name: 'Nina Névoa', title: 'Corredora da Maré', icon: '🌊',
-    abilityName: 'Passo da Maré',
-    abilityDesc: 'Corre e anda 9% mais rápido e cura 40% mais com o kit.',
-    priceCoins: 0, // feminina grátis: referência do Erick
-    speedMult: 1.09, healMult: 1.4, startShield: 0, reloadMult: 1,
-    skin: 0x8d5a3b, hair: 0x0e7490, hairStyle: 'ponytail', pants: 0x164e63, css: '#0891b2', gender: 'f',
-  },
-  {
-    id: 'rafa', name: 'Rafa Rocha', title: 'Muralha da Ilha', icon: '🪨',
-    abilityName: 'Pele de Rocha',
-    abilityDesc: 'Começa a partida com 50 de escudo.',
-    priceCoins: 1500,
-    speedMult: 0.98, healMult: 1, startShield: 50, reloadMult: 1,
-    skin: 0xe8b48c, hair: 0x3f2d20, hairStyle: 'cap', pants: 0x3f3f46, css: '#b45309', gender: 'm',
-  },
-  {
-    id: 'iara', name: 'Iara Sonda', title: 'Olhos da Ilha', icon: '📡',
-    abilityName: 'Pulso Sonda',
-    abilityDesc: 'Habilidade ativa: toque em 📡 e revele rivais a até 90m no minimapa por 6s. Recarga de 35s.',
-    priceCoins: 1800,
     speedMult: 1, healMult: 1, startShield: 0, reloadMult: 1,
-    skin: 0x7a4a2b, hair: 0x111827, hairStyle: 'antenna', pants: 0x1e3a5f, css: '#0ea5e9', gender: 'f',
-    activeAbility: { id: 'pulse', name: 'Pulso Sonda', icon: '📡', cooldown: 35, duration: 6, radius: 90 },
+    skin: 0xd9a37e, hair: 0x2a1c12, hairStyle: 'bun', pants: 0xc9b18c,
+    css: '#b45309', gender: 'f',
+  },
+  {
+    id: 'vex', name: 'Atlas', title: 'Primeiro Sobrevivente', icon: '🧭',
+    abilityName: 'Base da Ilha',
+    abilityDesc: 'Personagem masculino inicial. Roupa principal equipável no guarda-roupa.',
+    priceCoins: 0,
+    speedMult: 1, healMult: 1, startShield: 0, reloadMult: 1,
+    skin: 0xc98a5e, hair: 0x1d1526, hairStyle: 'short', pants: 0xc9b18c,
+    css: '#334155', gender: 'm',
   },
 ];
 
+/** Saves/online antigos: Iara->Aurora, Rafa->Atlas. */
 export function characterById(id: string | undefined): CharacterDef {
+  if (id === 'iara') return CHARACTERS[0];
+  if (id === 'rafa') return CHARACTERS[1];
   return CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[0];
+}
+export function migrateCharacterId(id: string | undefined): CharacterId {
+  return characterById(id).id;
 }
 
 /* ---------------- Passe de missões ---------------- */
@@ -142,7 +133,7 @@ export const MISSIONS: MissionDef[] = [
   // Parte 6: Ranqueada + habilidade ativa
   { id: 'd-ranked', period: 'daily', icon: '🏆', title: 'Jogar 1 partida Ranqueada', goal: 1, rewardCoins: 300, rewardGems: 10, passXp: 35 },
   { id: 'w-ranked', period: 'weekly', icon: '🏆', title: 'Jogar 5 partidas Ranqueadas', goal: 5, rewardCoins: 900, rewardGems: 40, passXp: 90 },
-  { id: 'd-pulse', period: 'daily', icon: '📡', title: 'Usar o Pulso Sonda 2 vezes (Iara)', goal: 2, rewardCoins: 250, rewardGems: 0, passXp: 30 },
+  { id: 'd-pulse', period: 'daily', icon: '🧊', title: 'Eliminar 2 rivais em qualquer modo', goal: 2, rewardCoins: 250, rewardGems: 0, passXp: 30 },
   // Parte 7: Noite dos Infectados
   { id: 'd-zombie-waves', period: 'daily', icon: '🧟', title: 'Sobreviver a 5 ondas de infectados', goal: 5, rewardCoins: 350, rewardGems: 10, passXp: 40 },
   { id: 'd-zombie-kills', period: 'daily', icon: '🌙', title: 'Eliminar 30 infectados', goal: 30, rewardCoins: 350, rewardGems: 0, passXp: 40 },
@@ -246,7 +237,7 @@ export function applyMatchToPass(
   add('w-headshots', stats.headshots ?? 0);
   add('d-ranked', stats.rankedMatches ?? 0);
   add('w-ranked', stats.rankedMatches ?? 0);
-  add('d-pulse', stats.abilityUses ?? 0);
+  add('d-pulse', result.kills);
   add('d-zombie-waves', stats.zombieWaves ?? 0);
   add('w-zombie-waves', stats.zombieWaves ?? 0);
   add('d-zombie-kills', stats.zombieKills ?? 0);

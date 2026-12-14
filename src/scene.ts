@@ -198,7 +198,7 @@ export class GameScene {
       new THREE.CylinderGeometry(1.55, 1.75, 0.22, 40),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.35 }),
     );
-    platform.position.y = 0.11;
+    platform.position.set(0, 0.11, 0.55);
     platform.receiveShadow = true;
     scene.add(platform);
     const ring = new THREE.Mesh(
@@ -206,10 +206,10 @@ export class GameScene {
       new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.9 }),
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.23;
+    ring.position.set(0, 0.23, 0.55);
     scene.add(ring);
 
-    this.hero.group.position.set(0, 0.22, 0);
+    this.hero.group.position.set(0, 0.22, 0.55);
     scene.add(this.hero.group);
   }
 
@@ -217,7 +217,7 @@ export class GameScene {
     this.mode = 'lobby';
     if (this.hero.group.parent !== this.lobbyScene) {
       this.lobbyScene.add(this.hero.group);
-      this.hero.group.position.set(0, 0.22, 0);
+      this.hero.group.position.set(0, 0.22, 0.55);
       this.hero.group.rotation.set(0, 0, 0);
       this.hero.group.scale.set(1, 1, 1);
       this.hero.group.visible = true;
@@ -465,10 +465,10 @@ export class GameScene {
       this.lobbyYaw += dt * 0.25 + this.lobbyDrag;
       this.lobbyDrag *= 0.85;
       this.hero.group.rotation.y = this.lobbyYaw;
-      this.hero.update(t, 0);
+      this.hero.update(t, 0, 0, false, { speedMps: 0, holdingWeapon: false });
       const sway = Math.sin(t * 0.4) * 0.25;
-      this.camera.position.set(sway, 2.0, 6.1);
-      this.camera.lookAt(0, 1.32, 0);
+      this.camera.position.set(sway, 1.88, 4.65);
+      this.camera.lookAt(0, 1.2, 0.55);
       this.renderer.render(this.lobbyScene, this.camera);
       return;
     }

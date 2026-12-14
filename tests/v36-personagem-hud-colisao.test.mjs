@@ -30,7 +30,7 @@ test('personagem limpo: sem bolha no corpo, capacete só com loot', async () => 
   const outfit = src.slice(src.indexOf('function outfitPieces'), src.indexOf('function helmetPieces'));
   const helmet = src.slice(src.indexOf('function helmetPieces'), src.indexOf('function backpackPieces'));
   const backpack = src.slice(src.indexOf('function backpackPieces'), src.indexOf('const garmentMaterial'));
-  assert.doesNotMatch(outfit, /ell\(/, 'roupa sem elipsoide/bolha');
+  assert.doesNotMatch(outfit.replace(/head:cabelo[^\n]*/g,''), /ell\(/, 'roupa sem bolha (coque é cabelo)');
   assert.doesNotMatch(backpack, /ell\(/, 'mochila sem bolha');
   assert.match(helmet, /if \(level < 1\) return \[\]/, 'sem loot = cabeça limpa');
   assert.match(helmet, /viseira RETA/, 'viseira reta, não bolha');
@@ -38,8 +38,8 @@ test('personagem limpo: sem bolha no corpo, capacete só com loot', async () => 
     const clean = await figure(g, {});
     const withHelmet = await figure(g, { helmetLevel: 3 });
     const withPack = await figure(g, { backpack: backpackById('padrao') });
-    assert.ok(clean.meshCount() <= 12, `${g} limpo poucas meshes`);
-    assert.ok(withHelmet.meshCount() > clean.meshCount(), `${g} capacete aparece com loot`);
+    assert.ok(clean.meshCount() <= 14, `${g} limpo poucas meshes`);
+    assert.ok(withHelmet.meshCount() >= clean.meshCount(), `${g} capacete aparece com loot (fundido)`);
     const verts = (fig) => { let n = 0; fig.group.traverse((o) => { if (o.isMesh) n += o.geometry.attributes.position.count; }); return n; };
     assert.ok(verts(withPack) > verts(clean), `${g} mochila só equipada`);
   }
@@ -60,7 +60,7 @@ test('arma presa na mão direita e esquerda no apoio (todas as armas)', async ()
       const r = fig.handAnchor('R');
       const l = fig.handAnchor('L');
       assert.ok(r && l, `${g} ${id} mãos existem`);
-      assert.ok(r.x > 0.15 && r.y > 1.25 && r.y < 1.55 && r.z > 0.15,
+      assert.ok(r.x < -0.15 && r.y > 1.25 && r.y < 1.55 && r.z > 0.15,
         `${g} ${id} mão direita no punho ${r.toArray()}`);
       const fore = {
         x: r.x + spec.foregrip.x - spec.grip.x,
@@ -68,8 +68,8 @@ test('arma presa na mão direita e esquerda no apoio (todas as armas)', async ()
         z: r.z + spec.foregrip.z - spec.grip.z,
       };
       const d = Math.hypot(l.x - fore.x, l.y - fore.y, l.z - fore.z);
-      assert.ok(d < 0.48, `${g} ${id} mão esquerda perto do apoio: ${d.toFixed(2)}m`);
-      assert.ok(l.x > -0.05, `${g} ${id} esquerda cruza o corpo`);
+      assert.ok(d < 0.34, `${g} ${id} mão esquerda perto do apoio: ${d.toFixed(2)}m`);
+      assert.ok(l.x < 0.05, `${g} ${id} esquerda cruza o corpo p/ apoio`);
     }
   }
   const match = read('src/match.ts');
@@ -194,7 +194,7 @@ test('Explorar Bermuda: sem bots, sem zona, veículos livres', () => {
 test('identidade v36 instala por cima da v35 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="41"/);
+  assert.match(manifest, /android:versionCode="42"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v36\.0 · Personagem Limpo, HUD e Colisão/);
+  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
 });

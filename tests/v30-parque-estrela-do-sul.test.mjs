@@ -58,8 +58,8 @@ test('parque ligado no jogo: local nomeado, loot, veículos, tirolesa, lançador
   assert.ok(Math.hypot(408 - bermuda.center.x, 346 - bermuda.center.z) < bermuda.zoneRadius,
     'parque dentro da zona inicial');
   const main = read('src/main.ts');
-  assert.match(main, /PARQUE/, 'nome no minimapa');
-  assert.match(main, /maxX: 545/, 'minimapa com a ilha maior');
+  assert.match(main, /🎡/, 'parque no minimapa quando perto');
+  assert.match(main, /zoom local: ~200m/, 'minimapa zoom local (v37)');
   const match = read('src/match.ts');
   // v34: zona fecha dentro dos bounds do mapa único (Bermuda), parque incluído
   assert.equal(BR_MAPS.length, 1, 'sem seleção de mapa: só Bermuda');
@@ -145,11 +145,11 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="41"/);
-  assert.match(manifest, /android:versionName="36\.0-personagem-hud-colisao"/);
+  assert.match(manifest, /android:versionCode="42"/);
+  assert.match(manifest, /android:versionName="37\.0-arma-mao-direita-personagem"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v36\.0 · Personagem Limpo, HUD e Colisão/);
-  assert.match(read('package.json'), /36\.0\.0-personagem-hud-colisao/);
+  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
+  assert.match(read('package.json'), /37\.0\.0-arma-mao-direita-personagem/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');

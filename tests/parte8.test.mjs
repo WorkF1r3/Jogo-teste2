@@ -118,9 +118,9 @@ test('protocolo: mensagens válidas passam, inválidas são rejeitadas e limitad
   }));
   assert.equal(hello.type, 'hello');
   assert.ok(!hello.name.includes('<'), 'nome sanitizado');
-  assert.equal(hello.character, 'vex', 'personagem desconhecido vira vex');
+  assert.equal(hello.character, 'nina', 'personagem desconhecido vira Aurora');
   assert.equal(hello.jacket, 4, 'jaqueta limitada');
-  assert.equal(hello.outfit, 'padrao', 'skin de roupa antiga não entra no online');
+  assert.equal(hello.outfit, 'principal', 'skin antiga vira roupa principal');
   assert.equal(hello.backpack, 'padrao', 'mochila fantasia antiga não entra no online');
   assert.deepEqual(hello.weaponSkins, {}, 'skin de arma antiga é descartada');
   // Mochila realista válida passa; roupa continua sempre a padrão.
@@ -131,7 +131,7 @@ test('protocolo: mensagens válidas passam, inválidas são rejeitadas e limitad
     weaponSkins: { pistola: 'padrao' },
   }));
   assert.equal(helloMochila.backpack, 'mochila-nv3');
-  assert.equal(helloMochila.outfit, 'padrao');
+  assert.equal(helloMochila.outfit, 'principal');
   assert.deepEqual(helloMochila.weaponSkins, {});
 
   assert.equal(parseGuestMessage('não é json'), null);
