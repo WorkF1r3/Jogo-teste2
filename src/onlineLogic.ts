@@ -188,7 +188,7 @@ export function sanitizeInput(raw: unknown): RemoteInput | null {
     moveX: clampNum(r.moveX, -1, 1, 0),
     moveY: clampNum(r.moveY, -1, 1, 0),
     yaw: clampNum(r.yaw, -Math.PI * 2, Math.PI * 2, 0),
-    pitch: clampNum(r.pitch, -0.55, 1.2, 0.22),
+    pitch: clampNum(r.pitch, -1.05, 1.15, 0.22), // v42: mesmo teto da mira local
     firing: r.firing === true,
     sprint: r.sprint === true,
     scoped: r.scoped === true,

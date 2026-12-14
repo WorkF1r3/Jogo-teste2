@@ -156,7 +156,7 @@ test('atropelamento: dano por velocidade e caixa do veículo', () => {
 test('mira converge p/ centro da tela (sem sair paralela ao ombro)', () => {
   const src = read('src/match.ts');
   assert.match(src, /private aimRay\(\)/);
-  assert.match(src, /camera\.getWorldDirection/);
+  assert.match(src, /aimDirection\(\)/, 'v42: direção imediata do dedo, sem esperar câmera');
   assert.match(src, /const ray = this\.aimRay\(\)/);
   assert.doesNotMatch(src, /const origin = this\.host\.camera\.position\.clone\(\);\n    let baseDir = this\.aimDirection/);
 });
@@ -197,7 +197,7 @@ test('Explorar Bermuda: sem bots, sem zona, veículos livres', () => {
 test('identidade v36 instala por cima da v35 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="46"/);
+  assert.match(manifest, /android:versionCode="47"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v41\.0 · Mira, Movimentação e Barrinha de Armas/);
+  assert.match(read('src/main.ts'), /v42\.0 · Mira Suave/);
 });

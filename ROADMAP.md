@@ -422,3 +422,21 @@ testes. Não testado no Ace 2 Pro.
   troca por toque/1-2-3/roda do mouse.
 - APK v41, versionCode 46, mesmo package/assinatura, 276 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v42 (mira suave)
+- Causa provável da mira ruim: assistência puxava a mira a cada
+  pointermove (a 120Hz virava grude/tremedeira), câmera perseguia a
+  posição com atraso (tiro atrás do dedo), teto de pitch de só 31°
+  pra cima (subir capa batia no teto) e recálculo de alvo/paredes
+  a cada evento de toque.
+- Agora: magnetismo por dt (não por evento): atirando gruda forte
+  no peito (cone 6° no padrão 70, taxa 13/s), arrastar pra cima no
+  botão de atirar transfere o grude pra cabeça (16/s) sem soltar e
+  sem puxar de volta; freio do arrasto com cache 30Hz, câmera sem
+  perseguição, tiro na direção imediata do dedo,
+  pitch até 60° pra cima/66° pra baixo, sensibilidade linear
+  24°/100px (ADS 85%, 2x 62%, 4x 45%, 8x 32%), arrastar no botão
+  de atirar com vertical +18%, eventos coalescidos do toque,
+  dispersão/recuo menores e recuperação mais rápida.
+- APK v42, versionCode 47, mesmo package/assinatura, 287 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

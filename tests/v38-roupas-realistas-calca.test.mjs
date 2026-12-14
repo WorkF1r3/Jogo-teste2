@@ -158,9 +158,9 @@ test('cores grátis e base vestida continuam; FPS/draw calls sob controle', asyn
 
 test('versão v38 e identidade de instalação', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="46"/);
-  assert.match(manifest, /41.0-mira-movimentacao-armas/);
+  assert.match(manifest, /versionCode="47"/);
+  assert.match(manifest, /42.0-mira-suave/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('src/main.ts'), /v41\.0/);
+  assert.match(read('src/main.ts'), /v42\.0/);
 });

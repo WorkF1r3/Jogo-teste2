@@ -33,6 +33,7 @@ import {
   aimAssistCone, aimAssistSlowdown, applyAimAssist, angleBetween, lookSensitivity,
   shotSpread, recoilAfterShot, recoilRecovered, bloomAfterShot, bloomRecovered,
   lookSensitivityForMode, sensitivityModeFor, isDeepWater, swimStep,
+  AIM_PITCH_MIN, AIM_PITCH_MAX,
   SWIM_SPEED, SWIM_SPRINT_SPEED, OXYGEN_MAX,
   damageAtDistance, helmetHeadshotReduction, helmetLevelOfKind, makeRng, resultPlacement, rollLootKind, rollWeapon,
   vestDamageReduction, vestLevelOfKind, vestShieldOfLevel,
@@ -525,6 +526,15 @@ export class Match {
   private scoped = false;
   private recoil = 0;
   private bloom = 0;
+  // v42: cache do freio da assistência (recalcular alvo+paredes a cada
+  // pointermove a 120Hz travava o dedo; 30Hz basta pro freio)
+  private assistSlowCacheAt = -1;
+  private assistSlowCache = 1;
+  // v42b: magnetismo peito->cabeça. Arrastar pra cima no botão de
+  // atirar registra intenção de capa; enquanto vale, o magnetismo
+  // mira a cabeça e nunca puxa de volta pro peito.
+  private headIntentUntil = -1;
+  private lastDragUpAt = -10;
   private drawLeft = 0;
   private sprintingNow = false;
   private facing = 0;
@@ -1768,8 +1778,13 @@ export class Match {
   }
   setPaused(v: boolean): void { this.paused = v; this.firing = false; }
 
-  look(dx: number, dy: number): void {
+  look(dx: number, dy: number, opts: { fireDrag?: boolean } = {}): void {
     if (this.phase === 'ended' || this.paused) return;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    // v42: teto por evento contra salto do toque (pointer que pula
+    // dezenas de px num frame só); arrasto rápido a 120Hz fica abaixo.
+    dx = clamp(dx, -140, 140);
+    dy = clamp(dy, -140, 140);
     const s = this.host.getSettings();
     // v32: pré-jogo olha a cabine; no voo arrastar gira a câmera
     // externa 360° ao redor do avião, com a sensibilidade das configs
@@ -1791,30 +1806,30 @@ export class Match {
     }
     const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
     let sens = lookSensitivityForMode(s, sensitivityModeFor(this.scoped, zoom));
-    // Mira que gruda: primeiro desacelera perto do alvo, aplica o
-    // arrasto do dedo e só então puxa um pouco para o alvo já na nova
-    // posição. Antes puxava antes do arrasto e brigava com o dedo.
-    const before = s.aimAssist > 0 ? this.bestAimTarget() : null;
-    if (before) sens *= aimAssistSlowdown(s.aimAssist, before.angle);
+    // v42: assistência SEM puxão por evento. Antes cada pointermove
+    // puxava a mira pro alvo (a 120Hz virava grude/tremedeira e
+    // dependia da taxa da tela). Agora só um freio leve enquanto
+    // atira/mira — o grude do tiro continua no applyAimAssist.
+    if (s.aimAssist > 0 && this.phase === 'ground' && (this.firing || this.scoped)) {
+      if (this.time - this.assistSlowCacheAt >= 1 / 30) {
+        this.assistSlowCacheAt = this.time;
+        const target = this.bestAimTarget();
+        this.assistSlowCache = target
+          ? aimAssistSlowdown(s.aimAssist, target.angle) : 1;
+      }
+      sens *= this.assistSlowCache;
+    }
+    // Arrastar no botão de atirar: vertical um pouco mais viva pra
+    // subir capa sem precisar arrastar a tela inteira.
+    if (opts.fireDrag && dy < -1.5) {
+      this.headIntentUntil = this.time + 0.45;
+      this.lastDragUpAt = this.time;
+    }
+    const vSens = sens * (opts.fireDrag ? 1.18 : 1);
     this.yaw -= dx * sens;
     const pitchLim = this.phase === 'falling' || this.phase === 'chute'
-      ? [-1.25, 1.35] : [-0.55, 1.2];
-    this.pitch = clamp(this.pitch + dy * sens, pitchLim[0], pitchLim[1]);
-    if (s.aimAssist > 0 && this.phase === 'ground') {
-      const target = this.bestAimTarget();
-      if (target) {
-        const a = s.aimAssist / 100;
-        const strength = this.firing ? 0.11 : this.scoped ? 0.045 : 0.02;
-        const pull = a * strength * Math.min(1, Math.hypot(dx, dy) / 70);
-        let dyaw = target.yawTo - this.yaw;
-        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-        this.yaw += dyaw * pull;
-        this.pitch = clamp(
-          this.pitch + (target.pitchTo - this.pitch) * pull,
-          pitchLim[0], pitchLim[1]);
-      }
-    }
+      ? [-1.25, 1.35] : [AIM_PITCH_MIN, AIM_PITCH_MAX];
+    this.pitch = clamp(this.pitch + dy * vSens, pitchLim[0], pitchLim[1]);
   }
 
   jumpFromPlane(): void {
@@ -1923,7 +1938,8 @@ export class Match {
     this.host.hero.playAction('punch');
     this.scoped = false;
     this.host.sfx('tone', 'punch');
-    const { origin, dir } = this.aimRay();
+    const origin = this.headPos(); // soco mede da cabeça, não da câmera
+    const dir = this.aimDirection();
     let best: Bot | null = null; let bestDist = 2.7;
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy') continue;
@@ -2132,18 +2148,14 @@ export class Match {
    *  ombro e errava a mira/crosshair, batendo na parede do lado). */
   private aimRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
     const head = this.headPos();
-    const camDir = new THREE.Vector3();
-    this.host.camera.getWorldDirection(camDir);
-    // câmera ainda não posicionada neste frame (transição/teste): usa yaw/pitch
-    if (camDir.lengthSq() < 0.5
-      || this.host.camera.position.distanceTo(head) > 14
-      || camDir.angleTo(this.aimDirection()) > 0.25) {
+    // v42: direção IMEDIATA do yaw/pitch (sem esperar a câmera, que
+    // perseguia a posição com atraso e fazia o tiro sair atrás do
+    // dedo), origem na câmera pra passar pelo centro da tela sem o
+    // desvio lateral do ombro. Câmera longe (transição/teste): cabeça.
+    if (this.host.camera.position.distanceTo(head) > 14) {
       return { origin: head, dir: this.aimDirection() };
     }
-    // Tiro sai pelo centro exato da tela/crosshair. Antes a origem era
-    // a cabeça e o ponto era 90m à frente: de perto havia paralaxe e
-    // o tiro passava ao lado de onde a mira estava.
-    return { origin: this.host.camera.position.clone(), dir: camDir.normalize() };
+    return { origin: this.host.camera.position.clone(), dir: this.aimDirection() };
   }
 
   private headPos(): THREE.Vector3 {
@@ -2152,13 +2164,13 @@ export class Match {
   }
 
   /** Melhor alvo inimigo dentro/near do cone da mira que gruda. */
-  private bestAimTarget(): { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3 } | null {
+  private bestAimTarget(): { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3; chest: THREE.Vector3; head: THREE.Vector3; useHead: boolean } | null {
     if (this.phase !== 'ground') return null;
     const s = this.host.getSettings();
     const cone = Math.max(aimAssistCone(s.aimAssist), 0.001);
     const origin = this.headPos();
     const dir = this.aimDirection();
-    let best: { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3 } | null = null;
+    let best: { bot: Bot; angle: number; yawTo: number; pitchTo: number; point: THREE.Vector3; chest: THREE.Vector3; head: THREE.Vector3; useHead: boolean } | null = null;
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
       const scale = bot.group.scale.x;
@@ -2170,10 +2182,11 @@ export class Match {
       const chestAngle = angleBetween(dir as Vec3Like, toChest as Vec3Like);
       const headAngle = angleBetween(
         dir as Vec3Like, head.clone().sub(origin) as Vec3Like);
-      // Arrastar para cima/subir capa: se a mira já está perto da
-      // cabeça, a assistência favorece a cabeça em vez de puxar de
-      // volta para o peito.
-      const useHead = headAngle < chestAngle * 1.18;
+      // Magnetismo gruda no PEITO; arrastar pra cima (intenção de
+      // capa) ou mira já perto da cabeça transfere pra CABEÇA, sem
+      // puxar de volta pra baixo.
+      const useHead = this.time <= this.headIntentUntil
+        || headAngle < chestAngle * 1.3;
       const point = useHead ? head : chest;
       const angle = useHead ? headAngle : chestAngle;
       if (angle > cone * 1.7) continue;
@@ -2182,7 +2195,7 @@ export class Match {
         const to = point.clone().sub(origin);
         const yawTo = Math.atan2(-to.x, -to.z);
         const pitchTo = Math.asin(clamp(-to.y / Math.max(1, to.length()), -1, 1));
-        best = { bot, angle, yawTo, pitchTo, point };
+        best = { bot, angle, yawTo, pitchTo, point, chest, head, useHead };
       }
     }
     return best;
@@ -3242,6 +3255,43 @@ export class Match {
     this.followCamera(9, 3.6, dt);
   }
 
+  /**
+   * Magnetismo estilo FF2019 (original): atirando, a mira gruda no
+   * peito do inimigo no cone; arrastar pra cima no botão de atirar
+   * transfere o grude pra cabeça sem soltar e sem puxar de volta.
+   * Por dt (não por evento de toque): mesma sensação a 60/90/120Hz.
+   */
+  private applyAimMagnetism(dt: number): void {
+    if (!this.firing || this.phase !== 'ground' || this.driving
+      || this.ziplineRide || this.playerDowned || this.hp <= 0) return;
+    const assist = this.host.getSettings().aimAssist;
+    if (assist <= 0) return;
+    const target = this.bestAimTarget();
+    if (!target) return;
+    const point = target.useHead ? target.head : target.chest;
+    // Alinha pelo centro da tela: direção da câmera até o ponto.
+    const head = this.headPos();
+    const cam = this.host.camera.position;
+    const origin = cam.distanceTo(head) <= 14 ? cam : head;
+    const to = point.clone().sub(origin);
+    const len = Math.max(0.001, to.length());
+    const yawTo = Math.atan2(-to.x, -to.z);
+    const pitchTo = Math.asin(clamp(-to.y / len, -1, 1));
+    // Forte no peito, ainda mais firme na capa; exponencial por dt.
+    const rate = (assist / 100) * (target.useHead ? 16 : 13);
+    const k = 1 - Math.exp(-rate * Math.max(0, dt));
+    let dyaw = yawTo - this.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.yaw += dyaw * k;
+    // Nunca puxa pra baixo contra o arrasto pra cima recente.
+    const draggingUp = this.time - this.lastDragUpAt < 0.25;
+    if (!(draggingUp && pitchTo > this.pitch)) {
+      this.pitch = clamp(
+        this.pitch + (pitchTo - this.pitch) * k, AIM_PITCH_MIN, AIM_PITCH_MAX);
+    }
+  }
+
   private updateGroundPlayer(dt: number, t: number): void {
     if (this.gameMode === 'zombies' && this.playerDowned) {
       const a = t * 0.35;
@@ -3267,6 +3317,7 @@ export class Match {
     this.punchLeft = Math.max(0, this.punchLeft - dt);
     const wasDrawing = this.drawLeft > 0;
     this.drawLeft = Math.max(0, this.drawLeft - dt);
+    this.applyAimMagnetism(dt);
     if (this.firing) this.tryFire(wasDrawing && this.drawLeft <= 0);
     if (this.reloadLeft > 0) {
       this.reloadLeft -= dt;
@@ -3481,9 +3532,9 @@ export class Match {
       : Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
     const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
-    this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
+    this.host.camera.position.copy(clearCam); // v42: sem perseguição/atraso
     const lookTarget = this.playerPos.clone()
-      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55 + this.recoil * camDist, 0))
+      .add(new THREE.Vector3(0, headH + bob * 0.55 + this.recoil * camDist, 0))
       .add(shoulder);
     this.host.camera.lookAt(lookTarget);
   }
@@ -3494,7 +3545,7 @@ export class Match {
     const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58 + sprintK * 3.5;
     const cam = this.host.camera;
     if (Math.abs(cam.fov - target) > 0.1) {
-      cam.fov = lerp(cam.fov, target, Math.min(1, dt * 10));
+      cam.fov = lerp(cam.fov, target, Math.min(1, dt * 16)); // v42: zoom sem nadar
       cam.updateProjectionMatrix();
     }
   }
@@ -7020,6 +7071,18 @@ export class Match {
       -Math.sin(human.pitch),
       -Math.cos(yaw) * Math.cos(human.pitch),
     ).normalize();
+    // v42: converge pro centro da tela do convidado (câmera atrás do
+    // ombro direito dele), sem sair paralelo ao lado da mira.
+    {
+      const camDist = human.scoped ? 2.55 : 5.9;
+      const shoulderK = human.scoped ? 0.42 : 0.78;
+      const camApprox = origin.clone().add(new THREE.Vector3(
+        Math.sin(yaw) * Math.cos(human.pitch) * camDist + Math.cos(yaw) * shoulderK,
+        Math.sin(human.pitch) * camDist,
+        Math.cos(yaw) * Math.cos(human.pitch) * camDist - Math.sin(yaw) * shoulderK));
+      const converge = camApprox.addScaledVector(dir, 45);
+      dir = converge.sub(origin).normalize();
+    }
 
     if (!slot) {
       // soco
@@ -7932,6 +7995,8 @@ export class Match {
   /** Convidado: interpolação das entidades + previsão/câmera locais. */
   private mirrorUpdate(dt: number, t: number): void {
     this.recoil = recoilRecovered(this.recoil, dt);
+    // magnetismo local do convidado (mesma sensação do anfitrião)
+    if (this.phase === 'ground') this.applyAimMagnetism(dt);
     this.bloom = bloomRecovered(this.bloom, dt);
     this.drawLeft = Math.max(0, this.drawLeft - dt);
     const lerpK = Math.min(1, dt * 12);
@@ -8179,9 +8244,9 @@ export class Match {
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
     const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
-    this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
+    this.host.camera.position.copy(clearCam); // v42: sem perseguição/atraso
     const lookTarget = this.playerPos.clone()
-      .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55 + this.recoil * camDist, 0))
+      .add(new THREE.Vector3(0, headH + bob * 0.55 + this.recoil * camDist, 0))
       .add(shoulder);
     this.host.camera.lookAt(lookTarget);
     this.updateCameraFov(dt);

@@ -77,11 +77,11 @@ test('conta sem botão morto e landscape sem corte', () => {
 
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="46"/);
-  assert.match(manifest, /android:versionName="41.0-mira-movimentacao-armas"/);
+  assert.match(manifest, /android:versionCode="47"/);
+  assert.match(manifest, /android:versionName="42.0-mira-suave"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v41\.0 · Mira, Movimentação e Barrinha de Armas/);
-  assert.match(read('package.json'), /41.0.0-mira-movimentacao-armas/);
+  assert.match(main, /v42\.0 · Mira Suave/);
+  assert.match(read('package.json'), /42.0.0-mira-suave/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

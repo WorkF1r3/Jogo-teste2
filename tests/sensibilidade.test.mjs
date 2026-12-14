@@ -64,7 +64,7 @@ test('sensibilidade: faixa ampla e proporcional (10% bem lento, 300% bem rápido
 });
 
 test('sensibilidade: mirando (ADS) gira mais devagar, mas o ajuste continua valendo', () => {
-  assert.ok(Math.abs(lookSensitivity(100, true) / lookSensitivity(100, false) - 0.45) < 1e-9);
+  assert.ok(Math.abs(lookSensitivity(100, true) / lookSensitivity(100, false) - 0.55) < 1e-9);
   assert.ok(Math.abs(lookSensitivity(300, true) / lookSensitivity(10, true) - 30) < 1e-9,
     'no ADS, 300% continua 30x o 10%');
 });
@@ -84,7 +84,7 @@ test('partida: mesmo arrastar gira proporcional à sensibilidade, sem reiniciar'
   match.toggleScope();
   assert.equal(match.isScoped, true);
   const scoped = dragYaw(match, settings, 100);
-  assert.ok(Math.abs(scoped / mid - 0.78) < 1e-6, 'mira de ferro gira 78% do livre (v41: menos pesada)');
+  assert.ok(Math.abs(scoped / mid - 0.85) < 1e-6, 'mira de ferro gira 85% do livre (v42: menos pesada)');
 });
 
 test('sensibilidade persiste ao fechar/abrir (localStorage)', () => {

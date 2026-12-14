@@ -80,8 +80,8 @@ test('sensibilidade por modo: livre > ADS > 2x > 4x > 8x, sem ficar pesada', () 
   const s4 = lookSensitivityForMode({ sensitivityScope4: 100 }, 'scope4');
   const s8 = lookSensitivityForMode({ sensitivityScope8: 100 }, 'scope8');
   assert.ok(free > ads && ads > s2 && s2 > s4 && s4 > s8);
-  assert.ok(Math.abs(ads / free - 0.78) < 1e-9);
-  assert.ok(Math.abs(s8 / free - 0.30) < 1e-9);
+  assert.ok(Math.abs(ads / free - 0.85) < 1e-9);
+  assert.ok(Math.abs(s8 / free - 0.32) < 1e-9);
 });
 
 test('dispersão dinâmica: parado/agachado/mirando fecha; correr/pular/rajada abre', () => {
@@ -96,7 +96,7 @@ test('dispersão dinâmica: parado/agachado/mirando fecha; correr/pular/rajada a
   assert.ok(jumping > running);
   assert.ok(crouched < still);
   assert.ok(scoped < still * 0.25);
-  assert.ok(burst > still * 1.6);
+  assert.ok(burst > still * 1.45, "v42: rajada abre menos");
 });
 
 test('recuo por arma com teto e recuperação; bloom sobe e desce', () => {
@@ -104,7 +104,7 @@ test('recuo por arma com teto e recuperação; bloom sobe e desce', () => {
   assert.ok(WEAPONS.pistola.drawTime < WEAPONS.sniper.drawTime, 'pistola saca mais rápido');
   let recoil = 0;
   for (let i = 0; i < 30; i++) recoil = recoilAfterShot(recoil, WEAPONS.rifle);
-  assert.ok(recoil <= 0.052 + 1e-9, 'rajada longa não joga a mira pro céu');
+  assert.ok(recoil <= 0.042 + 1e-9, 'rajada longa não joga a mira pro céu');
   assert.ok(recoilRecovered(recoil, 0.25) < recoil * 0.25, 'recupera rápido ao soltar');
   const bloom = bloomAfterShot(0, WEAPONS.rifle);
   assert.ok(bloom > 0 && bloomRecovered(bloom, 0.5) < bloom * 0.2);
@@ -168,10 +168,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e infinito melee', () => {
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="46"/);
-  assert.match(manifest, /android:versionName="41.0-mira-movimentacao-armas"/);
+  assert.match(manifest, /android:versionCode="47"/);
+  assert.match(manifest, /android:versionName="42.0-mira-suave"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /41.0.0-mira-movimentacao-armas/);
-  assert.match(read('src/main.ts'), /v41\.0 · Mira, Movimentação e Barrinha de Armas/);
+  assert.match(read('package.json'), /42.0.0-mira-suave/);
+  assert.match(read('src/main.ts'), /v42\.0 · Mira Suave/);
 });

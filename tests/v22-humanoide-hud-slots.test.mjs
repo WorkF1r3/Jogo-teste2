@@ -126,7 +126,7 @@ test('três slots em cima: primária, secundária e corpo a corpo trocam', () =>
 test('atirar arrastando pra cima sobe a mira pra capa e continua atirando', () => {
   const main = read('src/main.ts');
   assert.match(main, /fireBtnEl\.setPointerCapture/, 'captura o dedo no botão fixo');
-  assert.match(main, /match\.look\(e\.clientX - fx, e\.clientY - fy\)/, 'arrastar move a mira');
+  assert.match(main, /match\.look\(ev\.clientX - fx, ev\.clientY - fy, \{ fireDrag: true \}\)/, 'arrastar move a mira');
   assert.doesNotMatch(main, /bindPress\('fire-btn'/, 'sem pointerleave soltando o tiro');
 
   const match = makeMatch();

@@ -29,57 +29,57 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     // Arma inicial fraca do Battle Royale: cai com ela, 120 munições no
     // total (20 no pente + 100 de reserva), sem munição infinita.
     id: 'mini-uzi', name: 'Mini Uzi', icon: '🔫', damage: 9, pellets: 1,
-    fireInterval: 0.075, magazine: 20, reloadTime: 1.25, range: 85, spread: 0.038,
+    fireInterval: 0.075, magazine: 20, reloadTime: 1.25, range: 85, spread: 0.030,
     headshotMult: 1.5, auto: true,
-    recoil: 0.01, drawTime: 0.16, zoomFov: 45, color: 0x23272c, length: 0.46,
+    recoil: 0.0075, drawTime: 0.16, zoomFov: 45, color: 0x23272c, length: 0.46,
   },
   pistola: {
     id: 'pistola', name: 'Pistola P9', icon: '🔫', damage: 16, pellets: 1,
-    fireInterval: 0.28, magazine: 12, reloadTime: 1.1, range: 90, spread: 0.02,
+    fireInterval: 0.28, magazine: 12, reloadTime: 1.1, range: 90, spread: 0.016,
     headshotMult: 1.8, auto: false,
-    recoil: 0.014, drawTime: 0.14, zoomFov: 44, color: 0x2b3036, length: 0.22,
+    recoil: 0.010, drawTime: 0.14, zoomFov: 44, color: 0x2b3036, length: 0.22,
   },
   xm8: {
     id: 'xm8', name: 'XM8', icon: '🎯', damage: 18, pellets: 1,
-    fireInterval: 0.105, magazine: 30, reloadTime: 1.6, range: 185, spread: 0.014,
+    fireInterval: 0.105, magazine: 30, reloadTime: 1.6, range: 185, spread: 0.011,
     headshotMult: 2.0, auto: true,
-    recoil: 0.011, drawTime: 0.24, zoomFov: 40, color: 0x3f4448, length: 0.84,
+    recoil: 0.0085, drawTime: 0.24, zoomFov: 40, color: 0x3f4448, length: 0.84,
   },
   rifle: {
     id: 'rifle', name: 'Rifle Tempestade', icon: '🎯', damage: 19, pellets: 1,
-    fireInterval: 0.115, magazine: 30, reloadTime: 1.7, range: 190, spread: 0.016,
+    fireInterval: 0.115, magazine: 30, reloadTime: 1.7, range: 190, spread: 0.013,
     headshotMult: 2.0, auto: true,
-    recoil: 0.013, drawTime: 0.26, zoomFov: 40, color: 0x2e343a, length: 0.92,
+    recoil: 0.010, drawTime: 0.26, zoomFov: 40, color: 0x2e343a, length: 0.92,
   },
   smg: {
     id: 'smg', name: 'SMG Vespa', icon: '🐝', damage: 13, pellets: 1,
-    fireInterval: 0.07, magazine: 36, reloadTime: 1.4, range: 110, spread: 0.03,
+    fireInterval: 0.07, magazine: 36, reloadTime: 1.4, range: 110, spread: 0.024,
     headshotMult: 1.7, auto: true,
-    recoil: 0.01, drawTime: 0.18, zoomFov: 44, color: 0x2b3036, length: 0.62,
+    recoil: 0.0075, drawTime: 0.18, zoomFov: 44, color: 0x2b3036, length: 0.62,
   },
   mp5: {
     id: 'mp5', name: 'MP5', icon: '🐝', damage: 14, pellets: 1,
-    fireInterval: 0.075, magazine: 32, reloadTime: 1.35, range: 120, spread: 0.026,
+    fireInterval: 0.075, magazine: 32, reloadTime: 1.35, range: 120, spread: 0.021,
     headshotMult: 1.7, auto: true,
-    recoil: 0.009, drawTime: 0.18, zoomFov: 44, color: 0x23272c, length: 0.68,
+    recoil: 0.007, drawTime: 0.18, zoomFov: 44, color: 0x23272c, length: 0.68,
   },
   mp40: {
     id: 'mp40', name: 'MP40', icon: '⚙️', damage: 17, pellets: 1,
-    fireInterval: 0.115, magazine: 32, reloadTime: 1.55, range: 105, spread: 0.032,
+    fireInterval: 0.115, magazine: 32, reloadTime: 1.55, range: 105, spread: 0.026,
     headshotMult: 1.75, auto: true,
-    recoil: 0.012, drawTime: 0.2, zoomFov: 45, color: 0x2b2f33, length: 0.83,
+    recoil: 0.009, drawTime: 0.2, zoomFov: 45, color: 0x2b2f33, length: 0.83,
   },
   escopeta: {
     id: 'escopeta', name: 'Escopeta Trovão', icon: '💥', damage: 11, pellets: 7,
-    fireInterval: 0.85, magazine: 6, reloadTime: 2.3, range: 42, spread: 0.055,
+    fireInterval: 0.85, magazine: 6, reloadTime: 2.3, range: 42, spread: 0.048,
     headshotMult: 1.5, auto: false,
-    recoil: 0.034, drawTime: 0.3, zoomFov: 46, color: 0x33383d, length: 0.92,
+    recoil: 0.027, drawTime: 0.3, zoomFov: 46, color: 0x33383d, length: 0.92,
   },
   sniper: {
     id: 'sniper', name: 'Sniper Falcão', icon: '🦅', damage: 78, pellets: 1,
-    fireInterval: 1.45, magazine: 5, reloadTime: 2.6, range: 380, spread: 0.002,
+    fireInterval: 1.45, magazine: 5, reloadTime: 2.6, range: 380, spread: 0.0015,
     headshotMult: 2.2, auto: false,
-    recoil: 0.042, drawTime: 0.38, zoomFov: 24, color: 0x2f3a33, length: 1.18,
+    recoil: 0.034, drawTime: 0.38, zoomFov: 24, color: 0x2f3a33, length: 1.18,
   },
 };
 
@@ -183,6 +183,13 @@ export function explosionDamage(distance: number): number {
 export const SENSITIVITY_MIN = 10;
 export const SENSITIVITY_MAX = 300;
 export const SENSITIVITY_DEFAULT = 100;
+/** v42: base um pouco menor que os 0,0046 da v41 (26° a cada 100px
+ *  tremia no dedo); 0,0042 = 24°/100px, linear e previsível. */
+export const AIM_BASE_SENSITIVITY = 0.0042;
+/** pitch: negativo mira pra cima. Antes o teto era -0,55 (31° pra
+ *  cima) e 1,2 pra baixo — subir capa batia no teto. Agora 60°/66°. */
+export const AIM_PITCH_MIN = -1.05;
+export const AIM_PITCH_MAX = 1.15;
 
 export function clampSensitivity(value: number): number {
   if (!Number.isFinite(value)) return SENSITIVITY_DEFAULT;
@@ -191,7 +198,7 @@ export function clampSensitivity(value: number): number {
 
 /** Radianos de rotação da câmera por pixel arrastado. */
 export function lookSensitivity(sensitivity: number, scoped = false): number {
-  return (clampSensitivity(sensitivity) / 100) * 0.0046 * (scoped ? 0.45 : 1);
+  return (clampSensitivity(sensitivity) / 100) * AIM_BASE_SENSITIVITY * (scoped ? 0.55 : 1);
 }
 
 /* Sensibilidade separada por modo de mira, como nos BR mobile (FF2019):
@@ -208,7 +215,7 @@ export interface SensitivitySettings {
   sensitivityScope8?: number;
 }
 export const SENSITIVITY_MODE_FACTOR: Record<SensitivityMode, number> = {
-  free: 1, ads: 0.78, scope2: 0.58, scope4: 0.42, scope8: 0.30,
+  free: 1, ads: 0.85, scope2: 0.62, scope4: 0.45, scope8: 0.32,
 };
 export function sensitivityModeFor(scoped: boolean, scopeZoomValue: number): SensitivityMode {
   if (!scoped) return 'free';
@@ -223,7 +230,7 @@ export function lookSensitivityForMode(s: SensitivitySettings, mode: Sensitivity
     : mode === 'scope2' ? s.sensitivityScope2 ?? s.sensitivity
     : mode === 'scope4' ? s.sensitivityScope4 ?? s.sensitivity
     : s.sensitivityScope8 ?? s.sensitivity;
-  return (clampSensitivity(raw) / 100) * 0.0046 * SENSITIVITY_MODE_FACTOR[mode];
+  return (clampSensitivity(raw) / 100) * AIM_BASE_SENSITIVITY * SENSITIVITY_MODE_FACTOR[mode];
 }
 
 /* ---------------- Nadar / mergulhar ----------------
@@ -289,12 +296,12 @@ export function swimStep(
  */
 export function aimAssistCone(assist: number): number {
   const a = Math.max(0, Math.min(100, assist)) / 100;
-  return a * 0.16; // até ~9,2° com 100%
+  return a * 0.15; // até ~8,6° com 100% (6° no padrão 70): gruda no peito
 }
 
 export function aimAssistSnap(assist: number): number {
   const a = Math.max(0, Math.min(100, assist)) / 100;
-  return a * 0.88;
+  return a * 0.92;
 }
 
 /** Fator de velocidade do arrasto da câmera (1 = normal, menor = gruda). */
@@ -303,7 +310,7 @@ export function aimAssistSlowdown(assist: number, angleToTarget: number): number
   if (cone <= 0 || angleToTarget >= cone) return 1;
   const a = Math.max(0, Math.min(100, assist)) / 100;
   const proximity = 1 - angleToTarget / cone; // 0 na borda, 1 no centro
-  return 1 - 0.62 * a * (0.35 + 0.65 * proximity);
+  return 1 - 0.5 * a * (0.3 + 0.7 * proximity); // freio firme perto do alvo
 }
 
 export function normalize(v: Vec3Like): Vec3Like {
@@ -333,8 +340,10 @@ export function applyAimAssist(
   const cone = aimAssistCone(assist);
   if (cone <= 0 || angle > cone || angle < 1e-6) return { dir, stuck: false, angle };
   // Perto da borda do cone gruda menos; perto do centro, gruda forte.
-  const edge = 1 - (angle / cone) * 0.45;
-  const snap = Math.min(1, aimAssistSnap(assist) * edge + 0.12 * (assist / 100));
+  // v42: sem piso fixo — o +0,12 antigo fazia o tiro pular ao entrar
+  // no cone, sensação de puxão.
+  const edge = 1 - (angle / cone) * 0.35;
+  const snap = Math.min(1, aimAssistSnap(assist) * edge);
   const blended = normalize({
     x: dir.x + (target.x - dir.x) * snap,
     y: dir.y + (target.y - dir.y) * snap,
@@ -362,29 +371,29 @@ export interface ShotSpreadOptions {
  */
 export function shotSpread(def: WeaponDef, opts: ShotSpreadOptions = {}): number {
   const speed = Math.max(0, opts.speedMps ?? 0);
-  let mult = 1 + Math.min(1.15, speed / 7) * 0.72;
-  if (opts.airborne) mult *= 1.65;
+  let mult = 1 + Math.min(1.15, speed / 7) * 0.55;
+  if (opts.airborne) mult *= 1.45;
   if (opts.stance === 'crouch') mult *= 0.68;
   if (opts.stance === 'prone') mult *= 0.48;
   if (opts.scoped) mult *= (opts.scopeZoom ?? 0) >= 2 ? 0.16 : 0.30;
-  mult *= 1 + Math.max(0, Math.min(1, opts.bloom ?? 0)) * 0.85;
+  mult *= 1 + Math.max(0, Math.min(1, opts.bloom ?? 0)) * 0.55;
   mult *= Math.max(0.2, Math.min(1.5, opts.attachmentSpreadMult ?? 1));
   if (opts.assistStuck) {
-    mult *= 1 - 0.55 * (Math.max(0, Math.min(100, opts.assist ?? 0)) / 100);
+    mult *= 1 - 0.45 * (Math.max(0, Math.min(100, opts.assist ?? 0)) / 100);
   }
   return def.spread * mult;
 }
 
 /** Recuo acumulado tem teto por arma; recuperar é exponencial e rápido. */
 export function recoilAfterShot(current: number, def: WeaponDef, attachmentMult = 1): number {
-  const cap = def.id === 'sniper' || def.id === 'escopeta' ? 0.075 : 0.052;
+  const cap = def.id === 'sniper' || def.id === 'escopeta' ? 0.06 : 0.042;
   return Math.min(cap, Math.max(0, current) + def.recoil * Math.max(0.2, attachmentMult));
 }
 export function recoilRecovered(current: number, dt: number): number {
-  return Math.max(0, current) * Math.exp(-7.5 * Math.max(0, dt));
+  return Math.max(0, current) * Math.exp(-9 * Math.max(0, dt));
 }
 export function bloomAfterShot(current: number, def: WeaponDef): number {
-  const gain = def.auto ? 0.16 : 0.30;
+  const gain = def.auto ? 0.12 : 0.24;
   return Math.min(1, Math.max(0, current) + gain);
 }
 export function bloomRecovered(current: number, dt: number): number {

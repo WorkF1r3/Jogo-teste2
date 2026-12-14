@@ -231,8 +231,8 @@ test('mapa grande: abrir, marcar ponto, zoom, equipe/rota/zona', () => {
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="46"/);
+  assert.match(manifest, /android:versionCode="47"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v41\.0 · Mira, Movimentação e Barrinha de Armas/);
-  assert.match(read('package.json'), /41.0.0-mira-movimentacao-armas/);
+  assert.match(read('src/main.ts'), /v42\.0 · Mira Suave/);
+  assert.match(read('package.json'), /42.0.0-mira-suave/);
 });

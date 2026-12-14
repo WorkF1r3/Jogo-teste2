@@ -44,7 +44,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v41.0 · Mira, Movimentação e Barrinha de Armas';
+const VERSION = 'v42.0 · Mira Suave';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -3853,9 +3853,14 @@ function showMatchHud(): void {
     fireBtnEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== fireId) return;
       e.preventDefault();
-      // arrastar pra cima (dy negativo) sobe a mira; botão fica parado
-      match.look(e.clientX - fx, e.clientY - fy);
-      fx = e.clientX; fy = e.clientY;
+      // v42: eventos coalescidos do toque a 120Hz, sem perder caminho
+      const evs = typeof e.getCoalescedEvents === 'function'
+        ? e.getCoalescedEvents() : [e];
+      for (const ev of evs.length ? evs : [e]) {
+        // arrastar pra cima (dy negativo) sobe a mira; botão fica parado
+        match.look(ev.clientX - fx, ev.clientY - fy, { fireDrag: true });
+        fx = ev.clientX; fy = ev.clientY;
+      }
     });
     const fireEnd = (e: PointerEvent): void => {
       if (e.pointerId !== fireId) return;
@@ -3962,8 +3967,12 @@ function showMatchHud(): void {
   });
   hud.addEventListener('pointermove', (e) => {
     if (e.pointerId !== lookId) return;
-    match.look(e.clientX - lx, e.clientY - ly);
-    lx = e.clientX; ly = e.clientY;
+    const evs = typeof e.getCoalescedEvents === 'function'
+      ? e.getCoalescedEvents() : [e];
+    for (const ev of evs.length ? evs : [e]) {
+      match.look(ev.clientX - lx, ev.clientY - ly);
+      lx = ev.clientX; ly = ev.clientY;
+    }
   });
   const lookEnd = (e: PointerEvent): void => { if (e.pointerId === lookId) lookId = null; };
   hud.addEventListener('pointerup', lookEnd);
