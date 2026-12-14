@@ -1246,3 +1246,25 @@ button { font-family: inherit; cursor: pointer; }
   .cfg-presets button { padding:7px 8px; }
 }
 @media (max-width:640px) { .cfg-grid2, .cfg-grid3 { grid-template-columns:1fr; } .cfg-presets { grid-template-columns:repeat(2,1fr); } }
+
+/* ===== v33: controles de voo do helicóptero ===== */
+.heli-controls { position: absolute; right: 118px; bottom: 118px; display: flex;
+  flex-direction: column; gap: 10px; align-items: center; pointer-events: auto; z-index: 6; }
+.match-hud.mirror .heli-controls { right: auto; left: 118px; }
+.heli-btn { width: 72px; height: 72px; border-radius: 50%; border: 2px solid rgba(250,204,21,.95);
+  background: rgba(69,26,3,.58); color: #fff; font-size: 26px; font-weight: 900;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  touch-action: none; user-select: none; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+.heli-btn small { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+.heli-btn.up { background: rgba(22,101,52,.62); border-color: rgba(74,222,128,.95); }
+.heli-btn.down { background: rgba(124,45,18,.62); border-color: rgba(251,146,60,.95); }
+.heli-btn:active { filter: brightness(1.45); transform: scale(.94); }
+.heli-alt { min-width: 112px; text-align: center; padding: 5px 8px; border-radius: 999px;
+  background: rgba(12,20,32,.82); border: 1.5px solid rgba(250,204,21,.75);
+  color: #fff; font-size: 12px; font-weight: 800; }
+@media (max-height: 430px) {
+  .heli-controls { right: 104px; bottom: 92px; gap: 7px; }
+  .match-hud.mirror .heli-controls { right: auto; left: 104px; }
+  .heli-btn { width: 58px; height: 58px; font-size: 21px; }
+  .heli-alt { min-width: 96px; font-size: 11px; }
+}

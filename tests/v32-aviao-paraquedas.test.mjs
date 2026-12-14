@@ -46,7 +46,7 @@ test('avião detalhado por fora: fuselagem, vidro, hélices, rampa, luzes, pouco
   const names = [];
   plane.group.traverse((o) => { if (o.name) names.push(o.name); });
   const flightSrc = read('src/flight.ts');
-  for (const name of ['AviaoFuselagem', 'AviaoNariz', 'AviaoCabineVidro', 'AviaoJanela',
+  for (const name of ['AviaoFuselagem', 'AviaoCabineVidro', 'AviaoJanela',
     'AviaoAsa', 'AviaoWinglet', 'AviaoMotor', 'AviaoHelice', 'AviaoLeme',
     'AviaoRampaSalto', 'AviaoLuzSaltoVerde', 'AviaoLuzVermelha', 'AviaoLuzVerde',
     'AviaoBeacon', 'AviaoTremCarenagem']) {
@@ -182,11 +182,11 @@ test('sensibilidade das configurações manda no arrastar do voo', () => {
   assert.match(read('src/audio.ts'), /planeEngine/, 'som do motor só no voo');
 });
 
-test('identidade v32 instala por cima preservando progresso', () => {
+test('identidade v33 instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="37"/);
-  assert.match(manifest, /android:versionName="32\.0-aviao-paraquedas"/);
+  assert.match(manifest, /android:versionCode="38"/);
+  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v32\.0 · Avião e Paraquedas/);
+  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
 });

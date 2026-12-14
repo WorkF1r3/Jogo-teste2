@@ -1,4 +1,4 @@
-// v32: avião de salto detalhado (visto por fora, sobre o mapa) e
+// v33: avião de salto afilado/enflechado (visto por fora, sobre o mapa) e
 // paraquedas em formato real. Modelos originais gerados por código,
 // sem asset/nome de terceiro. Poucos meshes: estático fundido por
 // material, só hélices e luzes animam.
@@ -52,6 +52,97 @@ function liveryTexture(): THREE.Texture | null {
   } catch { return null; }
 }
 
+
+/**
+ * v33: fuselagem por estações (anéis elípticos de raio variável).
+ * Nariz em ogiva afilada, meio largo, cauda subindo e afinando —
+ * nada de cilindro reto com esfera na ponta nem bloco retangular.
+ * stations: [z, raioX, raioY, centroY]
+ */
+function taperedFuselage(
+  stations: Array<[number, number, number, number]>, material: THREE.Material,
+  radialSegs = 24,
+): THREE.Mesh {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const [z, rx, ry, cy] of stations) {
+    for (let i = 0; i <= radialSegs; i++) {
+      const a = (i / radialSegs) * Math.PI * 2;
+      const sin = Math.sin(a);
+      // barriga levemente achatada, dorso arredondado
+      const yScale = sin < 0 ? 0.88 : 1;
+      positions.push(Math.cos(a) * rx, cy + sin * ry * yScale, z);
+    }
+  }
+  const ring = radialSegs + 1;
+  for (let sIdx = 0; sIdx < stations.length - 1; sIdx++) {
+    for (let i = 0; i < radialSegs; i++) {
+      const a = sIdx * ring + i;
+      const b = a + ring;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Asa enflechada e afilada de verdade: planta trapezoidal (raiz larga,
+ * ponta estreita e recuada), extrudada fina com diedro leve.
+ * side=+1 direita, -1 esquerda. Coordenadas locais do avião (+Z frente).
+ */
+function sweptWing(
+  side: 1 | -1, rootX: number, tipX: number,
+  rootLeadZ: number, rootTrailZ: number, tipLeadZ: number, tipTrailZ: number,
+  thickness: number, y: number, dihedral: number, material: THREE.Material,
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  // planta no plano X/Z desenhada em (x, z); rotateX(+90°) deita a
+  // extrusão mantendo +Z na frente do avião (nariz)
+  shape.moveTo(side * rootX, rootLeadZ);
+  shape.lineTo(side * tipX, tipLeadZ);
+  shape.lineTo(side * tipX, tipTrailZ);
+  shape.lineTo(side * rootX, rootTrailZ);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness, bevelEnabled: true, bevelThickness: 0.07,
+    bevelSize: 0.09, bevelSegments: 1,
+  });
+  geo.rotateX(Math.PI / 2); // planta no XZ (z do desenho = z do avião), espessura vira -Y
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.y = y + thickness / 2;
+  mesh.rotation.z = side * dihedral;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/** Leme vertical enflechado: bordo de ataque inclinado, topo afilado. */
+function sweptFin(
+  baseLeadZ: number, baseTrailZ: number, topLeadZ: number, topTrailZ: number,
+  baseY: number, topY: number, thickness: number, material: THREE.Material,
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  shape.moveTo(baseLeadZ, baseY);
+  shape.lineTo(topLeadZ, topY);
+  shape.lineTo(topTrailZ, topY);
+  shape.lineTo(baseTrailZ, baseY);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness, bevelEnabled: true, bevelThickness: 0.05,
+    bevelSize: 0.06, bevelSegments: 1,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.rotation.y = -Math.PI / 2; // plano do desenho (z,y) -> mundo (z,y), espessura em X
+  mesh.position.x = thickness / 2;
+  mesh.castShadow = true;
+  return mesh;
+}
+
 export interface JumpPlane {
   group: THREE.Group;
   update(t: number, dt: number): void;
@@ -69,9 +160,9 @@ export interface JumpPlane {
 export function buildJumpPlane(): JumpPlane {
   const group = new THREE.Group();
   group.name = 'AviaoSalto';
-  const paint = std(0xe8edf2, 0.38, 0.22);       // branco perolado
-  const belly = std(0x9fb2c3, 0.5, 0.25);        // barriga cinza-azulada
-  const accent = std(0xb91c1c, 0.42, 0.2);       // vermelho da marca
+  const paint = std(0xe8edf2, 0.38, 0.22);
+  const belly = std(0x9fb2c3, 0.5, 0.25);
+  const accent = std(0xb91c1c, 0.42, 0.2);
   const dark = std(0x27313c, 0.55, 0.35);
   const metal = std(0x6b7a89, 0.35, 0.65);
   const glass = new THREE.MeshStandardMaterial({
@@ -79,100 +170,139 @@ export function buildJumpPlane(): JumpPlane {
     transparent: true, opacity: 0.62,
   });
 
-  // fuselagem: cilindro principal + nariz arredondado + cauda afilada
-  cyl(group, 'AviaoFuselagem', 2.35, 2.35, 27, paint, 0, 0, 0, Math.PI / 2, 28);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(2.35, 28, 18), paint);
-  nose.name = 'AviaoNariz';
-  nose.scale.set(1, 0.96, 1.75);
-  nose.position.z = 13.4;
-  nose.castShadow = true;
-  group.add(nose);
-  // cauda sobe e afina (formato de cargueiro com rampa)
-  const tailCone = cyl(group, 'AviaoCaudaAfilada', 1.15, 2.3, 8.5, paint, 0, 0.85, -16.6, Math.PI / 2 - 0.24, 24);
-  tailCone.rotation.x = Math.PI / 2 - 0.24;
-  // barriga e faixa da pintura
-  box(group, 'AviaoBarriga', 3.4, 1.1, 24, belly, 0, -1.95, 0.5);
+  // v33: fuselagem alongada e afilada por estações — nariz em ogiva
+  // (ponta suave, não esfera), cabine larga no meio, cauda subindo e
+  // afinando até a rampa. Sem cilindro reto nem bloco retangular.
+  const fuselage = taperedFuselage([
+    [19.2, 0.12, 0.14, -0.35],  // ponta do nariz
+    [18.4, 0.85, 0.95, -0.28],
+    [17.0, 1.55, 1.7, -0.12],
+    [15.2, 2.05, 2.12, 0.05],   // cabine de comando
+    [12.5, 2.32, 2.34, 0.12],
+    [6.0, 2.42, 2.42, 0.14],    // seção larga dos passageiros
+    [-2.0, 2.42, 2.42, 0.14],
+    [-8.0, 2.34, 2.36, 0.22],
+    [-12.5, 2.08, 2.1, 0.55],   // começa a subir p/ a rampa
+    [-16.0, 1.62, 1.72, 1.05],
+    [-18.6, 1.18, 1.34, 1.5],
+    [-20.0, 0.72, 0.95, 1.78],  // cone de cauda afilado
+  ], paint, 26);
+  fuselage.name = 'AviaoFuselagem';
+  group.add(fuselage);
+  // dorso/carenagem superior suave sobre a asa (sem caixa)
+  const dorsal = taperedFuselage([
+    [7.5, 0.5, 0.35, 2.28], [4.5, 1.55, 0.62, 2.42],
+    [0.5, 1.7, 0.66, 2.44], [-3.5, 1.2, 0.5, 2.36], [-6.0, 0.45, 0.3, 2.24],
+  ], paint, 18);
+  dorsal.name = 'AviaoCarenagemAsa';
+  group.add(dorsal);
+  // barriga afilada (carenagem ventral, não caixa)
+  const ventral = taperedFuselage([
+    [13.5, 0.7, 0.5, -1.85], [9.0, 1.55, 0.78, -2.02],
+    [0.0, 1.7, 0.82, -2.04], [-8.0, 1.35, 0.7, -1.82], [-12.0, 0.7, 0.45, -1.35],
+  ], belly, 18);
+  ventral.name = 'AviaoBarriga';
+  group.add(ventral);
+  // faixas da pintura acompanhando a lateral (finas e inclinadas)
   for (const sx of [-1, 1]) {
-    box(group, 'AviaoFaixa', 0.14, 0.85, 25.5, accent, sx * 2.32, -0.55, 0.4);
-    box(group, 'AviaoFaixaFina', 0.14, 0.22, 25.5, std(0xf59e0b, 0.45, 0.2), sx * 2.33, 0.05, 0.4);
+    box(group, 'AviaoFaixa', 0.1, 0.72, 21, accent, sx * 2.4, -0.62, 1.2, 0, 0, sx * 0.06);
+    box(group, 'AviaoFaixaFina', 0.1, 0.2, 21, std(0xf59e0b, 0.45, 0.2), sx * 2.41, -0.08, 1.2, 0, 0, sx * 0.06);
   }
-  // letreiro dos dois lados
   const livery = liveryTexture();
   for (const sx of [-1, 1]) {
     if (livery) {
       const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(13, 1.6),
+        new THREE.PlaneGeometry(12, 1.5),
         new THREE.MeshStandardMaterial({
           map: livery, transparent: true, roughness: 0.45, metalness: 0.1,
           polygonOffset: true, polygonOffsetFactor: -2,
         }),
       );
       sign.name = 'AviaoLetreiroErickStudios';
-      sign.position.set(sx * 2.4, 0.95, 4.6);
+      sign.position.set(sx * 2.46, 0.95, 4.8);
       sign.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
       group.add(sign);
     } else {
-      box(group, 'AviaoLetreiroErickStudios', 0.12, 0.9, 11, accent, sx * 2.36, 0.95, 4.6);
+      box(group, 'AviaoLetreiroErickStudios', 0.1, 0.85, 10.5, accent, sx * 2.42, 0.95, 4.8);
     }
   }
-  // cabine de vidro (para-brisa em painéis) + janelas redondas da lateral
+  // para-brisa inclinado seguindo a ogiva do nariz + janelas laterais
   for (const sx of [-1, 1]) {
-    box(group, 'AviaoCabineVidro', 1.55, 1.15, 0.16, glass, sx * 0.95, 1.35, 16.15, -0.42, sx * 0.5, 0);
-    box(group, 'AviaoCabineVidroLateral', 0.16, 1.0, 2.4, glass, sx * 2.05, 1.3, 14.6, 0, 0, sx * -0.18);
+    box(group, 'AviaoCabineVidro', 1.35, 1.05, 0.14, glass, sx * 0.82, 1.28, 16.7, -0.58, sx * 0.46, 0);
+    box(group, 'AviaoCabineVidroLateral', 0.14, 0.92, 2.2, glass, sx * 1.98, 1.22, 15.0, 0, 0, sx * -0.16);
   }
-  box(group, 'AviaoCabineMoldura', 0.28, 1.3, 0.2, dark, 0, 1.35, 16.35, -0.42);
+  box(group, 'AviaoCabineMoldura', 0.24, 1.2, 0.18, dark, 0, 1.3, 17.05, -0.58);
   for (const sx of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
-      const win = cyl(group, 'AviaoJanela', 0.34, 0.34, 0.14, glass,
-        sx * 2.36, 0.55, 10.5 - i * 2.15, 0, 14);
+      const z = 10.8 - i * 2.05;
+      const taper = z < -7 ? 0.22 : 0;
+      const win = cyl(group, 'AviaoJanela', 0.32, 0.32, 0.12, glass,
+        sx * (2.43 - taper), 0.58, z, 0, 14);
       win.rotation.z = Math.PI / 2;
     }
-    // porta lateral de salto fechada + maçaneta
-    box(group, 'AviaoPortaSalto', 0.14, 2.5, 1.5, belly, sx * 2.34, -0.35, -9.8);
-    box(group, 'AviaoPortaMoldura', 0.16, 0.18, 1.5, accent, sx * 2.35, 0.95, -9.8);
+    box(group, 'AviaoPortaSalto', 0.12, 2.35, 1.4, belly, sx * 2.3, -0.3, -9.6);
+    box(group, 'AviaoPortaMoldura', 0.14, 0.16, 1.4, accent, sx * 2.31, 0.92, -9.6);
   }
 
-  // asa alta varrida com pontas levantadas (winglet), flaps e ailerons
-  for (const sx of [-1, 1]) {
-    const wing = box(group, 'AviaoAsa', 17.5, 0.42, 4.6, paint, sx * 9.6, 1.95, 2.2, 0, sx * -0.1, sx * 0.045);
-    wing.castShadow = true;
-    box(group, 'AviaoWinglet', 0.3, 2.1, 2.6, accent, sx * 18.2, 2.9, 0.9, 0, sx * -0.1, sx * 0.22);
-    box(group, 'AviaoFlap', 7.5, 0.22, 1.15, belly, sx * 5.6, 1.72, -0.55, 0.16, sx * -0.1, sx * 0.045);
-    box(group, 'AviaoAileron', 6.4, 0.2, 1.0, belly, sx * 14.4, 2.05, -0.35, -0.1, sx * -0.1, sx * 0.045);
-    box(group, 'AviaoFaixaAsa', 16.8, 0.46, 0.8, accent, sx * 9.6, 1.96, 3.9, 0, sx * -0.1, sx * 0.045);
+  // v33: asas enflechadas e afiladas (raiz larga, ponta estreita e
+  // recuada, diedro leve, winglet inclinado) — sem tábua retangular.
+  for (const sx of [-1, 1] as const) {
+    const wing = sweptWing(sx, 1.6, 18.4, 5.6, -1.4, 1.15, -1.55, 0.34, 2.02, 0.055, paint);
+    wing.name = 'AviaoAsa';
+    group.add(wing);
+    const flap = sweptWing(sx, 2.2, 8.6, -1.15, -2.05, -1.45, -2.25, 0.16, 1.94, 0.055, belly);
+    flap.name = 'AviaoFlap';
+    group.add(flap);
+    const aileron = sweptWing(sx, 9.4, 17.9, -1.5, -2.2, -1.62, -2.2, 0.14, 2.16, 0.055, belly);
+    aileron.name = 'AviaoAileron';
+    group.add(aileron);
+    const stripe = sweptWing(sx, 2.0, 17.8, 4.35, 3.55, 0.72, 0.08, 0.38, 2.04, 0.055, accent);
+    stripe.name = 'AviaoFaixaAsa';
+    group.add(stripe);
+    // winglet: ponta virada p/ cima e p/ trás, afilada
+    const winglet = sweptFin(0.95, -1.7, -0.15, -1.85, 2.35, 4.35, 0.2, accent);
+    winglet.name = 'AviaoWinglet';
+    winglet.position.x = sx * 18.25;
+    winglet.rotation.z = sx * -0.1;
+    group.add(winglet);
   }
-  box(group, 'AviaoCarenagemAsa', 4.6, 1.15, 6.4, paint, 0, 2.25, 2.1);
 
-  // 4 motores turboélice: nacela, entrada de ar, escapamento, hélice
+  // 4 motores turboélice afilados sob a asa + hélices girando
   const props: THREE.Group[] = [];
-  for (const sx of [-13.6, -6.4, 6.4, 13.6]) {
-    cyl(group, 'AviaoMotor', 0.92, 0.78, 5.6, metal, sx, 1.05, 4.4, Math.PI / 2, 18);
-    cyl(group, 'AviaoMotorEntrada', 0.62, 0.62, 0.5, dark, sx, 1.05, 7.35, Math.PI / 2, 16);
-    box(group, 'AviaoEscapamento', 0.34, 0.34, 1.7, dark, sx + (sx > 0 ? 0.95 : -0.95), 0.85, 2.6);
-    box(group, 'AviaoPilarMotor', 0.7, 1.15, 3.4, paint, sx, 1.75, 3.4);
+  for (const sx of [-13.2, -6.2, 6.2, 13.2]) {
+    const nacelle = taperedFuselage([
+      [8.15, 0.3, 0.34, 1.02], [7.6, 0.78, 0.84, 1.04],
+      [5.2, 0.9, 0.94, 1.06], [2.6, 0.8, 0.84, 1.1],
+      [0.6, 0.52, 0.58, 1.18], [-0.6, 0.22, 0.28, 1.26],
+    ], metal, 18);
+    nacelle.name = 'AviaoMotor';
+    nacelle.position.x = sx;
+    group.add(nacelle);
+    cyl(group, 'AviaoMotorEntrada', 0.58, 0.58, 0.42, dark, sx, 1.03, 7.85, Math.PI / 2, 16);
+    box(group, 'AviaoEscapamento', 0.3, 0.3, 1.5, dark, sx + (sx > 0 ? 0.88 : -0.88), 0.82, 3.0);
+    const pylon = sweptFin(5.4, 1.2, 4.4, 1.7, 1.55, 2.25, 0.5, paint);
+    pylon.name = 'AviaoPilarMotor';
+    pylon.position.x = sx;
+    group.add(pylon);
     const prop = new THREE.Group();
     prop.name = 'AviaoHelice';
-    prop.position.set(sx, 1.05, 7.85);
-    const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.25, 14), accent);
+    prop.position.set(sx, 1.03, 8.45);
+    const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.35, 14), accent);
     spinner.name = 'AviaoHeliceCone';
     spinner.rotation.x = Math.PI / 2;
     prop.add(spinner);
     for (let b = 0; b < 4; b++) {
-      const blade = box(prop, 'AviaoHelicePa', 0.34, 3.1, 0.12, dark, 0, 1.85, 0, 0, 0, 0);
-      blade.rotation.y = 0.5;
       const holder = new THREE.Group();
       holder.rotation.z = (b / 4) * Math.PI * 2;
-      prop.remove(blade);
-      holder.add(blade);
-      // ponta amarela da pá
-      box(holder, 'AviaoHelicePonta', 0.36, 0.55, 0.13, std(0xfacc15, 0.5, 0.15), 0, 3.2, 0);
+      const blade = box(holder, 'AviaoHelicePa', 0.32, 3.0, 0.11, dark, 0, 1.78, 0);
+      blade.rotation.y = 0.5;
+      box(holder, 'AviaoHelicePonta', 0.34, 0.52, 0.12, std(0xfacc15, 0.5, 0.15), 0, 3.08, 0);
       prop.add(holder);
     }
-    // disco translúcido do giro (borrão da hélice em velocidade)
     const blur = new THREE.Mesh(
-      new THREE.CircleGeometry(3.45, 28),
+      new THREE.CircleGeometry(3.35, 28),
       new THREE.MeshBasicMaterial({
-        color: 0x1f2937, transparent: true, opacity: 0.16,
+        color: 0x1f2937, transparent: true, opacity: 0.15,
         side: THREE.DoubleSide, depthWrite: false,
       }),
     );
@@ -183,78 +313,89 @@ export function buildJumpPlane(): JumpPlane {
     props.push(prop);
   }
 
-  // cauda: estabilizador horizontal, leme vertical alto com faixa
-  for (const sx of [-1, 1]) {
-    box(group, 'AviaoEstabilizador', 6.4, 0.34, 3.0, paint, sx * 3.6, 2.6, -18.6, 0, sx * -0.14, sx * 0.05);
-    box(group, 'AviaoProfundor', 5.6, 0.2, 1.0, belly, sx * 3.6, 2.55, -20.2, 0.08, sx * -0.14, sx * 0.05);
+  // cauda enflechada: estabilizadores afilados + leme alto inclinado
+  for (const sx of [-1, 1] as const) {
+    const stab = sweptWing(sx, 0.7, 7.4, -16.7, -19.6, -18.15, -20.15, 0.26, 2.55, 0.07, paint);
+    stab.name = 'AviaoEstabilizador';
+    group.add(stab);
+    const elev = sweptWing(sx, 1.0, 7.1, -19.45, -20.35, -20.05, -20.75, 0.15, 2.62, 0.07, belly);
+    elev.name = 'AviaoProfundor';
+    group.add(elev);
   }
-  box(group, 'AviaoLeme', 0.42, 6.6, 4.4, accent, 0, 5.2, -18.4, -0.16);
-  box(group, 'AviaoLemeFaixa', 0.46, 1.1, 4.0, std(0xfacc15, 0.45, 0.2), 0, 7.4, -18.9, -0.16);
-  box(group, 'AviaoLemeSuperficie', 0.3, 5.2, 1.6, belly, 0, 4.9, -20.5, -0.16);
+  const fin = sweptFin(-14.9, -20.3, -17.7, -20.15, 2.2, 8.15, 0.4, accent);
+  fin.name = 'AviaoLeme';
+  group.add(fin);
+  const finStripe = sweptFin(-16.55, -20.2, -17.85, -20.12, 6.55, 7.55, 0.44, std(0xfacc15, 0.45, 0.2));
+  finStripe.name = 'AviaoLemeFaixa';
+  group.add(finStripe);
+  const rudder = sweptFin(-19.15, -20.55, -19.55, -20.45, 2.7, 7.7, 0.3, belly);
+  rudder.name = 'AviaoLemeSuperficie';
+  group.add(rudder);
 
-  // rampa traseira aberta: por onde os jogadores pulam (dá pra ver de fora)
-  const ramp = box(group, 'AviaoRampaSalto', 3.7, 0.28, 5.6, metal, 0, -2.15, -17.8, 0.5);
+  // rampa traseira aberta (salto) sob o cone de cauda afilado
+  const ramp = box(group, 'AviaoRampaSalto', 3.45, 0.26, 5.4, metal, 0, -1.35, -17.9, 0.52);
   ramp.castShadow = true;
   for (const sx of [-1, 1]) {
-    box(group, 'AviaoRampaBorda', 0.22, 0.55, 5.6, accent, sx * 1.85, -2.0, -17.8, 0.5);
-    // pistões hidráulicos da rampa
-    cyl(group, 'AviaoRampaPistao', 0.13, 0.13, 3.4, dark, sx * 1.95, -0.9, -16.4, Math.PI / 2 - 0.75, 10);
+    box(group, 'AviaoRampaBorda', 0.2, 0.5, 5.4, accent, sx * 1.72, -1.22, -17.9, 0.52);
+    cyl(group, 'AviaoRampaPistao', 0.12, 0.12, 3.2, dark, sx * 1.82, -0.25, -16.6, Math.PI / 2 - 0.72, 10);
   }
-  // interior escuro visível pela rampa + luz verde de salto acesa
-  box(group, 'AviaoInteriorRampa', 3.6, 3.4, 0.4, std(0x111827, 0.9, 0), 0, 0.2, -14.2);
+  box(group, 'AviaoInteriorRampa', 3.35, 3.1, 0.4, std(0x111827, 0.9, 0), 0, 0.55, -14.7);
   const jumpLightMat = new THREE.MeshStandardMaterial({
     color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 2.4, roughness: 0.3,
   });
   for (const sx of [-1, 1]) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), jumpLightMat);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), jumpLightMat);
     lamp.name = 'AviaoLuzSaltoVerde';
-    lamp.position.set(sx * 2.05, 1.15, -14.6);
+    lamp.position.set(sx * 1.9, 1.55, -15.0);
     group.add(lamp);
   }
 
-  // trem de pouso recolhido: carenagens e portas fechadas
+  // carenagens do trem recolhido afiladas + antenas/pitot/faróis
   for (const sx of [-1, 1]) {
-    box(group, 'AviaoTremCarenagem', 1.15, 1.5, 7.5, belly, sx * 2.55, -1.75, 0.8);
-    box(group, 'AviaoTremPorta', 0.95, 0.22, 4.6, dark, sx * 2.55, -2.55, 0.8);
+    const gear = taperedFuselage([
+      [4.6, 0.28, 0.4, -1.72], [2.2, 0.62, 0.78, -1.8],
+      [-1.8, 0.62, 0.78, -1.8], [-4.2, 0.3, 0.42, -1.62],
+    ], belly, 14);
+    gear.name = 'AviaoTremCarenagem';
+    gear.position.x = sx * 2.42;
+    group.add(gear);
+    box(group, 'AviaoTremPorta', 0.85, 0.18, 4.2, dark, sx * 2.42, -2.52, 0.2);
   }
-  box(group, 'AviaoTremNariz', 1.0, 0.24, 3.2, dark, 0, -2.35, 11.5);
-  // antenas, tubo de pitot e faróis de pouso
-  box(group, 'AviaoAntena', 0.12, 1.0, 0.7, dark, 0, 2.85, 7.5, -0.3);
-  box(group, 'AviaoAntena', 0.12, 0.8, 0.6, dark, 0, 2.8, -4.5, -0.3);
-  cyl(group, 'AviaoPitot', 0.06, 0.06, 1.6, metal, 1.9, -0.4, 16.8, Math.PI / 2, 8);
+  box(group, 'AviaoTremNariz', 0.9, 0.2, 2.8, dark, 0, -2.05, 12.4);
+  box(group, 'AviaoAntena', 0.11, 0.95, 0.65, dark, 0, 2.82, 7.8, -0.32);
+  box(group, 'AviaoAntena', 0.11, 0.75, 0.55, dark, 0, 2.78, -4.8, -0.32);
+  cyl(group, 'AviaoPitot', 0.055, 0.055, 1.5, metal, 1.55, -0.55, 17.9, Math.PI / 2, 8);
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfff7cc, emissive: 0xffedb0, emissiveIntensity: 2.0, roughness: 0.25,
   });
-  for (const sx of [-6.4, 6.4]) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), headlightMat);
+  for (const sx of [-6.2, 6.2]) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), headlightMat);
     lamp.name = 'AviaoFarol';
-    lamp.position.set(sx, 0.55, 7.1);
+    lamp.position.set(sx, 0.5, 7.55);
     group.add(lamp);
   }
-  // luzes de navegação: vermelha esquerda, verde direita, branca na cauda
   const navMats: THREE.MeshStandardMaterial[] = [];
   const nav = (name: string, color: number, x: number, y: number, z: number): void => {
     const m = new THREE.MeshStandardMaterial({
       color, emissive: color, emissiveIntensity: 2.6, roughness: 0.3,
     });
     navMats.push(m);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), m);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), m);
     lamp.name = name;
     lamp.position.set(x, y, z);
     group.add(lamp);
   };
-  nav('AviaoLuzVermelha', 0xef4444, -18.35, 2.75, 1.6);
-  nav('AviaoLuzVerde', 0x22c55e, 18.35, 2.75, 1.6);
-  nav('AviaoLuzCauda', 0xffffff, 0, 2.7, -20.9);
+  nav('AviaoLuzVermelha', 0xef4444, -18.45, 3.35, -0.2);
+  nav('AviaoLuzVerde', 0x22c55e, 18.45, 3.35, -0.2);
+  nav('AviaoLuzCauda', 0xffffff, 0, 2.75, -20.8);
   const beaconMat = new THREE.MeshStandardMaterial({
     color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 3, roughness: 0.3,
   });
-  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), beaconMat);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.33, 12, 10), beaconMat);
   beacon.name = 'AviaoBeacon';
-  beacon.position.set(0, 2.62, -1.5);
+  beacon.position.set(0, 2.72, -1.5);
   group.add(beacon);
 
-  // funde o estático; hélices e luzes ficam separados p/ animar
   mergeStaticGroupMeshes(group, (obj) =>
     obj.name === 'AviaoHelice' || obj.name.startsWith('AviaoLuz')
     || obj.name === 'AviaoBeacon' || obj.name === 'AviaoFarol');
@@ -263,12 +404,10 @@ export function buildJumpPlane(): JumpPlane {
   return {
     group,
     update(t: number, dt: number): void {
-      propAngle += dt * 42; // hélices girando rápido
+      propAngle += dt * 42;
       for (const prop of props) prop.rotation.z = propAngle;
-      // beacon pisca; luzes de navegação firmes com leve pulso
       beaconMat.emissiveIntensity = (t % 1.1) < 0.14 ? 4.2 : 0.25;
       jumpLightMat.emissiveIntensity = 2.1 + Math.sin(t * 6) * 0.7;
-      // balanço leve de voo (sem mexer na rota)
       group.rotation.z = Math.sin(t * 0.55) * 0.018;
     },
     meshCount(): number {

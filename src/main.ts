@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v32.0 · Avião e Paraquedas';
+const VERSION = 'v33.0 · Helicóptero e Avião';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -2366,6 +2366,8 @@ function makeMatchHost(): MatchHost {
       else if (name === 'defeat') audio.defeat();
       else if (name === 'click') audio.click();
       else if (name === 'plane-engine') audio.planeEngine(Boolean(arg));
+      else if (name === 'heli-rotor') audio.helicopterRotor(Boolean(arg));
+      else if (name === 'heli-rotor-level') audio.helicopterRotor(true, Number(arg ?? 100) / 100);
       else if (name === 'chute-open') audio.chuteOpen();
       else if (name === 'explosion') audio.explosion();
       else if (name === 'zombie') audio.zombie();
@@ -3734,6 +3736,12 @@ function showMatchHud(): void {
       <button class="weapon-slot item" data-testid="wall-btn" aria-label="Colocar parede de gel">🧊<span data-testid="wall-count">1</span><small class="wall-timer" data-testid="wall-timer"></small></button>
     </div>
 
+    <div class="heli-controls" data-testid="heli-controls" style="display:none">
+      <button class="act heli-btn up" data-testid="heli-up-btn" aria-label="Subir helicóptero">⬆<small>Subir</small></button>
+      <button class="act heli-btn down" data-testid="heli-down-btn" aria-label="Descer helicóptero">⬇<small>Descer</small></button>
+      <div class="heli-alt" data-testid="heli-alt">🚁 0m</div>
+    </div>
+
     <div class="swim-controls" data-testid="swim-controls" style="display:none">
       <button class="act swim-btn" data-testid="swim-up-btn" aria-label="Subir à superfície">⬆<small>Subir</small></button>
       <button class="act swim-btn" data-testid="swim-down-btn" aria-label="Mergulhar">⬇<small>Mergulhar</small></button>
@@ -3827,6 +3835,8 @@ function showMatchHud(): void {
   bindPress('prone-btn', () => match.toggleProne());
   bindPress('jump-btn', () => match.queueJump());
   bindPress('punch-btn', () => match.punch());
+  bindPress('heli-up-btn', () => match.setHeliVert(1), () => match.setHeliVert(0));
+  bindPress('heli-down-btn', () => match.setHeliVert(-1), () => match.setHeliVert(0));
   bindPress('swim-up-btn', () => match.setSwimVert(1), () => match.setSwimVert(0));
   bindPress('swim-down-btn', () => match.setSwimVert(-1), () => match.setSwimVert(0));
   bindPress('slot-0', () => match.switchWeapon(0));
@@ -3923,7 +3933,11 @@ function showMatchHud(): void {
   };
   window.onkeydown = (e) => {
     keys.add(e.code);
-    if (e.code === 'Space') { match.queueJump(); match.jumpFromPlane(); }
+    if (e.code === 'Space') {
+      if (lastSnapshot?.driving?.kind === 'helicopter') match.setHeliVert(1);
+      else { match.queueJump(); match.jumpFromPlane(); }
+    }
+    if (e.code === 'KeyC' && lastSnapshot?.driving?.kind === 'helicopter') match.setHeliVert(-1);
     if (e.code === 'KeyF') match.setFiring(true);
     if (e.code === 'KeyE') {
       if (lastSnapshot?.zombie?.nearStation) {
@@ -3940,7 +3954,7 @@ function showMatchHud(): void {
     if (e.code === 'KeyH') match.heal();
     if (e.code === 'KeyQ') match.useAbility();
     if (e.code === 'KeyC') match.toggleCrouch();
-    if (e.code === 'ControlLeft') match.setSwimVert(-1);
+    if (e.code === 'ControlLeft') { match.setSwimVert(-1); match.setHeliVert(-1); }
     if (e.code === 'KeyX') match.punch();
     if (e.code === 'Digit1') match.switchWeapon(0);
     if (e.code === 'Digit2') match.switchWeapon(1);
@@ -3951,6 +3965,9 @@ function showMatchHud(): void {
     keys.delete(e.code);
     if (e.code === 'KeyF') match.setFiring(false);
     if (e.code === 'KeyV') { match.setReviving(false); match.setRepairing(false); }
+    if (e.code === 'Space' || e.code === 'KeyC' || e.code === 'ControlLeft') {
+      match.setHeliVert(0); match.setSwimVert(0);
+    }
     applyKeys();
   };
 }
@@ -4093,7 +4110,18 @@ function updateMatchHud(s: MatchSnapshot): void {
   if (vehicleChip) {
     vehicleChip.style.display = s.driving ? 'block' : 'none';
     if (s.driving) {
-      vehicleChip.textContent = `${s.driving.kind === 'boat' ? '🚤' : s.driving.kind === 'moto' ? '🏍️' : '🚗'} ${s.driving.name} · ${s.driving.speedKmh} km/h · ❤️ ${s.driving.hp}/${s.driving.maxHp}`;
+      vehicleChip.textContent = s.driving.kind === 'helicopter'
+        ? `🚁 ${s.driving.name} · ${s.driving.speedKmh} km/h · altitude ${s.driving.altitude ?? 0}m · rotor ${s.driving.rotor ?? 0}% · ❤️ ${s.driving.hp}/${s.driving.maxHp}`
+        : `${s.driving.kind === 'boat' ? '🚤' : s.driving.kind === 'moto' ? '🏍️' : '🚗'} ${s.driving.name} · ${s.driving.speedKmh} km/h · ❤️ ${s.driving.hp}/${s.driving.maxHp}`;
+    }
+  }
+  const heliControls = hud.querySelector('[data-testid="heli-controls"]') as HTMLDivElement | null;
+  if (heliControls) {
+    const flying = s.driving?.kind === 'helicopter';
+    heliControls.style.display = flying ? 'flex' : 'none';
+    if (flying) {
+      const alt = hud.querySelector('[data-testid="heli-alt"]');
+      if (alt) alt.textContent = `🚁 ${s.driving?.altitude ?? 0}m · rotor ${s.driving?.rotor ?? 0}%`;
     }
   }
 
@@ -4418,7 +4446,7 @@ function drawMinimap(s: MatchSnapshot): void {
   ctx.textAlign = 'center';
   for (const v of s.vehicles) {
     if (v.destroyed) continue;
-    ctx.fillText(v.kind === 'boat' ? '🚤' : v.kind === 'moto' ? '🏍️' : '🚗', px(v.x), pz(v.z) + 4);
+    ctx.fillText(v.kind === 'helicopter' ? '🚁' : v.kind === 'boat' ? '🚤' : v.kind === 'moto' ? '🏍️' : '🚗', px(v.x), pz(v.z) + 4);
   }
   // v32: rota do avião + quem já pulou (paraquedas no minimapa)
   if (s.plane && (s.phase === 'plane' || s.phase === 'falling' || s.phase === 'chute')) {

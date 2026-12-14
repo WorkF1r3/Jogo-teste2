@@ -8,7 +8,8 @@ import type { Settings } from './store';
 import { getTerrainHeight, WATER_LEVEL } from './map/terrain.ts';
 import {
   POIS, VEHICLES, ZIPLINES, LAUNCH_PADS,
-  buildWorldColliders, createVehicleStates, stepGroundVehicle, syncDynamicVehicleColliders,
+  buildWorldColliders, createVehicleStates, stepGroundVehicle, stepHelicopter,
+  canExitHelicopter, syncDynamicVehicleColliders,
   findNearbyVehicle, findNearbyZipline, findNearbyLaunchPad,
   findSafeVehicleExitPoint, sampleZiplinePoint, getZiplineLength,
   applyVehicleWeaponDamage, getVehicleColliderDims,
@@ -132,7 +133,8 @@ export interface MatchSnapshot {
   grenades: number;
   walls: number;
   context: { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null;
-  driving: { name: string; kind: string; speedKmh: number; hp: number; maxHp: number; skin: string; skinName: string } | null;
+  driving: { name: string; kind: string; speedKmh: number; hp: number; maxHp: number; skin: string; skinName: string;
+    altitude?: number; rotor?: number; airborne?: boolean } | null;
   ziplining: boolean;
   vehicles: Array<{ x: number; z: number; kind: string; destroyed: boolean }>;
   // Parte 4
@@ -357,7 +359,8 @@ export interface NetSnapshot {
     prepLeft: number; ready: number; onboard: number; jumped: number; route: number;
     lootTaken: number[];
     vehicles: Array<{ id: string; x: number; y: number; z: number; yaw: number;
-      hp: number; destroyed: boolean; occupied: boolean; speed: number }>;
+      hp: number; destroyed: boolean; occupied: boolean; speed: number;
+      pitch?: number; roll?: number; rotorAngle?: number; rotorSpeed?: number }>;
     airdrop: { x: number; y: number; z: number; landed: boolean } | null;
   } | null;
 }
@@ -477,6 +480,7 @@ export class Match {
   private underwater = false;
   private oxygen = OXYGEN_MAX;
   private swimVert = 0; // +1 subir, -1 mergulhar (botões do HUD/teclas)
+  private heliVert = 0; // v33: +1 subir, -1 descer (botões do HUD/teclas)
   private fallVel = new THREE.Vector3();
   private firing = false;
   private fireCd = 0;
@@ -1110,14 +1114,21 @@ export class Match {
   contextAction(): { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null {
     if (this.gameMode !== 'br') return null;
     if (this.phase !== 'ground' || this.hp <= 0) return null;
-    if (this.driving) return { kind: 'exit', label: `🚪 Sair do ${this.driving.def.name}` };
+    if (this.driving) {
+      if (this.driving.def.kind === 'helicopter' && !canExitHelicopter(this.driving, this.colliders())) {
+        return { kind: 'exit', label: '🪂 Pular de paraquedas' };
+      }
+      return { kind: 'exit', label: `🚪 Sair do ${this.driving.def.name}` };
+    }
     if (this.ziplineRide || this.launchVel) return null;
     const p = this.playerPos;
     const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
-      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+      this.vehicles.filter((v) => !v.occupied));
     if (nearVeh) {
-      const icon = nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
-      return { kind: 'vehicle', label: `${icon} Entrar: ${nearVeh.vehicle.def.name}` };
+      const icon = nearVeh.vehicle.def.kind === 'helicopter' ? '🚁'
+        : nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
+      const verb = nearVeh.vehicle.def.kind === 'helicopter' ? 'Pilotar' : 'Entrar';
+      return { kind: 'vehicle', label: `${icon} ${verb}: ${nearVeh.vehicle.def.name}` };
     }
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
     if (nearZip) return { kind: 'zipline', label: `🛝 Usar tirolesa → ${nearZip.direction === 'forward' ? nearZip.zip.toLabel : nearZip.zip.fromLabel}` };
@@ -1134,7 +1145,7 @@ export class Match {
     if (this.ziplineRide || this.launchVel) return;
     const p = this.playerPos;
     const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
-      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+      this.vehicles.filter((v) => !v.occupied));
     if (nearVeh) { this.enterVehicle(nearVeh.vehicle); return; }
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
     if (nearZip) { this.startZipline(nearZip.zip, nearZip.direction === 'reverse'); return; }
@@ -1143,7 +1154,7 @@ export class Match {
   }
 
   enterVehicle(v: VehicleState): void {
-    if (v.destroyed || v.sunkInWater || v.def.kind === 'helicopter' || v.occupied) return;
+    if (v.destroyed || v.sunkInWater || v.occupied) return;
     this.driving = v;
     v.occupied = true;
     v.seatIndex = 0;
@@ -1159,10 +1170,13 @@ export class Match {
         body: paint.body, emissive: paint.emissive, emissiveIntensity: paint.emissiveIntensity,
       });
     }
-    this.host.sfx('tone', 'engine');
-    this.toast(v.def.kind === 'boat'
-      ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
-      : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`);
+    if (v.def.kind === 'helicopter') this.host.sfx('heli-rotor', true);
+    else this.host.sfx('tone', 'engine');
+    this.toast(v.def.kind === 'helicopter'
+      ? '🚁 Rotor ligando: segure SUBIR p/ decolar · joystick frente/lados · arraste p/ girar · DESCER p/ pousar'
+      : v.def.kind === 'boat'
+        ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
+        : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`);
     this.emitSnapshot();
   }
 
@@ -1172,16 +1186,34 @@ export class Match {
     this.host.paintVehicle?.(v.def.id, null); // restaura a cor original
     v.occupied = false;
     this.driving = null;
-    const exit = findSafeVehicleExitPoint(v, this.colliders());
-    this.playerPos.set(exit.x, Math.max(exit.y, 0.15), exit.z);
-    this.playerPos.y = Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15);
-    this.vy = 0;
-    this.grounded = true;
+    this.heliVert = 0;
+    if (v.def.kind === 'helicopter') this.host.sfx('heli-rotor', false);
     const hero = this.host.hero;
     hero.group.rotation.x = 0;
     hero.group.position.set(0, 0, 0);
     hero.group.scale.set(1, 1, 1);
     this.playerWeapon.visible = true;
+    // v33: no ar, sair do helicóptero é pular de paraquedas (como no
+    // script original); pousado, desce ao lado normalmente.
+    if (v.def.kind === 'helicopter' && !canExitHelicopter(v, this.colliders())) {
+      const sideX = Math.cos(v.yaw); const sideZ = -Math.sin(v.yaw);
+      this.playerPos.set(v.x + sideX * 3.4, v.y + 0.4, v.z + sideZ * 3.4);
+      this.fallVel.set(v.vx + sideX * 5, Math.min(0, v.vy), v.vz + sideZ * 5);
+      this.phase = 'falling';
+      this.chuteOpen = 0;
+      this.playerChute.visible = false;
+      this.grounded = false;
+      this.noFallDamage = true;
+      this.host.sfx('tone', 'jump');
+      this.banner('🪂 Você pulou do helicóptero!', 'O paraquedas abre sozinho · joystick mira o pouso');
+      this.emitSnapshot();
+      return;
+    }
+    const exit = findSafeVehicleExitPoint(v, this.colliders());
+    this.playerPos.set(exit.x, Math.max(exit.y, 0.15), exit.z);
+    this.playerPos.y = Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15);
+    this.vy = 0;
+    this.grounded = true;
     this.emitSnapshot();
   }
 
@@ -1479,8 +1511,23 @@ export class Match {
   setSprint(v: boolean): void { this.sprint = v; }
   /** Botões de nado do HUD: +1 subir à superfície, -1 mergulhar, 0 flutuar. */
   setSwimVert(v: number): void { this.swimVert = Math.max(-1, Math.min(1, v)); }
+  /** Botões de voo do HUD: +1 subir, -1 descer, 0 pairar. */
+  setHeliVert(v: number): void { this.heliVert = Math.max(-1, Math.min(1, v)); }
   get isSwimming(): boolean { return this.swimming; }
   queueJump(): void {
+    const mirrorDriving = this.mirrorState?.self.driving as { kind?: string; airborne?: boolean } | undefined;
+    if (this.netRole === 'guest' && mirrorDriving?.kind === 'helicopter') {
+      if (mirrorDriving.airborne) this.interact();
+      else this.toast('🚁 Segure SUBIR para decolar · depois PULAR vira paraquedas');
+      return;
+    }
+    if (this.driving?.def.kind === 'helicopter') {
+      // botão de pular no helicóptero = pular de paraquedas no ar;
+      // pousado, só lembra como decola (não ejeta sem querer)
+      if (!canExitHelicopter(this.driving, this.colliders())) this.interact();
+      else this.toast('🚁 Segure SUBIR para decolar · depois PULAR vira paraquedas');
+      return;
+    }
     if (this.swimming) { this.swimVert = 1; return; }
     if (this.netRole === 'guest') { this.pendingActions.push('jump'); this.jumpQueued = true; return; }
     if (this.ziplineRide) { this.releaseZipline(true); return; }
@@ -1501,6 +1548,12 @@ export class Match {
     if (this.phase === 'plane') {
       const sens = lookSensitivityForMode(s, 'free');
       this.planeLook = dragPlaneLook(this.planeLook, dx, dy, sens);
+      return;
+    }
+    if (this.driving?.def.kind === 'helicopter') {
+      const sens = lookSensitivityForMode(s, 'free');
+      this.yaw -= dx * sens;
+      this.pitch = clamp(this.pitch + dy * sens, -0.25, 0.95);
       return;
     }
     const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
@@ -1765,6 +1818,7 @@ export class Match {
   dispose(): void {
     this.disposed = true;
     if (this.driving) { this.driving.occupied = false; this.driving = null; }
+    this.host.sfx('heli-rotor', false);
     this.root.removeFromParent();
     this.host.camera.fov = 58;
     this.host.camera.updateProjectionMatrix();
@@ -2622,6 +2676,17 @@ export class Match {
     } else if (this.wallItems >= WALL_MAX_CARRIED) {
       this.wallRechargeT = 0;
     }
+    // v33: helicóptero sem piloto desacelera o rotor e pousa suave se
+    // o piloto pulou de paraquedas (não fica congelado no ar).
+    for (const v of this.vehicles) {
+      if (v.def.kind !== 'helicopter' || v.occupied) continue;
+      if (v.rotorSpeed > 0.015 || Math.abs(v.vy) > 0.05
+        || Math.hypot(v.speed, v.strafeSpeed ?? 0) > 0.05
+        || !canExitHelicopter(v, this.colliders())) {
+        stepHelicopter(v, 0, 0, 0, 0, false, dt, this.colliders());
+        this.host.vehicleVisuals?.()?.updateVisual(v);
+      }
+    }
     // projéteis (granadas)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
@@ -2690,7 +2755,19 @@ export class Match {
   private updateDriving(dt: number, t: number): void {
     const v = this.driving;
     if (!v) return;
-    stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders());
+    if (v.def.kind === 'helicopter') {
+      // arrastar gira a câmera com a sensibilidade; o nariz acompanha
+      // com taxa de giro limitada (yaw), joystick = frente/trás + lados
+      let dyaw = (this.yaw - Math.PI) - v.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      const turn = clamp(-dyaw * 2.4, -1.5, 1.5);
+      stepHelicopter(v, this.moveY, turn, Math.max(0, this.heliVert),
+        Math.max(0, -this.heliVert), this.sprint, dt, this.colliders(), this.moveX);
+      this.host.sfx('heli-rotor-level', String(Math.round(v.rotorSpeed * 100)));
+    } else {
+      stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders());
+    }
     const visuals = this.host.vehicleVisuals?.();
     visuals?.updateVisual(v);
     if (v.destroyed) {
@@ -2709,12 +2786,14 @@ export class Match {
     // jogador sentado no veículo
     this.playerPos.set(v.x, v.y + 0.55, v.z);
     this.facing = v.yaw;
-    // câmera/mira acompanham a direção do veículo
-    let dyaw = (v.yaw + Math.PI) - this.yaw;
-    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    this.yaw += dyaw * Math.min(1, dt * 3.2);
-    this.pitch = lerp(this.pitch, 0.34, dt * 3);
+    if (v.def.kind !== 'helicopter') {
+      // câmera/mira acompanham a direção do veículo terrestre
+      let dyaw = (v.yaw + Math.PI) - this.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      this.yaw += dyaw * Math.min(1, dt * 3.2);
+      this.pitch = lerp(this.pitch, 0.34, dt * 3);
+    }
     const hero = this.host.hero;
     hero.group.rotation.x = 0.1;
     hero.group.position.set(0, -0.32, 0);
@@ -2723,7 +2802,9 @@ export class Match {
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.playerWeapon.visible = false;
-    this.followCamera(v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5, 3.8, dt);
+    this.followCamera(v.def.kind === 'helicopter' ? 15.5
+      : v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5,
+    v.def.kind === 'helicopter' ? 5.2 : 3.8, dt);
   }
 
   private updateZipline(dt: number, t: number): void {
@@ -5353,11 +5434,15 @@ export class Match {
             speedKmh: Math.round(Math.abs(this.driving.speed) * 3.6),
             hp: Math.max(0, Math.round(this.driving.hp)), maxHp: this.driving.maxHp,
             skin: this.vehicleSkinId, skinName: vehicleSkinById(this.vehicleSkinId).name,
+            altitude: Math.max(0, Math.round(this.driving.y
+              - Math.max(getTerrainHeight(this.driving.x, this.driving.z), 0))),
+            rotor: Math.round(this.driving.rotorSpeed * 100),
+            airborne: this.driving.def.kind === 'helicopter'
+              && !canExitHelicopter(this.driving, this.colliders()),
           }
         : null,
       ziplining: this.ziplineRide !== null,
       vehicles: this.gameMode === 'br' ? this.vehicles
-        .filter((v) => v.def.kind !== 'helicopter')
         .map((v) => ({ x: v.x, z: v.z, kind: v.def.kind, destroyed: v.destroyed })) : [],
       gameMode: this.gameMode,
       brMap: { id: this.brMap.id, name: this.brMap.name, pois: POIS.map((p) => ({ name: p.name, x: p.x, z: p.z })) },
@@ -5892,7 +5977,7 @@ export class Match {
   /** Parte 14: convidado entra no veículo (anfitrião valida e simula). */
   private enterHumanVehicle(bot: Bot, v: VehicleState): void {
     const human = bot.human!;
-    if (v.destroyed || v.sunkInWater || v.def.kind === 'helicopter' || v.occupied) return;
+    if (v.destroyed || v.sunkInWater || v.occupied) return;
     human.driving = v;
     v.occupied = true;
     v.seatIndex = 0;
@@ -5900,9 +5985,11 @@ export class Match {
     human.stats.vehicleUses += 1;
     this.netEventTo(human, {
       type: 'toast',
-      text: v.def.kind === 'boat'
-        ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
-        : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`,
+      text: v.def.kind === 'helicopter'
+        ? '🚁 Rotor ligando: segure SUBIR p/ decolar · joystick frente/lados · arraste p/ girar · DESCER p/ pousar'
+        : v.def.kind === 'boat'
+          ? `🚤 ${v.def.name}: joystick acelera/vira · botão Sair para descer`
+          : `🚗 ${v.def.name}: joystick acelera, freia e vira · botão Sair para descer`,
     });
     this.netEventTo(human, { type: 'sfx', name: 'engine' });
   }
@@ -5914,14 +6001,29 @@ export class Match {
     if (!v) return;
     v.occupied = false;
     human.driving = null;
+    bot.group.rotation.x = 0;
+    bot.group.scale.set(1, 1, 1);
+    // v33: convidado no ar pula de paraquedas igual ao anfitrião
+    if (v.def.kind === 'helicopter' && !canExitHelicopter(v, this.colliders())) {
+      const sideX = Math.cos(v.yaw); const sideZ = -Math.sin(v.yaw);
+      bot.pos.set(v.x + sideX * 3.4, v.y + 0.4, v.z + sideZ * 3.4);
+      bot.state = 'falling';
+      bot.chuteOpen = 0;
+      bot.chute.visible = false;
+      human.grounded = false;
+      bot.group.position.copy(bot.pos);
+      this.netEventTo(human, {
+        type: 'banner', title: '🪂 Você pulou do helicóptero!',
+        sub: 'O paraquedas abre sozinho · joystick mira o pouso',
+      });
+      return;
+    }
     const exit = findSafeVehicleExitPoint(v, this.colliders());
     bot.pos.set(exit.x, Math.max(
       this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15), exit.z);
     human.vy = 0;
     human.grounded = true;
     bot.group.position.copy(bot.pos);
-    bot.group.rotation.x = 0;
-    bot.group.scale.set(1, 1, 1);
   }
 
   /** Parte 14: convidado dirige veículo/lancha no BR; CS/zumbis não têm veículos. */
@@ -5929,7 +6031,7 @@ export class Match {
     const human = bot.human!;
     if (human.driving) { this.exitHumanVehicle(bot); return; }
     const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
-      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+      this.vehicles.filter((v) => !v.occupied));
     if (nearVeh) { this.enterHumanVehicle(bot, nearVeh.vehicle); return; }
     const pad = findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6);
     if (pad) {
@@ -6184,7 +6286,16 @@ export class Match {
     // Parte 14: dirigindo — anfitrião simula o veículo com a entrada do convidado
     if (human.driving) {
       const v = human.driving;
-      stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders());
+      if (v.def.kind === 'helicopter') {
+        let dyaw = (input.yaw - Math.PI) - v.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        const turn = clamp(-dyaw * 2.4, -1.5, 1.5);
+        stepHelicopter(v, input.moveY, turn, Math.max(0, input.heliVert ?? 0),
+          Math.max(0, -(input.heliVert ?? 0)), input.sprint, dt, this.colliders(), input.moveX);
+      } else {
+        stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders());
+      }
       this.host.vehicleVisuals?.()?.updateVisual(v);
       if (v.destroyed) {
         v.destroyed = false;
@@ -6670,6 +6781,9 @@ export class Match {
           z: Math.round(v.z * 10) / 10, yaw: Math.round(v.yaw * 100) / 100,
           hp: Math.max(0, Math.round(v.hp)), destroyed: v.destroyed,
           occupied: v.occupied, speed: Math.round(v.speed * 10) / 10,
+          pitch: Math.round(v.pitch * 100) / 100, roll: Math.round(v.roll * 100) / 100,
+          rotorAngle: Math.round(v.rotorAngle * 100) / 100,
+          rotorSpeed: Math.round(v.rotorSpeed * 100) / 100,
         })),
         airdrop: this.airdrop?.spawned ? {
           x: Math.round(this.airdrop.pos.x), y: Math.round(this.airdrop.pos.y),
@@ -6689,13 +6803,20 @@ export class Match {
         best = item; bestDist = d;
       }
     }
-    if (bot.human?.driving) return `🚪 Sair do ${bot.human.driving.def.name}`;
+    if (bot.human?.driving) {
+      return bot.human.driving.def.kind === 'helicopter'
+        && !canExitHelicopter(bot.human.driving, this.colliders())
+        ? '🪂 Pular de paraquedas'
+        : `🚪 Sair do ${bot.human.driving.def.name}`;
+    }
     if (best) return this.lootLabel(best);
     const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
-      this.vehicles.filter((v) => v.def.kind !== 'helicopter' && !v.occupied));
+      this.vehicles.filter((v) => !v.occupied));
     if (nearVeh) {
-      const icon = nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
-      return `${icon} Entrar: ${nearVeh.vehicle.def.name}`;
+      const icon = nearVeh.vehicle.def.kind === 'helicopter' ? '🚁'
+        : nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
+      const verb = nearVeh.vehicle.def.kind === 'helicopter' ? 'Pilotar' : 'Entrar';
+      return `${icon} ${verb}: ${nearVeh.vehicle.def.name}`;
     }
     if (findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6)) return '🚀 Usar lançador';
     if (findNearbyZipline(bot.pos.x, bot.pos.y, bot.pos.z, 5.2)) return '🛝 Usar tirolesa';
@@ -6738,8 +6859,14 @@ export class Match {
       prompt: this.gameMode === 'br' && bot.state === 'ground' ? this.humanPrompt(bot) : null,
       driving: human.driving ? {
         name: human.driving.def.name, kind: human.driving.def.kind,
-        speedKmh: Math.round(Math.abs(human.driving.speed) * 3.6),
+        speedKmh: Math.round(Math.hypot(human.driving.speed,
+          human.driving.strafeSpeed ?? 0) * 3.6),
         hp: Math.max(0, Math.round(human.driving.hp)), maxHp: human.driving.maxHp,
+        altitude: Math.max(0, Math.round(human.driving.y
+          - Math.max(getTerrainHeight(human.driving.x, human.driving.z), 0))),
+        rotor: Math.round(human.driving.rotorSpeed * 100),
+        airborne: human.driving.def.kind === 'helicopter'
+          && !canExitHelicopter(human.driving, this.colliders()),
       } : null,
       state: bot.state,
     };
@@ -6917,7 +7044,7 @@ export class Match {
       moveX: this.moveX, moveY: this.moveY,
       yaw: this.yaw, pitch: this.pitch,
       firing: this.firing, sprint: this.sprint, scoped: this.scoped,
-      revive: this.reviveHeld, repair: this.repairHeld,
+      revive: this.reviveHeld, repair: this.repairHeld, heliVert: this.heliVert,
       aimAssist,
       actions: this.pendingActions.splice(0, this.pendingActions.length),
     };
@@ -7122,6 +7249,9 @@ export class Match {
         v.x = vs.x; v.y = vs.y; v.z = vs.z; v.yaw = vs.yaw;
         v.hp = vs.hp; v.destroyed = vs.destroyed;
         v.occupied = Boolean(vs.occupied); v.speed = Number(vs.speed ?? 0);
+        v.pitch = Number(vs.pitch ?? 0); v.roll = Number(vs.roll ?? 0);
+        v.rotorAngle = Number(vs.rotorAngle ?? v.rotorAngle);
+        v.rotorSpeed = Number(vs.rotorSpeed ?? 0);
         this.host.vehicleVisuals?.()?.updateVisual(v);
         if (vs.destroyed) this.host.vehicleVisuals?.()?.setDestroyed(vs.id, true);
       }
@@ -7493,6 +7623,7 @@ export class Match {
         && !self.prompt.startsWith('🚀') && !self.prompt.startsWith('🛝')
         && !self.prompt.startsWith('🚗') && !self.prompt.startsWith('🚤')
         && !self.prompt.startsWith('🏍️') && !self.prompt.startsWith('🚪')
+        && !self.prompt.startsWith('🚁') && !self.prompt.startsWith('🪂')
         ? self.prompt : null,
       player: { x: this.playerPos.x, z: this.playerPos.z, yaw: this.yaw },
       zone: br ? {
@@ -7518,10 +7649,11 @@ export class Match {
       context: typeof self.prompt === 'string'
         && (self.prompt.startsWith('🚀') || self.prompt.startsWith('🛝')
           || self.prompt.startsWith('🚗') || self.prompt.startsWith('🚤')
-          || self.prompt.startsWith('🏍️') || self.prompt.startsWith('🚪'))
+          || self.prompt.startsWith('🏍️') || self.prompt.startsWith('🚪')
+          || self.prompt.startsWith('🚁') || self.prompt.startsWith('🪂'))
         ? { kind: self.prompt.startsWith('🚀') ? 'launcher' as const
             : self.prompt.startsWith('🛝') ? 'zipline' as const
-            : self.prompt.startsWith('🚪') ? 'exit' as const : 'vehicle' as const,
+            : self.prompt.startsWith('🚪') || self.prompt.startsWith('🪂') ? 'exit' as const : 'vehicle' as const,
             label: self.prompt }
         : null,
       driving: (self.driving && typeof self.driving === 'object')
@@ -7531,7 +7663,6 @@ export class Match {
         : null,
       ziplining: false,
       vehicles: br ? this.vehicles
-        .filter((v) => v.def.kind !== 'helicopter')
         .map((v) => ({ x: v.x, z: v.z, kind: v.def.kind, destroyed: v.destroyed })) : [],
       gameMode: this.gameMode,
       brMap: { id: this.brMap.id, name: this.brMap.name, pois: POIS.map((p) => ({ name: p.name, x: p.x, z: p.z })) },

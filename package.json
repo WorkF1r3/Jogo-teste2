@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "32.0.0-aviao-paraquedas",
+  "version": "33.0.0-helicoptero-aviao",
   "type": "module",
   "scripts": {
     "dev": "vite",

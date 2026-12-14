@@ -106,8 +106,8 @@ test('FPS protegido: meshes e triângulos controlados, LOD do detalhe', async ()
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="37"/);
-  assert.match(manifest, /android:versionName="32\.0-aviao-paraquedas"/);
+  assert.match(manifest, /android:versionCode="38"/);
+  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v32\.0 · Avião e Paraquedas/);
+  assert.match(read('src/main.ts'), /v33\.0 · Helicóptero e Avião/);
 });

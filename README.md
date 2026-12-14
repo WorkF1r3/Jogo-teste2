@@ -1,6 +1,6 @@
 # Jogo Teste 2 — Ilha Bermuda (completo)
 
-Jogo inteiro do jeito que está pronto na v32: pré-jogo na cabine com contagem, avião detalhado com câmera externa 360° e paraquedas realista, parque,, lobby, perfil,
+Jogo inteiro do jeito que está pronto na v33: helicóptero pilotável no heliponto (subir/descer, lados, girar, pular de paraquedas), avião de salto afilado/enflechado com cabine do pré-jogo, câmera externa 360° e paraquedas realista, parque,, lobby, perfil,
 configurações, personagens, armas, HUD, modos e tudo que foi feito até aqui.
 Código aberto, do Erick (ERICK STUDIOS).
 
@@ -9,7 +9,7 @@ Código aberto, do Erick (ERICK STUDIOS).
 - **Código-fonte completo**: `src/`, `index.html`, `tests/`, `android/`
   (manifest, MainActivity, ícones e `build-apk.sh`), `package.json`.
 - **Jogo compilado web**: pasta `dist/` (build de produção pronto).
-- **APK compilado**: `Ilha-Bermuda-v32-Aviao-Paraquedas.apk`
+- **APK compilado**: `Ilha-Bermuda-v33-Helicoptero-Aviao.apk`
   (instala no Android, landscape).
 - **Modelos e artes**: `public/models/` (personagens .glb) e
   `public/art/` (fundos de carregamento, login, lobby e armas).
@@ -55,7 +55,7 @@ cd Jogo-teste2
 bash restaurar-binarios.sh   # recria APK, modelos .glb e artes a partir dos .b64
 npm install
 npm run dev                  # rodar no navegador
-npm test                     # 211 testes automatizados
+npm test                     # 217 testes automatizados
 npm run build                # compilar web -> dist/
 npm run apk                  # compilar APK Android (SDK + Java)
 ```

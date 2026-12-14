@@ -68,8 +68,8 @@ test('conta sem botão morto e landscape sem corte', () => {
 
 test('identidade v30 instala por cima', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="37"/);
-  assert.match(manifest, /android:versionName="32\.0-aviao-paraquedas"/);
+  assert.match(manifest, /android:versionCode="38"/);
+  assert.match(manifest, /android:versionName="33\.0-helicoptero-aviao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v32\.0 · Avião e Paraquedas/);
+  assert.match(main, /v33\.0 · Helicóptero e Avião/);
 });

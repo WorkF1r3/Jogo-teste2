@@ -9,6 +9,7 @@ class GameAudio {
   private settings: Settings | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private planeNodes: { stop(): void } | null = null;
+  private heliNodes: { stop(): void; setLevel(level: number): void } | null = null;
 
   apply(s: Settings): void {
     this.settings = s;
@@ -17,7 +18,7 @@ class GameAudio {
     this.sfxGain?.gain.setTargetAtTime(s.muted ? 0 : (s.volume / 100) * 0.5, t, 0.05);
     this.musicGain?.gain.setTargetAtTime(s.muted ? 0 : (s.music / 100) * 0.5, t, 0.2);
     // lobby sem zumbido: música ambiente só toca se o jogador deixou ligada
-    if (s.muted || s.volume <= 0) this.planeEngine(false);
+    if (s.muted || s.volume <= 0) { this.planeEngine(false); this.helicopterRotor(false); }
     if (s.muted || s.music <= 0) this.stopMusic();
     else this.startMusic();
   }
@@ -303,6 +304,71 @@ class GameAudio {
         gain.gain.cancelScheduledValues(now);
         gain.gain.setTargetAtTime(0.0001, now, 0.25);
         src.stop(now + 1); osc.stop(now + 1);
+      },
+    };
+  }
+
+  /** Rotor do helicóptero: batida grave ritmada + vento, só pilotando.
+   * level 0..1 acompanha a rotação do rotor (liga/desliga suave). */
+  helicopterRotor(on: boolean, level = 1): void {
+    if (!on) {
+      this.heliNodes?.stop();
+      this.heliNodes = null;
+      return;
+    }
+    if (this.heliNodes) { this.heliNodes.setLevel(level); return; }
+    if (!this.ctx || !this.sfxGain) return;
+    if (this.settings?.muted || (this.settings && this.settings.volume <= 0)) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = this.noiseBuffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < d.length; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.16 * white) / 1.16;
+        d[i] = white * 0.72 + last * 1.5;
+      }
+    }
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.connect(this.sfxGain);
+    // vento do rotor (ruído filtrado) modulado pela batida das pás
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass'; filter.frequency.value = 520; filter.Q.value = 0.55;
+    const chop = ctx.createGain(); chop.gain.value = 0.62;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine'; lfo.frequency.value = 11.5; // batida das pás
+    const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.38;
+    lfo.connect(lfoGain).connect(chop.gain);
+    src.connect(filter).connect(chop).connect(gain);
+    src.start(t); lfo.start(t);
+    // motor grave por baixo
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth'; osc.frequency.value = 68;
+    const oscFilter = ctx.createBiquadFilter();
+    oscFilter.type = 'lowpass'; oscFilter.frequency.value = 210;
+    const oscGain = ctx.createGain(); oscGain.gain.value = 0.4;
+    osc.connect(oscFilter).connect(oscGain).connect(gain);
+    osc.start(t);
+    const setLevel = (lv: number): void => {
+      const clamped = Math.max(0, Math.min(1, lv));
+      gain.gain.setTargetAtTime(0.02 + clamped * 0.15, ctx.currentTime, 0.18);
+      lfo.frequency.setTargetAtTime(4 + clamped * 8.5, ctx.currentTime, 0.25);
+      osc.frequency.setTargetAtTime(42 + clamped * 34, ctx.currentTime, 0.25);
+    };
+    setLevel(level);
+    this.heliNodes = {
+      setLevel,
+      stop: () => {
+        const now = ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0.0001, now, 0.22);
+        src.stop(now + 0.9); osc.stop(now + 0.9); lfo.stop(now + 0.9);
       },
     };
   }

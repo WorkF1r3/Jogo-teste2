@@ -254,3 +254,21 @@ testes. Não testado no Ace 2 Pro.
   cores, saia, respiro, 16 cordas, tirantes, arnês com fivelas e
   alças; abre inflando suave e balança. Bots idem com LOD.
 - APK v32.0-aviao-paraquedas, versionCode 37, mesmo package/assinatura.
+
+## Feito na v33 (helicóptero pilotável + avião reformado)
+- Causa do helicóptero parado: modelo e física existiam, mas a
+  partida excluía o helicóptero do botão de entrar e só chamava a
+  física de veículo terrestre. Agora: prompt "Pilotar" no heliponto,
+  rotor gira ao entrar (com som), botões SUBIR/DESCER no HUD,
+  joystick frente/trás/lados, arrastar gira com a sensibilidade das
+  configurações, inclina ao voar/deslizar, pousa suave perto do chão
+  e sai a pé; no ar, botão vira "Pular de paraquedas". Colisão com
+  solo/prédios, teto de altitude, minimapa com 🚁, convidado online
+  também pilota e pula (anfitrião simula).
+- Avião de salto reformado: fuselagem alongada afilada por estações
+  (nariz em ogiva, cauda subindo e afinando), asas enflechadas e
+  afiladas com pontas/winglets, estabilizadores e leme enflechados,
+  4 motores afilados com hélices. Sem bloco retangular nem nariz
+  esfera. Cabine do pré-jogo, câmera externa e paraquedas intactos.
+- APK v33.0-helicoptero-aviao, versionCode 38, mesmo
+  package/assinatura, 217/217 testes. Não testado no Ace 2 Pro.

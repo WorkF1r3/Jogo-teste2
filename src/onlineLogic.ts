@@ -57,13 +57,14 @@ export interface RemoteInput {
   scoped: boolean;
   revive: boolean;
   repair: boolean;
+  heliVert: number; // v33: -1 descer, 0 pairar, +1 subir (helicóptero)
   aimAssist: number; // ajuste do convidado (0-100), o anfitrião limita
   actions: string[];
 }
 
 export const EMPTY_REMOTE_INPUT: RemoteInput = {
   seq: 0, moveX: 0, moveY: 0, yaw: 0, pitch: 0.22,
-  firing: false, sprint: false, scoped: false, revive: false, repair: false,
+  firing: false, sprint: false, scoped: false, revive: false, repair: false, heliVert: 0,
   aimAssist: 70, actions: [],
 };
 
@@ -187,6 +188,7 @@ export function sanitizeInput(raw: unknown): RemoteInput | null {
     scoped: r.scoped === true,
     revive: r.revive === true,
     repair: r.repair === true,
+    heliVert: clampNum(r.heliVert, -1, 1, 0),
     aimAssist: clampNum(r.aimAssist, 0, 100, 70),
     actions,
   };

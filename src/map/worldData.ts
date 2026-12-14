@@ -2439,6 +2439,8 @@ export interface VehicleState {
   wheelSpin: number;
   rotorAngle: number;
   rotorSpeed: number;
+  /** v33: velocidade lateral do helicóptero (joystick esquerda/direita). */
+  strafeSpeed?: number;
   occupied: boolean;
   seatIndex: 0 | 1;
   atAltitudeCeiling: boolean;
@@ -2820,7 +2822,8 @@ export function canExitHelicopter(v: VehicleState, colliders: WorldColliders): b
   const sup = sampleSupportHeight(v.x, v.y + 1.0, v.z, colliders, 1.2);
   const aboveSupport = v.y - sup.y;
   const overDryOrDeck = sup.onStructure || sup.y > WATER_LEVEL + 0.08;
-  return overDryOrDeck && aboveSupport <= 1.65 && Math.abs(v.speed) < 6.5;
+  return overDryOrDeck && aboveSupport <= 1.65
+    && Math.hypot(v.speed, v.strafeSpeed ?? 0) < 6.5 && Math.abs(v.vy) < 4.5;
 }
 
 export function stepHelicopter(
@@ -2832,6 +2835,7 @@ export function stepHelicopter(
   boost: boolean,
   dt: number,
   colliders: WorldColliders,
+  strafeInput = 0,
 ): void {
   const clampedDt = Math.min(dt, 0.05);
   v.lastCollisionDamage = 0;
@@ -2842,8 +2846,9 @@ export function stepHelicopter(
   if (v.destroyed || v.sunkInWater) {
     v.rotorSpeed *= Math.exp(-3.0 * clampedDt);
     v.speed *= Math.exp(-3.5 * clampedDt);
-    v.vx = Math.sin(v.yaw) * v.speed;
-    v.vz = Math.cos(v.yaw) * v.speed;
+    v.strafeSpeed = (v.strafeSpeed ?? 0) * Math.exp(-3.5 * clampedDt);
+    v.vx = Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.strafeSpeed;
+    v.vz = Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.strafeSpeed;
     v.vy -= 14.0 * clampedDt;
     const sup = sampleSupportHeight(v.x, v.y + 1.0, v.z, colliders, 1.2);
     const minY = v.sunkInWater ? Math.min(sup.y, WATER_LEVEL - 1.2) : Math.max(WATER_LEVEL + 0.2, sup.y);
@@ -2861,8 +2866,9 @@ export function stepHelicopter(
   const minFloorY = Math.max(WATER_LEVEL + 0.65, support.y);
   const groundedOnPad = v.y <= minFloorY + 0.15;
 
-  const fwd = canPilot ? forwardInput : 0;
-  const turn = canPilot ? turnInput : 0;
+  const fwd = canPilot ? Math.max(-1, Math.min(1, forwardInput)) : 0;
+  const strafe = canPilot ? Math.max(-1, Math.min(1, strafeInput)) : 0;
+  const turn = canPilot ? Math.max(-1.6, Math.min(1.6, turnInput)) : 0;
   const up = canPilot ? ascendInput : 0;
   const down = canPilot ? descendInput : 0;
 
@@ -2873,7 +2879,9 @@ export function stepHelicopter(
     if (up > 0 && !down) {
       targetVy = boost ? 16.5 : 12.5;
     } else if (down > 0 && !up) {
-      targetVy = -13.5;
+      // flare de pouso: perto do chão desce suave p/ não quebrar à toa
+      const aboveFloor = v.y - minFloorY;
+      targetVy = aboveFloor < 9 ? -Math.max(2.2, aboveFloor * 0.55) : -13.5;
     } else if (!groundedOnPad) {
       targetVy = 0; // Stable auto-hover when no vertical key pressed
     }
@@ -2906,15 +2914,23 @@ export function stepHelicopter(
   const maxFlightSpeed = boost ? 38 : 28;
   const targetSpeed = liftReady ? fwd * maxFlightSpeed * airFactor : 0;
   v.speed += (targetSpeed - v.speed) * (1 - Math.exp(-3.4 * clampedDt));
+  // v33: deslocamento lateral de verdade (não só girar): joystick p/ lado
+  // desliza o helicóptero p/ esquerda/direita mantendo o nariz.
+  const targetStrafe = liftReady ? strafe * (boost ? 24 : 19) * airFactor : 0;
+  v.strafeSpeed = (v.strafeSpeed ?? 0)
+    + (targetStrafe - (v.strafeSpeed ?? 0)) * (1 - Math.exp(-3.4 * clampedDt));
   if (!v.occupied) {
     v.speed *= Math.exp(-3.0 * clampedDt);
+    v.strafeSpeed *= Math.exp(-3.0 * clampedDt);
   }
 
-  const speedBeforeImpact = Math.abs(v.speed);
+  const speedBeforeImpact = Math.hypot(v.speed, v.strafeSpeed);
   const fwdX = Math.sin(v.yaw);
   const fwdZ = Math.cos(v.yaw);
-  v.vx = fwdX * v.speed;
-  v.vz = fwdZ * v.speed;
+  const rightX = Math.cos(v.yaw);
+  const rightZ = -Math.sin(v.yaw);
+  v.vx = fwdX * v.speed + rightX * v.strafeSpeed;
+  v.vz = fwdZ * v.speed + rightZ * v.strafeSpeed;
 
   const limit = WORLD_HALF_SIZE - 26;
   let nx = Math.max(-limit, Math.min(limit, v.x + v.vx * clampedDt));
@@ -2939,6 +2955,24 @@ export function stepHelicopter(
       nx += (dx / d) * push;
       nz += (dz / d) * push;
       v.speed *= 0.55;
+      v.strafeSpeed = (v.strafeSpeed ?? 0) * 0.55;
+      hitObstacle = true;
+    }
+  }
+  for (let i = 0; i < colliders.cylinders.length; i++) {
+    const c = colliders.cylinders[i];
+    if (heliTop <= c.minY || heliBottom >= c.maxY) continue;
+    const dx = nx - c.x;
+    const dz = nz - c.z;
+    const minDist = heliRadius + c.radius;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minDist * minDist && dSq > 1e-6) {
+      const d = Math.sqrt(dSq);
+      const push = minDist - d;
+      nx += (dx / d) * push;
+      nz += (dz / d) * push;
+      v.speed *= 0.55;
+      v.strafeSpeed = (v.strafeSpeed ?? 0) * 0.55;
       hitObstacle = true;
     }
   }
@@ -2958,7 +2992,8 @@ export function stepHelicopter(
 
   // Realistic pitch & bank angles
   const targetPitch = (v.speed / maxFlightSpeed) * 0.24;
-  const targetRoll = -turn * 0.26 * (v.occupied && !groundedOnPad ? 1 : 0);
+  const targetRoll = (-turn * 0.2 - ((v.strafeSpeed ?? 0) / 24) * 0.22)
+    * (v.occupied && !groundedOnPad ? 1 : 0);
   v.pitch += (targetPitch - v.pitch) * (1 - Math.exp(-7 * clampedDt));
   v.roll += (targetRoll - v.roll) * (1 - Math.exp(-7 * clampedDt));
 
