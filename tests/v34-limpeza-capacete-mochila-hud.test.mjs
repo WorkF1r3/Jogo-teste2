@@ -231,8 +231,8 @@ test('mapa grande: abrir, marcar ponto, zoom, equipe/rota/zona', () => {
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="42"/);
+  assert.match(manifest, /android:versionCode="43"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
-  assert.match(read('package.json'), /37\.0\.0-arma-mao-direita-personagem/);
+  assert.match(read('src/main.ts'), /v38\.0 · Roupas Realistas e Calça/);
+  assert.match(read('package.json'), /38\.0\.0-roupas-realistas-calca/);
 });

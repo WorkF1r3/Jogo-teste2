@@ -1,6 +1,8 @@
 // Herói do lobby/partida: modelo humano adulto novo
 // (feminina Aurora / masculino Atlas, CC0), roupa padrão atual
-// (sem skin): top/camiseta branca, shorts bege, capacete nível 1/2/3
+// (sem skin): top/camiseta branca, shorts bege ou calça longa
+// arredondados seguindo o corpo,
+// tênis preto detalhado, capacete nível 1/2/3
 // e mochila realista.
 // Nenhum personagem quadrado,
 // chibi ou procedural visível — enquanto o modelo carrega, o

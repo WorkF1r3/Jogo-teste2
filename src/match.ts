@@ -767,6 +767,7 @@ export class Match {
       shirt: pick('shirt', 3), shorts: pick('shorts', 5), shoes: pick('shoes', 7),
       eyes: pick('eyes', 11), skin: pick('skin', 13), hair: pick('hair', 17),
       hairStyle: ['preso', 'solto', 'curto', 'espetado'][Math.abs(colorIdx) % 4],
+      bottom: Math.abs(colorIdx) % 2 === 0 ? 'calca' : 'shorts',
     };
     group.userData.backpackId = backpack?.id ?? 'nenhuma';
     group.userData.helmetLevel = helmetLevel;

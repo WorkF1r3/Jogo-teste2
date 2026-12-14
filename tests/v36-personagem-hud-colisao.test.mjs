@@ -30,7 +30,10 @@ test('personagem limpo: sem bolha no corpo, capacete só com loot', async () => 
   const outfit = src.slice(src.indexOf('function outfitPieces'), src.indexOf('function helmetPieces'));
   const helmet = src.slice(src.indexOf('function helmetPieces'), src.indexOf('function backpackPieces'));
   const backpack = src.slice(src.indexOf('function backpackPieces'), src.indexOf('const garmentMaterial'));
-  assert.doesNotMatch(outfit.replace(/head:cabelo[^\n]*/g,''), /ell\(/, 'roupa sem bolha (coque é cabelo)');
+  // v38: elipsoide só em tênis/bolso/ombro da manga — nunca bolha no corpo
+  const ellLines = outfit.split('\n').filter((l) => /ell\(/.test(l)
+    && !/head:cabelo|tenis|bolso|manga|bone, ell/.test(l));
+  assert.deepEqual(ellLines, [], 'roupa sem bolha no corpo (coque é cabelo)');
   assert.doesNotMatch(backpack, /ell\(/, 'mochila sem bolha');
   assert.match(helmet, /if \(level < 1\) return \[\]/, 'sem loot = cabeça limpa');
   assert.match(helmet, /viseira RETA/, 'viseira reta, não bolha');
@@ -38,7 +41,7 @@ test('personagem limpo: sem bolha no corpo, capacete só com loot', async () => 
     const clean = await figure(g, {});
     const withHelmet = await figure(g, { helmetLevel: 3 });
     const withPack = await figure(g, { backpack: backpackById('padrao') });
-    assert.ok(clean.meshCount() <= 14, `${g} limpo poucas meshes`);
+    assert.ok(clean.meshCount() <= 22, `${g} limpo poucas meshes fundidas`);
     assert.ok(withHelmet.meshCount() >= clean.meshCount(), `${g} capacete aparece com loot (fundido)`);
     const verts = (fig) => { let n = 0; fig.group.traverse((o) => { if (o.isMesh) n += o.geometry.attributes.position.count; }); return n; };
     assert.ok(verts(withPack) > verts(clean), `${g} mochila só equipada`);
@@ -194,7 +197,7 @@ test('Explorar Bermuda: sem bots, sem zona, veículos livres', () => {
 test('identidade v36 instala por cima da v35 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="42"/);
+  assert.match(manifest, /android:versionCode="43"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
+  assert.match(read('src/main.ts'), /v38\.0 · Roupas Realistas e Calça/);
 });

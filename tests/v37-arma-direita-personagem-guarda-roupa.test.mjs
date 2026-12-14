@@ -141,9 +141,9 @@ test('lobby: personagem mais para frente/perto da câmera', () => {
 test('identidade v37 instala por cima da v36 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="42"/);
+  assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 42);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita/);
+  assert.match(read('src/main.ts'), /v3[78]\.0/);
 });
 
 test('minimapa: maior, foto de cima real, zoom local, cone e tiro inimigo', () => {

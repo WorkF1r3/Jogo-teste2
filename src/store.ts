@@ -25,7 +25,7 @@ export {
   claimDailyLogin, claimEvent, cosmeticPrice, csMapById, deleteSkinPack,
   doubleCoinsActive, downloadSkinPack, downloadedSkinKb, ensureEventPeriods,
   eventActive, eventClaimId, eventDeadlineLabel, eventDefs, isSkinDownloaded,
-  backpackById, DEFAULT_WARDROBE, encodeWardrobe, HAIR_STYLES, loginDayAvailable, outfitById, sanitizeWardrobe, skinPackCatalog, skinRarity, skinSizeKb, WARDROBE_CATEGORIES, WARDROBE_COLORS, wardrobeHex,
+  backpackById, BOTTOM_STYLES, DEFAULT_WARDROBE, encodeWardrobe, HAIR_STYLES, loginDayAvailable, outfitById, sanitizeWardrobe, skinPackCatalog, skinRarity, skinSizeKb, WARDROBE_CATEGORIES, WARDROBE_COLORS, wardrobeHex,
   spinWheel, totalSkinKb, vehicleSkinById, weaponSkinById, wheelAvailable,
 } from './cosmetics.ts';
 export type { SkinPackItem, SkinPackKind, SkinRarity, WardrobeState } from './cosmetics.ts';

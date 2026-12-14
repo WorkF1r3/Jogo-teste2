@@ -185,8 +185,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="42"/);
+  assert.match(manifest, /android:versionCode="43"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v37\.0 · Arma na Mão Direita, Personagem e Guarda-Roupa/);
-  assert.match(read('package.json'), /37\.0\.0-arma-mao-direita-personagem/);
+  assert.match(read('src/main.ts'), /v38\.0 · Roupas Realistas e Calça/);
+  assert.match(read('package.json'), /38\.0\.0-roupas-realistas-calca/);
 });

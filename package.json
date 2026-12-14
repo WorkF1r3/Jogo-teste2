@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "37.0.0-arma-mao-direita-personagem",
+  "version": "38.0.0-roupas-realistas-calca",
   "type": "module",
   "scripts": {
     "dev": "vite",

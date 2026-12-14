@@ -148,7 +148,7 @@ export const WARDROBE_COLORS: Record<string, WardrobeColor[]> = {
 };
 export const WARDROBE_CATEGORIES = [
   { id: 'shirt', name: 'Camisa / Top', icon: '👕' },
-  { id: 'shorts', name: 'Bermuda / Shorts', icon: '🩳' },
+  { id: 'shorts', name: 'Bermuda / Calça', icon: '👖' },
   { id: 'shoes', name: 'Tênis', icon: '👟' },
   { id: 'eyes', name: 'Cor dos olhos', icon: '👁️' },
   { id: 'skin', name: 'Tom de pele', icon: '🧑' },
@@ -161,13 +161,20 @@ export const HAIR_STYLES = [
   { id: 'curto', name: 'Curto', icon: '✂️' },
   { id: 'espetado', name: 'Espetado', icon: '⚡' },
 ] as const;
+/** Parte de baixo da roupa principal: bermuda curta ou calça longa. */
+export const BOTTOM_STYLES = [
+  { id: 'shorts', name: 'Bermuda / Shorts', icon: '🩳' },
+  { id: 'calca', name: 'Calça longa', icon: '👖' },
+] as const;
 export interface WardrobeState {
   shirt: string; shorts: string; shoes: string;
   eyes: string; skin: string; hair: string; hairStyle: string;
+  bottom: string; // 'shorts' | 'calca' (v38)
 }
 export const DEFAULT_WARDROBE: WardrobeState = {
   shirt: 'branco', shorts: 'bege', shoes: 'preto',
   eyes: 'castanho', skin: 'natural', hair: 'castanho', hairStyle: 'preso',
+  bottom: 'shorts',
 };
 export function sanitizeWardrobe(raw: unknown): WardrobeState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<WardrobeState>;
@@ -178,6 +185,8 @@ export function sanitizeWardrobe(raw: unknown): WardrobeState {
     eyes: pick('eyes'), skin: pick('skin'), hair: pick('hair'),
     hairStyle: HAIR_STYLES.some((h) => h.id === r.hairStyle)
       ? String(r.hairStyle) : DEFAULT_WARDROBE.hairStyle,
+    bottom: BOTTOM_STYLES.some((b) => b.id === r.bottom)
+      ? String(r.bottom) : DEFAULT_WARDROBE.bottom,
   };
 }
 export function wardrobeHex(cat: WardrobeCategory, id: string): number {
@@ -187,7 +196,7 @@ export function wardrobeHex(cat: WardrobeCategory, id: string): number {
 /** Codifica p/ online: principal|base + cores (sem skin fantasia). */
 export function encodeWardrobe(equipped: boolean, w: WardrobeState): string {
   return [equipped ? 'principal' : 'base', w.shirt, w.shorts, w.shoes,
-    w.eyes, w.skin, w.hair, w.hairStyle].join(':');
+    w.eyes, w.skin, w.hair, w.hairStyle, w.bottom].join(':');
 }
 export function decodeWardrobe(code: string | undefined):
   { equipped: boolean; wardrobe: WardrobeState } {
@@ -196,7 +205,7 @@ export function decodeWardrobe(code: string | undefined):
     equipped: parts[0] !== 'base',
     wardrobe: sanitizeWardrobe({
       shirt: parts[1], shorts: parts[2], shoes: parts[3], eyes: parts[4],
-      skin: parts[5], hair: parts[6], hairStyle: parts[7],
+      skin: parts[5], hair: parts[6], hairStyle: parts[7], bottom: parts[8],
     }),
   };
 }

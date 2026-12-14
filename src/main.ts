@@ -35,7 +35,7 @@ import {
   leagueForPoints, seasonDaysLeft,
   claimEvent, cosmeticPrice, doubleCoinsActive, ensureEventPeriods,
   ensurePassPeriods, eventActive, eventClaimId, eventDeadlineLabel, eventDefs,
-  backpackById, encodeWardrobe, HAIR_STYLES, loginDayAvailable, sanitizeWardrobe, spinWheel, WARDROBE_CATEGORIES, WARDROBE_COLORS,
+  backpackById, BOTTOM_STYLES, encodeWardrobe, HAIR_STYLES, loginDayAvailable, sanitizeWardrobe, spinWheel, WARDROBE_CATEGORIES, WARDROBE_COLORS,
   wheelAvailable, deleteSkinPack, downloadSkinPack, downloadedSkinKb,
   isSkinDownloaded, skinPackCatalog, totalSkinKb,
   loadOrCreateProfile, loadSettings, DEFAULT_SETTINGS,
@@ -44,7 +44,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v37.0 · Arma na Mão Direita, Personagem e Guarda-Roupa';
+const VERSION = 'v38.0 · Roupas Realistas e Calça';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -1672,6 +1672,12 @@ function openCharacters(): void {
         <button class="btn ${sanitizeWardrobe(p.wardrobe).hairStyle === h.id ? 'primary' : ''}"
           data-wardrobe-hair="${h.id}">${h.icon} ${esc(h.name)}${sanitizeWardrobe(p.wardrobe).hairStyle === h.id ? ' ✓' : ''}</button>`).join('')}
       </div></div></div>
+    <div class="list-row"><div style="flex:1;min-width:0"><b>👖 Parte de baixo</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      ${BOTTOM_STYLES.map((b) => `
+        <button class="btn ${sanitizeWardrobe(p.wardrobe).bottom === b.id ? 'primary' : ''}"
+          data-wardrobe-bottom="${b.id}">${b.icon} ${esc(b.name)}${sanitizeWardrobe(p.wardrobe).bottom === b.id ? ' ✓' : ''}</button>`).join('')}
+      </div></div></div>
     ${CHARACTERS.map((c) => {
       const owned = p.unlockedCharacters.includes(c.id);
       const active = p.character === c.id;
@@ -1691,6 +1697,26 @@ function openCharacters(): void {
     saveProfile(p); applyOutfit(); closeModal(); openCharacters();
     toast(p.mainOutfitEquipped ? '👕 Roupa principal equipada!' : '🧍 Base vestida');
   });
+  back.querySelectorAll('[data-wardrobe-cat]').forEach((el) => el.addEventListener('click', () => {
+    const cat = (el as HTMLElement).dataset.wardrobeCat as keyof typeof p.wardrobe;
+    p.wardrobe = sanitizeWardrobe(p.wardrobe);
+    (p.wardrobe as unknown as Record<string, string>)[cat] =
+      (el as HTMLElement).dataset.wardrobeColor ?? '';
+    saveProfile(p); applyOutfit(); closeModal(); openCharacters();
+    toast('🎨 Cor equipada — grátis!');
+  }));
+  back.querySelectorAll('[data-wardrobe-hair]').forEach((el) => el.addEventListener('click', () => {
+    p.wardrobe = sanitizeWardrobe(p.wardrobe);
+    p.wardrobe.hairStyle = (el as HTMLElement).dataset.wardrobeHair ?? 'preso';
+    saveProfile(p); applyOutfit(); closeModal(); openCharacters();
+    toast('💇 Cabelo trocado — grátis!');
+  }));
+  back.querySelectorAll('[data-wardrobe-bottom]').forEach((el) => el.addEventListener('click', () => {
+    p.wardrobe = sanitizeWardrobe(p.wardrobe);
+    p.wardrobe.bottom = (el as HTMLElement).dataset.wardrobeBottom ?? 'shorts';
+    saveProfile(p); applyOutfit(); closeModal(); openCharacters();
+    toast(p.wardrobe.bottom === 'calca' ? '👖 Calça longa equipada — grátis!' : '🩳 Bermuda equipada — grátis!');
+  }));
   back.querySelectorAll('[data-character]').forEach((el) =>
     el.addEventListener('click', () => {
       const def = characterById((el as HTMLElement).dataset.character);

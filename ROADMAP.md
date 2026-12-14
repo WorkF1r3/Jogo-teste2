@@ -358,3 +358,18 @@ testes. Não testado no Ace 2 Pro.
   inimigo <=150m bolinha vermelha ~3,5s. Mapa todo só no mapa grande.
 - APK v37, versionCode 42, mesmo package/assinatura, 249 testes.
   Não testado no Ace 2 Pro.
+
+## Feito na v38 (roupas realistas arredondadas + calça longa)
+- Camisa/top era cilindro reto sem ombro/peito/cintura: refeita em
+  tubo de tecido com perfil por anéis seguindo o corpo, dobra radial,
+  sombreamento por vértice, gola careca/decote com viés, mangas com
+  ombro e punho, alças seguindo o ombro, costuras pespontadas, barra.
+- Calça longa no guarda-roupa (bermuda/calça grátis, salvo, online,
+  save/código antigo migra p/ bermuda): cós, cinto, passantes, fivela,
+  botão, braguilha com zíper, bolsos frontal diagonal e traseiro,
+  costura lateral, vinco frontal, joelho/panturrilha/tornozelo, bainha.
+- Tênis detalhado: sola/entressola arredondadas, biqueira, calcanhar,
+  língua, cadarço cruzado, ilhós, faixa lateral. Cores grátis mantidas,
+  base sempre vestida, bots variam bermuda/calça, LOD leve.
+- APK v38, versionCode 43, mesmo package/assinatura, 254 testes.
+  Não testado no Ace 2 Pro.

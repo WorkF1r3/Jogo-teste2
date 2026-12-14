@@ -79,7 +79,11 @@ export interface HumanFigure {
 }
 
 /* ---------- peças arredondadas fundidas por osso ---------- */
-interface Piece { bone: string; geo: THREE.BufferGeometry; color: number }
+interface Piece {
+  bone: string; geo: THREE.BufferGeometry; color: number;
+  /** sombreamento por vértice (dobra/tecido): fator sobre a cor */
+  shadeFn?: (x: number, y: number, z: number) => number;
+}
 function xform(geo: THREE.BufferGeometry, x: number, y: number, z: number,
   rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
@@ -107,41 +111,195 @@ function shade(color: number, f: number): number {
 const DARK = 0x15181d;
 const WHITE = 0xf8fafc;
 
-/** Corpo-base + roupa principal (v37, referência do Erick):
- *  feminina alta/magra, cabelo preso, top branco curto, shorts bege
- *  curto com cinto preto e tênis preto; masculino no mesmo formato,
- *  camiseta branca e shorts bege. A base SEMPRE veste top/regata e
- *  shorts apropriados — desequipar a roupa principal nunca deixa
- *  pelado. Sem elipsoides/bolhas: tecido rente ao modelo. */
+/* ---------- tecido arredondado seguindo o corpo (v38) ----------
+ * A camisa era cilindro reto de raio único: sem ombro, sem peito,
+ * sem cintura — daí a falta de arredondamento/naturalidade. Agora a
+ * roupa é um tubo de tecido com perfil por anéis (raio X/Z e centro
+ * por altura), seguindo ombros, peito, cintura e quadril, com
+ * ondulação radial de dobra e sombreamento por vértice. */
+interface ClothRing {
+  y: number; rx: number; rz: number; cz?: number; cx?: number;
+  wr?: number; // força da dobra neste anel (0..1)
+  yOff?: (theta: number) => number; // borda curva (decote/barra)
+}
+function clothTube(rings: ClothRing[], seg = 28, wrinkle = 0.014): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  rings.forEach((ring, i) => {
+    for (let j = 0; j <= seg; j++) {
+      const th = (j / seg) * Math.PI * 2;
+      const fold = 1 + wrinkle * (ring.wr ?? 0.5)
+        * Math.sin(th * 7 + ring.y * 22) * Math.sin(th * 3 - ring.y * 9);
+      pos.push(
+        (ring.cx ?? 0) + Math.cos(th) * ring.rx * fold,
+        ring.y + (ring.yOff ? ring.yOff(th) : 0),
+        (ring.cz ?? 0) + Math.sin(th) * ring.rz * fold,
+      );
+      if (i > 0 && j < seg) {
+        const a = (i - 1) * (seg + 1) + j;
+        const b = i * (seg + 1) + j;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+/** Borda de tecido (gola/barra/punho) seguindo uma elipse. */
+function clothRim(rx: number, rz: number, y: number, tube = 0.009, cz = 0,
+  yOff?: (theta: number) => number): THREE.BufferGeometry {
+  const pts: THREE.Vector3[] = [];
+  for (let j = 0; j < 24; j++) {
+    const th = (j / 24) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(th) * rx,
+      y + (yOff ? yOff(th) : 0), cz + Math.sin(th) * rz));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts, true);
+  return new THREE.TubeGeometry(curve, 48, tube, 6, true);
+}
+/** Costura pespontada: pontinhos ao longo de um caminho. */
+function stitchLine(
+  add: (bone: string, geo: THREE.BufferGeometry, color: number) => void,
+  bone: string, from: THREE.Vector3, to: THREE.Vector3, color: number, n = 7,
+): void {
+  for (let i = 0; i < n; i++) {
+    const k = (i + 0.5) / n;
+    const p = from.clone().lerp(to, k);
+    const d = to.clone().sub(from);
+    const len = Math.max(0.008, d.length() / n * 0.55);
+    const geo = new THREE.CapsuleGeometry(0.0022, len, 2, 5);
+    const q = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0), d.normalize());
+    geo.applyMatrix4(new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)));
+    add(bone, geo, color);
+  }
+}
+/** Sombreamento de tecido: dobra vertical + trama fina. */
+const fabricShade = (base = 0.97) => (x: number, y: number, z: number): number => {
+  const th = Math.atan2(z, x);
+  return base + Math.sin(th * 7 + y * 22) * 0.045
+    + Math.sin(y * 160 + th * 24) * 0.012;
+};
+const denimShade = (x: number, y: number, z: number): number => {
+  const th = Math.atan2(z, x);
+  return 0.95 + Math.sin(th * 6 - y * 16) * 0.05
+    + Math.sin((x + y) * 220) * 0.018 + Math.sin((z - y) * 200) * 0.014;
+};
+
+/** Corpo-base + roupa principal (v38, referência do Erick):
+ *  feminina alta/magra, cabelo preso, top branco curto arredondado,
+ *  shorts bege ou CALÇA longa com cinto preto e tênis detalhado;
+ *  masculino no mesmo formato, camiseta arredondada com gola e
+ *  mangas. A base SEMPRE veste top/regata e shorts apropriados —
+ *  desequipar a roupa principal nunca deixa pelado. Sem bolhas:
+ *  tecido rente ao modelo, seguindo ombro/peito/cintura/quadril. */
 function outfitPieces(
-  gender: Gender, _outfit: OutfitDef | null, _lod: boolean, equipped = true,
+  gender: Gender, _outfit: OutfitDef | null, lod: boolean, equipped = true,
   wardrobe: WardrobeState = DEFAULT_WARDROBE,
 ): Piece[] {
-  void _outfit; void _lod;
+  void _outfit;
   const pieces: Piece[] = [];
-  const add = (bone: string, geo: THREE.BufferGeometry, color: number): void => {
-    pieces.push({ bone, geo, color });
+  const add = (bone: string, geo: THREE.BufferGeometry, color: number,
+    shadeFn?: Piece['shadeFn']): void => {
+    pieces.push({ bone, geo, color, shadeFn });
   };
   const f = gender === 'f';
-  const shorts = wardrobeHex('shorts', wardrobe.shorts);
+  const seg = lod ? 18 : 30;
+  const detail = !lod;
+  const pants = wardrobeHex('shorts', wardrobe.shorts);
+  const pantsDark = shade(pants, 0.78);
+  const pantsLight = shade(pants, 1.16);
   const shirt = wardrobeHex('shirt', wardrobe.shirt);
+  const shirtDark = shade(shirt, 0.82);
   const shoe = wardrobeHex('shoes', wardrobe.shoes);
   const hairColor = wardrobeHex('hair', wardrobe.hair);
   const baseTop = f ? 0x2b2f36 : 0x3a4149;
   const baseShorts = 0x23272e;
-  // ---- base apropriada (sempre presente, rente ao corpo) ----
-  add('chest', cyl(f ? 0.15 : 0.182, f ? 0.132 : 0.162, f ? 0.25 : 0.34,
-    0, f ? 0.03 : -0.01, 0, 0, 0, 0.66), baseTop);
-  if (!f) add('spine', cyl(0.172, 0.164, 0.23, 0, 0.02, 0, 0, 0, 0.68), baseTop);
-  add('hips', cyl(f ? 0.172 : 0.184, f ? 0.18 : 0.192, 0.19, 0, -0.04, 0, 0, 0, 0.7), baseShorts);
+  const longPants = equipped && wardrobe.bottom === 'calca';
+
+  /* ----- tronco: perfil arredondado ombro→peito→cintura ----- */
+  const torsoRings = (grow: number): ClothRing[] => f
+    ? [
+      { y: -0.175, rx: 0.142 + grow, rz: 0.112 + grow, cz: 0.012, wr: 0.25 },
+      { y: -0.1, rx: 0.156 + grow, rz: 0.126 + grow, cz: 0.018, wr: 0.55 },
+      { y: -0.02, rx: 0.164 + grow, rz: 0.134 + grow, cz: 0.022, wr: 0.4 },
+      { y: 0.06, rx: 0.162 + grow, rz: 0.13 + grow, cz: 0.018, wr: 0.3 },
+      { y: 0.125, rx: 0.144 + grow, rz: 0.108 + grow, cz: 0.01, wr: 0.2 },
+      { y: 0.165, rx: 0.12 + grow, rz: 0.092 + grow, cz: 0.004, wr: 0.05,
+        yOff: (th) => -0.052 * Math.max(0, Math.sin(th)) ** 1.5
+          + 0.012 * Math.max(0, -Math.sin(th)) },
+    ]
+    : [
+      { y: -0.19, rx: 0.174 + grow, rz: 0.128 + grow, cz: -0.004, wr: 0.8 },
+      { y: -0.1, rx: 0.186 + grow, rz: 0.135 + grow, cz: -0.006, wr: 0.75 },
+      { y: 0.0, rx: 0.192 + grow, rz: 0.139 + grow, cz: -0.008, wr: 0.5 },
+      { y: 0.08, rx: 0.188 + grow, rz: 0.133 + grow, cz: -0.008, wr: 0.35 },
+      { y: 0.145, rx: 0.168 + grow, rz: 0.118 + grow, cz: -0.006, wr: 0.15 },
+      { y: 0.185, rx: 0.128 + grow, rz: 0.096 + grow, cz: -0.004, wr: 0.05,
+        yOff: (th) => -0.03 * Math.max(0, Math.sin(th)) ** 1.5
+          + 0.01 * Math.max(0, -Math.sin(th)) },
+    ];
+  // base apropriada (sempre presente, rente ao corpo)
+  add('chest:camisa', clothTube(torsoRings(-0.007), seg), baseTop, fabricShade(0.94));
+  if (!f) {
+    add('spine:camisa', clothTube([
+      { y: -0.17, rx: 0.172, rz: 0.12, cz: -0.004, wr: 0.8 },
+      { y: -0.05, rx: 0.178, rz: 0.124, cz: -0.012, wr: 0.7 },
+      { y: 0.08, rx: 0.186, rz: 0.129, cz: -0.006, wr: 0.5 },
+      { y: 0.17, rx: 0.19, rz: 0.131, cz: -0.006, wr: 0.3 },
+    ], seg), baseTop, fabricShade(0.94));
+  }
+
+  /* ----- quadril + pernas (bermuda ou calça) ----- */
+  const hipRings = (grow: number): ClothRing[] => [
+    { y: 0.135, rx: (f ? 0.166 : 0.178) + grow, rz: (f ? 0.124 : 0.13) + grow, cz: -0.002, wr: 0.15 },
+    { y: 0.06, rx: (f ? 0.176 : 0.188) + grow, rz: (f ? 0.13 : 0.136) + grow, cz: -0.002, wr: 0.45 },
+    { y: -0.02, rx: (f ? 0.183 : 0.195) + grow, rz: (f ? 0.136 : 0.142) + grow, cz: -0.002, wr: 0.55 },
+    { y: -0.1, rx: (f ? 0.175 : 0.187) + grow, rz: (f ? 0.13 : 0.136) + grow, cz: -0.002, wr: 0.5 },
+    { y: -0.165, rx: (f ? 0.156 : 0.168) + grow, rz: (f ? 0.116 : 0.122) + grow, wr: 0.3 },
+    { y: -0.235, rx: (f ? 0.132 : 0.144) + grow, rz: (f ? 0.1 : 0.106) + grow, cz: 0.002, wr: 0.25 },
+  ];
+  const thighRings = (grow: number, hemY: number): ClothRing[] => [
+    { y: 0.03, rx: (f ? 0.104 : 0.112) + grow, rz: (f ? 0.115 : 0.123) + grow, cz: 0.004, wr: 0.5 },
+    { y: -0.1, rx: (f ? 0.1 : 0.108) + grow, rz: (f ? 0.111 : 0.119) + grow, cz: 0.004, wr: 0.65 },
+    { y: -0.2, rx: (f ? 0.093 : 0.101) + grow, rz: (f ? 0.104 : 0.112) + grow, cz: 0.002, wr: 0.6 },
+    { y: hemY, rx: (f ? 0.086 : 0.094) + grow, rz: (f ? 0.096 : 0.104) + grow, wr: 0.35 },
+  ];
+  add('hips:calca', clothTube(hipRings(-0.008), seg), baseShorts, denimShade);
   for (const s of [-1, 1] as const) {
     const L = s < 0 ? 'L' : 'R';
-    add(`thigh${L}`, cyl(0.1, 0.094, 0.15, 0, -0.09, 0, 0, 0, 0.84), baseShorts);
-    // tênis preto de sola branca (base e roupa principal)
-    add(`foot${L}`, box(0.104, 0.082, 0.26, -0.035 * s, -0.04, 0.095), shoe);
-    add(`foot${L}`, box(0.098, 0.05, 0.08, -0.035 * s, -0.055, 0.215, 0.18), shoe);
-    add(`foot${L}`, box(0.11, 0.028, 0.29, -0.035 * s, -0.09, 0.1), WHITE);
+    add(`thigh${L}:perna`, clothTube(thighRings(-0.009, -0.2), seg), baseShorts, denimShade);
   }
+
+  /* ----- tênis detalhado: sola, biqueira, língua, cadarço ----- */
+  for (const s of [-1, 1] as const) {
+    const L = s < 0 ? 'L' : 'R';
+    const bone = `foot${L}:tenis`;
+    const cx = -0.02 * s;
+    add(bone, ell(0.09, cx, -0.082, 0.072, 0.6, 0.25, 1.38), WHITE); // sola arredondada
+    add(bone, ell(0.09, cx, -0.07, 0.072, 0.585, 0.2, 1.34), shade(shoe, 0.75)); // entressola
+    add(bone, ell(0.088, cx, -0.048, 0.058, 0.57, 0.5, 1.24), shoe, fabricShade(0.96));
+    add(bone, ell(0.082, cx, -0.052, 0.145, 0.56, 0.42, 0.62), shade(shoe, 1.12)); // biqueira
+    add(bone, ell(0.08, cx, -0.04, -0.028, 0.55, 0.62, 0.55), shade(shoe, 0.85)); // calcanhar
+    add(bone, box(0.062, 0.016, 0.11, cx, -0.008, 0.045, -0.5), shade(shoe, 0.9)); // língua
+    add(bone, torus(0.042, 0.01, cx, 0.002, -0.008, Math.PI / 2, 0.82, 1.05), shade(shoe, 0.8));
+    if (detail) {
+      for (let i = 0; i < 4; i++) { // cadarço cruzado + ilhós
+        const z = 0.018 + i * 0.028;
+        const y = -0.012 - i * 0.009;
+        add(bone, box(0.07, 0.007, 0.011, cx, y, z, -0.28, 0.5), WHITE);
+        add(bone, box(0.07, 0.007, 0.011, cx, y + 0.004, z, -0.28, -0.5), shade(WHITE, 0.92));
+        for (const e of [-1, 1] as const) {
+          add(bone, cyl(0.005, 0.005, 0.006, cx + 0.037 * e, y - 0.004, z, 0, Math.PI / 2), 0x9ca3af);
+        }
+      }
+      add(bone, box(0.006, 0.02, 0.13, cx + 0.052 * s, -0.052, 0.07), WHITE); // faixa lateral
+    }
+  }
+
   // olhos (íris plana na frente) + cabelo grátis: cor e estilo
   for (const s of [-1, 1] as const) {
     pieces.push({
@@ -152,7 +310,6 @@ function outfitPieces(
   }
   const hairStyle = wardrobe.hairStyle;
   if (hairStyle === 'preso') {
-    // coque/rabo atrás, como na referência (não é bolha no rosto)
     pieces.push({ bone: 'head:cabelo', geo: ell(0.052, 0, 0.19, -0.105, 1, 0.92, 1), color: hairColor });
     pieces.push({ bone: 'head:cabelo', geo: cap(0.02, f ? 0.09 : 0.05, 0, 0.09, -0.125, 0.25), color: hairColor });
   } else if (hairStyle === 'solto') {
@@ -173,27 +330,166 @@ function outfitPieces(
     });
   }
   if (!equipped) return pieces;
-  // ---- roupa principal equipável (por cima da base) ----
-  add('chest', cyl(f ? 0.164 : 0.194, f ? 0.144 : 0.174, f ? 0.25 : 0.37,
-    0, f ? 0.025 : -0.005, 0, 0, 0, 0.7), shirt);
-  if (!f) add('spine', cyl(0.184, 0.176, 0.24, 0, 0.02, 0, 0, 0, 0.72), shirt);
+
+  /* ----- roupa principal: camisa/top arredondado com detalhes ----- */
+  add('chest:camisa', clothTube(torsoRings(0.004), seg), shirt, fabricShade());
   if (f) {
-    // alças escuras do top sobre os ombros, barriga de fora abaixo
+    // decote com viés seguindo a curva + barra canelada sob o busto
+    const scoop = (th: number): number => -0.052 * Math.max(0, Math.sin(th)) ** 1.5
+      + 0.012 * Math.max(0, -Math.sin(th));
+    add('chest:camisa', clothRim(0.124, 0.096, 0.165, 0.0085, 0.004, scoop), shirtDark);
+    add('chest:camisa', clothTube([
+      { y: -0.185, rx: 0.145, rz: 0.114, cz: 0.012, wr: 0.1 },
+      { y: -0.145, rx: 0.149, rz: 0.117, cz: 0.013, wr: 0.1 },
+    ], seg, 0.004), shirtDark, fabricShade(0.9));
+    // alças largas sobre os ombros (segmentos seguindo a curva)
     for (const s of [-1, 1] as const) {
-      add('chest', box(0.034, 0.17, 0.014, 0.102 * s, 0.2, 0.052, -0.16, 0.08 * s), 0x2b2f36);
-      add('chest', box(0.034, 0.15, 0.014, 0.102 * s, 0.2, -0.055, 0.16, -0.08 * s), 0x2b2f36);
+      for (let i = 0; i < 5; i++) {
+        const k = i / 4;
+        const z = 0.075 - k * 0.15;
+        const y = 0.132 + Math.sin(k * Math.PI) * 0.038;
+        add('chest:camisa', box(0.038, 0.014, 0.045, 0.098 * s, y, z,
+          (k - 0.5) * 1.5, 0.06 * s), 0x2b2f36);
+      }
+      if (detail) {
+        stitchLine(add, 'chest:camisa',
+          new THREE.Vector3(0.088 * s, 0.13, 0.082),
+          new THREE.Vector3(0.088 * s, -0.1, 0.1), shirtDark, 6);
+      }
     }
-    add('chest', cyl(0.16, 0.156, 0.035, 0, -0.115, 0, 0, 0, 0.68), 0x9aa3ad);
   } else {
-    add('neck', torus(0.072, 0.012, 0, 0.045, 0, Math.PI / 2, 1, 0.88), 0xe2e8f0);
+    add('spine:camisa', clothTube([
+      { y: -0.185, rx: 0.18, rz: 0.126, cz: -0.004, wr: 0.85 },
+      { y: -0.08, rx: 0.186, rz: 0.13, cz: -0.004, wr: 0.8 },
+      { y: 0.05, rx: 0.193, rz: 0.134, cz: -0.006, wr: 0.6 },
+      { y: 0.175, rx: 0.197, rz: 0.136, cz: -0.006, wr: 0.35 },
+    ], seg), shirt, fabricShade());
+    // barra da camiseta sobre o cós, levemente aberta
+    add('hips:camisa', clothTube([
+      { y: 0.13, rx: 0.186, rz: 0.132, cz: -0.004, wr: 0.5 },
+      { y: 0.07, rx: 0.192, rz: 0.137, cz: -0.003, wr: 0.75 },
+      { y: 0.035, rx: 0.194, rz: 0.139, cz: -0.002, wr: 0.6,
+        yOff: (th) => -0.012 * Math.max(0, Math.sin(th)) },
+    ], seg), shirt, fabricShade());
+    add('hips:camisa', clothRim(0.194, 0.139, 0.035, 0.007, -0.002,
+      (th) => -0.012 * Math.max(0, Math.sin(th))), shirtDark);
+    // gola careca canelada (dois anéis) seguindo o decote
+    const collar = (th: number): number => -0.03 * Math.max(0, Math.sin(th)) ** 1.5
+      + 0.01 * Math.max(0, -Math.sin(th));
+    add('chest:camisa', clothRim(0.132, 0.1, 0.185, 0.01, -0.004, collar), shirtDark);
+    add('chest:camisa', clothRim(0.136, 0.104, 0.172, 0.006, -0.004, collar), shirtDark);
+    // mangas curtas arredondadas com ombro e punho
+    for (const s of [-1, 1] as const) {
+      const L = s < 0 ? 'L' : 'R';
+      const bone = `upperArm${L}:manga`;
+      add(bone, ell(0.062, 0, -0.012, 0, 1, 0.62, 1), shirt, fabricShade());
+      add(bone, clothTube([
+        { y: 0.015, rx: 0.062, rz: 0.062, wr: 0.3 },
+        { y: -0.05, rx: 0.06, rz: 0.06, wr: 0.55 },
+        { y: -0.11, rx: 0.055, rz: 0.055, wr: 0.5 },
+        { y: -0.14, rx: 0.053, rz: 0.053, wr: 0.2 },
+      ], seg), shirt, fabricShade());
+      add(bone, clothRim(0.053, 0.053, -0.14, 0.006), shirtDark);
+      if (detail) { // costura do ombro
+        stitchLine(add, bone, new THREE.Vector3(0.05 * s, 0.045, 0.055),
+          new THREE.Vector3(0.05 * s, 0.045, -0.055), shirtDark, 5);
+      }
+    }
+    if (detail) { // dobras de tecido na barriga (linhas suaves)
+      for (const [y, r] of [[-0.12, 0.187], [-0.04, 0.193]] as const) {
+        add('spine:camisa', xform(
+          new THREE.TorusGeometry(r, 0.004, 5, 24, Math.PI * 0.85),
+          0, y, 0, Math.PI / 2, 0, Math.PI * 0.08, 1, 1, 0.66), shirtDark);
+      }
+    }
   }
-  add('hips', cyl(f ? 0.184 : 0.196, f ? 0.194 : 0.206, 0.2, 0, -0.04, 0, 0, 0, 0.73), shorts);
-  add('hips', cyl(0.19, 0.19, 0.045, 0, 0.078, 0, 0, 0, 0.73), DARK);
-  add('hips', box(0.055, 0.035, 0.014, 0, 0.078, 0.14), 0x9ca3af);
+
+  /* ----- bermuda ou calça longa com bolsos/cinto/botão/zíper ----- */
+  add('hips:calca', clothTube(hipRings(0.004), seg), pants, denimShade);
+  const waistRx = (f ? 0.172 : 0.184);
+  const waistRz = (f ? 0.13 : 0.136);
+  add('hips:calca', clothTube([ // cós
+    { y: 0.145, rx: waistRx, rz: waistRz, wr: 0.08 },
+    { y: 0.095, rx: waistRx + 0.004, rz: waistRz + 0.004, wr: 0.12 },
+  ], seg, 0.004), pantsDark, denimShade);
+  add('hips:calca', clothTube([ // cinto preto
+    { y: 0.132, rx: waistRx + 0.007, rz: waistRz + 0.007, wr: 0.02 },
+    { y: 0.1, rx: waistRx + 0.008, rz: waistRz + 0.008, wr: 0.02 },
+  ], seg, 0.002), DARK);
+  add('hips:calca', box(0.058, 0.036, 0.014, 0, 0.116, waistRz + 0.006), 0xb6bec9); // fivela
+  add('hips:calca', box(0.036, 0.02, 0.016, 0, 0.116, waistRz + 0.007), DARK);
+  for (const a of [0.5, 1.25, Math.PI, -1.25, -0.5]) { // passantes do cinto
+    add('hips:calca', xform(new THREE.BoxGeometry(0.02, 0.062, 0.012),
+      Math.sin(a) * (waistRx + 0.006), 0.116, Math.cos(a) * (waistRz + 0.006),
+      0, a, 0), pantsDark);
+  }
+  // botão + braguilha com zíper e pesponto
+  add('hips:calca', cyl(0.011, 0.011, 0.008, 0, 0.082, waistRz + 0.002, Math.PI / 2), 0xb6bec9);
+  add('hips:calca', box(0.026, 0.13, 0.01, 0, 0.005, waistRz - 0.002, 0.06), pantsDark);
+  add('hips:calca', box(0.007, 0.11, 0.012, 0, 0.005, waistRz + 0.002, 0.06), 0x6b7280);
+  if (detail) {
+    stitchLine(add, 'hips:calca', new THREE.Vector3(-0.02, 0.07, waistRz + 0.006),
+      new THREE.Vector3(-0.02, -0.055, waistRz - 0.002), pantsLight, 6);
+    stitchLine(add, 'hips:calca', new THREE.Vector3(0.02, 0.07, waistRz + 0.006),
+      new THREE.Vector3(0.02, -0.055, waistRz - 0.002), pantsLight, 6);
+  }
+  for (const s of [-1, 1] as const) {
+    // bolso frontal diagonal com abertura e fundo levemente marcado
+    add('hips:calca', box(0.085, 0.014, 0.012, 0.118 * s, 0.045, waistRz - 0.018, 0, -0.62 * s), pantsDark);
+    add('hips:calca', ell(0.055, 0.112 * s, -0.005, waistRz - 0.045, 1, 1.25, 0.42), pants, denimShade); // fundo do bolso
+    // bolso traseiro com pesponto
+    add('hips:calca', box(0.095, 0.105, 0.012, 0.088 * s, 0.0, -(waistRz - 0.002), -0.05), pantsDark);
+    if (detail) {
+      stitchLine(add, 'hips:calca',
+        new THREE.Vector3(0.045 * s, 0.045, -(waistRz + 0.006)),
+        new THREE.Vector3(0.13 * s, 0.045, -(waistRz - 0.014)), pantsLight, 5);
+      stitchLine(add, 'hips:calca',
+        new THREE.Vector3(0.045 * s, -0.045, -(waistRz + 0.004)),
+        new THREE.Vector3(0.13 * s, -0.045, -(waistRz - 0.016)), pantsLight, 5);
+    }
+  }
   for (const s of [-1, 1] as const) {
     const L = s < 0 ? 'L' : 'R';
-    if (!f) add(`upperArm${L}`, cyl(0.072, 0.066, 0.14, 0, -0.06, 0), shirt);
-    add(`thigh${L}`, cyl(0.098, 0.093, 0.16, 0, -0.095, 0, 0, 0, 0.87), shorts);
+    const hemY = longPants ? -0.42 : (f ? -0.27 : -0.3);
+    add(`thigh${L}:perna`, clothTube(thighRings(0.003, longPants ? -0.44 : hemY), seg),
+      pants, denimShade);
+    if (!longPants) { // barra da bermuda com dobra e pesponto
+      const hrx = (f ? 0.089 : 0.097);
+      const hrz = (f ? 0.099 : 0.107);
+      add(`thigh${L}:perna`, clothTube([
+        { y: hemY + 0.035, rx: hrx, rz: hrz, wr: 0.2 },
+        { y: hemY, rx: hrx + 0.002, rz: hrz + 0.002, wr: 0.15 },
+      ], seg, 0.005), pantsDark, denimShade);
+      add(`thigh${L}:perna`, clothRim(hrx + 0.002, hrz + 0.002, hemY + 0.012, 0.004), pantsLight);
+    } else {
+      // canela da calça: joelho, panturrilha, tornozelo e bainha
+      add(`shin${L}:canela`, clothTube([
+        { y: 0.04, rx: f ? 0.074 : 0.08, rz: f ? 0.07 : 0.076, wr: 0.55 },
+        { y: -0.08, rx: f ? 0.068 : 0.074, rz: f ? 0.066 : 0.072, cz: -0.012, wr: 0.7 },
+        { y: -0.2, rx: f ? 0.06 : 0.066, rz: f ? 0.058 : 0.064, cz: -0.012, wr: 0.55 },
+        { y: -0.33, rx: f ? 0.054 : 0.059, rz: f ? 0.052 : 0.057, wr: 0.4 },
+        { y: -0.425, rx: f ? 0.056 : 0.061, rz: f ? 0.054 : 0.059, wr: 0.2 },
+      ], seg), pants, denimShade);
+      add(`shin${L}:canela`, clothTube([
+        { y: -0.395, rx: (f ? 0.057 : 0.062), rz: (f ? 0.055 : 0.06), wr: 0.15 },
+        { y: -0.43, rx: (f ? 0.058 : 0.063), rz: (f ? 0.056 : 0.061), wr: 0.1 },
+      ], seg, 0.004), pantsDark, denimShade);
+      add(`shin${L}:canela`, clothRim(f ? 0.058 : 0.063, f ? 0.056 : 0.061, -0.418, 0.004), pantsLight);
+    }
+    if (detail) {
+      // costura lateral + vinco frontal (calça)
+      const outer = (f ? 0.1 : 0.108) * s;
+      stitchLine(add, `thigh${L}:perna`,
+        new THREE.Vector3(outer, 0.0, 0),
+        new THREE.Vector3(outer * 0.86, longPants ? -0.4 : hemY + 0.03, 0), pantsLight, 8);
+      if (longPants) {
+        stitchLine(add, `shin${L}:canela`,
+          new THREE.Vector3((f ? 0.076 : 0.082) * s, 0.02, 0),
+          new THREE.Vector3((f ? 0.06 : 0.065) * s, -0.4, 0), pantsLight, 8);
+        add(`shin${L}:canela`, box(0.006, 0.42, 0.006, 0, -0.19, f ? 0.062 : 0.068), pantsLight);
+        add(`thigh${L}:perna`, box(0.006, 0.4, 0.006, 0, -0.2, f ? 0.088 : 0.096), pantsLight);
+      }
+    }
   }
   return pieces;
 }
@@ -297,8 +593,12 @@ function buildGarmentMeshes(
       const count = geo.attributes.position.count;
       const color = new THREE.Color(piece.color);
       const colors = new Float32Array(count * 3);
+      const pos = geo.attributes.position;
       for (let i = 0; i < count; i++) {
-        colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
+        const f = piece.shadeFn
+          ? Math.max(0.5, Math.min(1.3, piece.shadeFn(pos.getX(i), pos.getY(i), pos.getZ(i))))
+          : 1;
+        colors[i * 3] = color.r * f; colors[i * 3 + 1] = color.g * f; colors[i * 3 + 2] = color.b * f;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       for (const attr of Object.keys(geo.attributes)) {

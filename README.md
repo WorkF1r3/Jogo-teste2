@@ -1,6 +1,17 @@
-# Ilha Bermuda — Android (v37: Arma na Mão Direita, Personagem e Guarda-Roupa)
+# Ilha Bermuda — Android (v38: Roupas Realistas e Calça)
 
-**v37 (atual):** causa da arma na esquerda era o rig dos modelos com
+**v38 (atual):** roupas refeitas em tecido arredondado seguindo o
+corpo (perfil por anéis ombro/peito/cintura/quadril, dobra radial e
+sombreamento por vértice) — camisa/top com gola/decote, mangas,
+costuras, barra e dobras; **calça longa** nova no guarda-roupa
+(bermuda ou calça, grátis, salva e online) com cós, cinto, passantes,
+botão, braguilha/zíper, bolsos frontal/traseiro, costura lateral,
+vinco e bainha; tênis detalhado (sola, biqueira, língua, cadarço
+cruzado, ilhós). Cores grátis mantidas, base sempre vestida, bots
+variam bermuda/calça. 254 testes automatizados. Não testado no
+Ace 2 Pro do Erick.
+
+**v37:** causa da arma na esquerda era o rig dos modelos com
 nomes de osso espelhados (R no lado esquerdo anatômico) — corrigido:
 gatilho/coronha na mão/ombro direitos, esquerda no apoio, todas as
 armas/poses, IK de dois ossos. Só **Aurora e Atlas** (v23 limpos,
