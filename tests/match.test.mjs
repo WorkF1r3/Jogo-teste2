@@ -48,7 +48,7 @@ function run(match, seconds, dt = 1 / 30) {
 }
 
 function landPlayer(match) {
-  run(match, 4); // preparação -> avião
+  run(match, 26); // pré-jogo cabine 25s -> avião
   assert.equal(match.phase, 'plane');
   match.jumpFromPlane();
   assert.equal(match.phase, 'falling');

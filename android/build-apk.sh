@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
-JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
+SDK="${ANDROID_SDK_ROOT:-$HOME/workspace/tools/android-sdk}"
+JAVA_HOME="${JAVA_HOME:-$HOME/workspace/tools/jdk-21.0.13.1+2}"
 BT="$SDK/build-tools/35.0.0"
 export PATH="$JAVA_HOME/bin:$PATH"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"

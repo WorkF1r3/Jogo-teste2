@@ -103,11 +103,11 @@ test('FPS protegido: meshes e triângulos controlados, LOD do detalhe', async ()
   assert.equal(detail.visible, false, 'LOD: detalhe some de longe');
 });
 
-test('identidade v31 instala por cima preservando progresso', () => {
+test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="36"/);
-  assert.match(manifest, /android:versionName="31\.0-parque-realista"/);
+  assert.match(manifest, /android:versionCode="37"/);
+  assert.match(manifest, /android:versionName="32\.0-aviao-paraquedas"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v31\.0 · Parque Realista/);
+  assert.match(read('src/main.ts'), /v32\.0 · Avião e Paraquedas/);
 });

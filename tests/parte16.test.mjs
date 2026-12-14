@@ -64,11 +64,11 @@ test('varredura: 3 mapas geram mundo são (POIs, estruturas, veículos)', () => 
 
 test('textos atualizados Parte 16 (versão, notícia, convite online)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /v31.0 · Parque Realista/);
+  assert.match(main, /v32.0 · Avião e Paraquedas/);
   assert.doesNotMatch(main, /Parte 13 · BR online|Parte 10 no ar|\(Parte 13\)/);
   const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
-  assert.match(manifest, /versionCode="36"/);
-  assert.match(manifest, /31.0-parque-realista/);
+  assert.match(manifest, /versionCode="37"/);
+  assert.match(manifest, /32.0-aviao-paraquedas/);
   assert.match(manifest, /sensorLandscape/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 16: polimento final/);

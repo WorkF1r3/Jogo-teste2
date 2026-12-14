@@ -126,7 +126,7 @@ test('partida: soco acerta de perto e slots trocam de arma', () => {
     walls: () => colliders.walls,
     onSnapshot: () => {}, onEvent: () => {}, onEnd: () => {}, sfx: () => {},
   }, { nickname: 'ErickSoco', mode: 'solo', seed: 7 });
-  for (let i = 0; i < 120; i++) match.update(1 / 30, match.time);
+  for (let i = 0; i < 30 * 26; i++) match.update(1 / 30, match.time);
   match.jumpFromPlane();
   for (let i = 0; i < 90; i++) match.update(1 / 30, match.time);
   if (match.phase === 'falling') match.deployChute();
@@ -196,7 +196,7 @@ test('simulação completa: perfil/HUD salvos -> partida -> trocar arma/soco -> 
     onSnapshot: () => {}, onEvent: () => {},
     onEnd: (r) => { ended = r; }, sfx: () => {},
   }, { nickname: 'ErickFluxo', mode: 'solo', seed: 11 });
-  for (let i = 0; i < 120; i++) match.update(1 / 30, match.time);
+  for (let i = 0; i < 30 * 26; i++) match.update(1 / 30, match.time);
   match.jumpFromPlane();
   for (let i = 0; i < 90; i++) match.update(1 / 30, match.time);
   if (match.phase === 'falling') match.deployChute();

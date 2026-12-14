@@ -8,6 +8,7 @@ class GameAudio {
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private settings: Settings | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private planeNodes: { stop(): void } | null = null;
 
   apply(s: Settings): void {
     this.settings = s;
@@ -16,6 +17,7 @@ class GameAudio {
     this.sfxGain?.gain.setTargetAtTime(s.muted ? 0 : (s.volume / 100) * 0.5, t, 0.05);
     this.musicGain?.gain.setTargetAtTime(s.muted ? 0 : (s.music / 100) * 0.5, t, 0.2);
     // lobby sem zumbido: música ambiente só toca se o jogador deixou ligada
+    if (s.muted || s.volume <= 0) this.planeEngine(false);
     if (s.muted || s.music <= 0) this.stopMusic();
     else this.startMusic();
   }
@@ -253,6 +255,63 @@ class GameAudio {
     };
     playChord();
     this.musicTimer = setInterval(playChord, 3400);
+  }
+
+  /** Motor do avião de salto: ruído grave filtrado + hélice, só no voo.
+   * Liga ao decolar e desliga ao pular — nada de zumbido no lobby. */
+  planeEngine(on: boolean): void {
+    if (!on) {
+      this.planeNodes?.stop();
+      this.planeNodes = null;
+      return;
+    }
+    if (!this.ctx || !this.sfxGain || this.planeNodes) return;
+    if (this.settings?.muted || (this.settings && this.settings.volume <= 0)) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = this.noiseBuffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < d.length; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.16 * white) / 1.16;
+        d[i] = white * 0.72 + last * 1.5;
+      }
+    }
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 1.2);
+    gain.connect(this.sfxGain);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass'; filter.frequency.value = 420;
+    src.connect(filter).connect(gain);
+    src.start(t);
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth'; osc.frequency.value = 82;
+    const oscFilter = ctx.createBiquadFilter();
+    oscFilter.type = 'lowpass'; oscFilter.frequency.value = 260;
+    const oscGain = ctx.createGain(); oscGain.gain.value = 0.05;
+    osc.connect(oscFilter).connect(oscGain).connect(gain);
+    osc.start(t);
+    this.planeNodes = {
+      stop: () => {
+        const now = ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0.0001, now, 0.25);
+        src.stop(now + 1); osc.stop(now + 1);
+      },
+    };
+  }
+
+  /** Estalo do velame abrindo + vento curto. */
+  chuteOpen(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    this.tone(180, 0.16, 'triangle', 0.4);
+    this.tone(320, 0.22, 'sine', 0.3, 0.06);
   }
 
   private stopMusic(): void {

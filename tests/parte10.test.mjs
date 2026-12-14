@@ -97,7 +97,7 @@ test('partida no Vale: 50 jogadores, zona do mapa, loot e snapshot com locais do
   assert.ok(snap.brMap.pois.some((p) => p.name === 'Forja Central'));
   assert.equal(snapshot.brMap.name, 'Vale da Brasa');
   // pousa e a zona marca a primeira bola dentro do Vale
-  for (let i = 0; i < 30 * 4; i++) match.update(1 / 30, match.time);
+  for (let i = 0; i < 30 * 26; i++) match.update(1 / 30, match.time);
   match.jumpFromPlane();
   for (let i = 0; i < 30 * 3; i++) match.update(1 / 30, match.time);
   if (match.phase === 'falling') match.deployChute();

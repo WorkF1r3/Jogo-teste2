@@ -56,6 +56,11 @@ import {
 import {
   EMPTY_REMOTE_INPUT, type OnlineHumanSetup, type RemoteInput,
 } from './onlineLogic.ts';
+import {
+  buildJumpPlane, buildParachute as buildRealParachute, buildPlaneCabin,
+  chuteOpenStep, dragPlaneLook, planeCameraPosition,
+  type JumpPlane, type ParachuteRig, type PlaneCabin, type PlaneLook,
+} from './flight.ts';
 
 export type MatchPhase = 'prep' | 'plane' | 'falling' | 'chute' | 'ground' | 'ended';
 export type Stance = 'stand' | 'crouch' | 'prone';
@@ -158,6 +163,13 @@ export interface MatchSnapshot {
     hostPaused: boolean;
   } | null;
   // Parte 7: Noite dos Infectados
+  // v32: pré-jogo na cabine + voo externo + quem já pulou
+  plane: {
+    onboard: number; jumped: number; ready: number; playerReady: boolean;
+    route: number; altitude: number; speedKmh: number;
+    x: number; z: number; dirX: number; dirZ: number;
+    jumpers: Array<{ x: number; z: number; state: string }>;
+  } | null;
   zombie: {
     phase: 'break' | 'wave' | 'ended';
     wave: number; timer: number; remaining: number; aliveZombies: number;
@@ -197,6 +209,7 @@ export interface Bot {
   skill: number;
   group: THREE.Group;
   chute: THREE.Group;
+  chuteRig?: ParachuteRig; chuteOpen?: number; readyAt?: number;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
@@ -294,6 +307,7 @@ export interface HumanState {
   pulseLeft: number;
   csVest: boolean;
   csReady: boolean;
+  prepReady?: boolean;
   csRoundsWon: number;
   zPoints: number;
   pointsEarned: number;
@@ -340,6 +354,7 @@ export interface NetSnapshot {
     zone: { x: number; z: number; radius: number; tx: number; tz: number;
       tradius: number; timer: number; active: boolean; shrinking: boolean };
     alive: number;
+    prepLeft: number; ready: number; onboard: number; jumped: number; route: number;
     lootTaken: number[];
     vehicles: Array<{ id: string; x: number; y: number; z: number; yaw: number;
       hp: number; destroyed: boolean; occupied: boolean; speed: number }>;
@@ -360,29 +375,6 @@ function boxMesh(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   return mesh;
-}
-
-function buildParachute(color: number): THREE.Group {
-  const g = new THREE.Group();
-  const canopy = new THREE.Mesh(
-    new THREE.SphereGeometry(1.9, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.6, side: THREE.DoubleSide }),
-  );
-  canopy.scale.y = 0.55;
-  canopy.position.y = 3.1;
-  canopy.castShadow = true;
-  g.add(canopy);
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x1f2937 });
-  const pts: number[] = [];
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    pts.push(Math.cos(a) * 1.8, 3.05, Math.sin(a) * 1.8, 0, 1.35, 0);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  g.add(new THREE.LineSegments(geo, lineMat));
-  g.visible = false;
-  return g;
 }
 
 const BOT_COLORS = [0xdc2626, 0x2563eb, 0x16a34a, 0xd97706, 0x7c3aed, 0x0891b2, 0xdb2777, 0x65a30d];
@@ -425,12 +417,19 @@ export class Match {
   private root = new THREE.Group();
   private playerGroup = new THREE.Group();
   private playerWeapon = new THREE.Group();
-  private playerChute = buildParachute(0xdc2626);
-  private plane = new THREE.Group();
+  private playerChuteRig = buildRealParachute(0xdc2626, true);
+  private playerChute = this.playerChuteRig.group;
+  private chuteOpen = 0;
+  private jumpPlane: JumpPlane = buildJumpPlane();
+  private plane = this.jumpPlane.group;
+  private cabin: PlaneCabin = buildPlaneCabin();
+  private planeLook: PlaneLook = { yaw: 0, pitch: 0.18 };
+  private cabinLook: PlaneLook = { yaw: 0, pitch: 0.05 };
+  private playerReady = false;
   private planeDir = new THREE.Vector3(1, 0, 0);
   private planePos = new THREE.Vector3();
   private planeT = 0;
-  private prepLeft = 3.5;
+  private prepLeft = 25; // v32: pré-jogo na cabine, contagem 25s
   private nickname: string;
   private mode: 'solo' | 'duo' | 'squad';
   readonly gameMode: GameModeId;
@@ -631,15 +630,22 @@ export class Match {
     this.yaw = Math.atan2(-this.planeDir.x, -this.planeDir.z);
     this.facing = this.yaw + Math.PI;
 
-    this.buildPlane();
+    this.plane.position.copy(this.planePos);
+    this.plane.rotation.y = Math.atan2(this.planeDir.x, this.planeDir.z);
+    this.plane.visible = false; // pré-jogo é dentro da cabine
     this.root.add(this.plane);
+    this.cabin.group.position.set(this.planePos.x, this.planePos.y - 1.6, this.planePos.z);
+    this.cabin.group.rotation.y = this.plane.rotation.y;
+    this.root.add(this.cabin.group);
+    const side0 = new THREE.Vector3(this.planeDir.z, 0, -this.planeDir.x);
+    this.planeLook = { yaw: Math.atan2(side0.x, side0.z), pitch: 0.18 };
 
     // jogador
     this.playerGroup.add(host.hero.group);
     host.hero.group.position.set(0, 0, 0);
     host.hero.group.rotation.set(0, 0, 0);
     host.hero.group.scale.set(1, 1, 1);
-    host.hero.group.visible = false;
+    host.hero.group.visible = this.gameMode === 'br';
     this.playerWeapon.position.set(0.24, 1.34, 0.34); // punho na mão direita
     this.playerGroup.add(this.playerWeapon);
     this.playerGroup.add(this.playerChute);
@@ -670,12 +676,14 @@ export class Match {
 
     if (this.gameMode === 'br') {
       this.spawnBots();
+      this.seatCabinPassengers();
       this.spawnLoot();
       this.resetVehicles();
       this.buildAirdrop();
     } else {
       // Contra Squad / Treino / Infectados: sem avião, zona, loot ou veículos.
       this.plane.visible = false;
+      this.cabin.group.visible = false;
       this.zoneWall.visible = false;
       this.zoneRing.visible = false;
       this.phase = 'ground';
@@ -691,33 +699,6 @@ export class Match {
   }
 
   /* ================= construção ================= */
-  private buildPlane(): void {
-    const body = mat(0xe2e8f0, 0.35);
-    const accent = mat(0xdc2626, 0.4);
-    const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 30, 18), body);
-    fuselage.rotation.x = Math.PI / 2;
-    fuselage.castShadow = true;
-    this.plane.add(fuselage);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(2.1, 6, 18), body);
-    nose.rotation.x = Math.PI / 2;
-    nose.position.z = 18;
-    this.plane.add(nose);
-    const stripe = boxMesh(4.24, 0.7, 24, accent, 0, 0.55, 0);
-    this.plane.add(stripe);
-    const wing = boxMesh(34, 0.45, 5.5, body, 0, -0.4, 1);
-    this.plane.add(wing);
-    this.plane.add(boxMesh(11, 0.4, 3.4, body, 0, 1.1, -14.5));
-    this.plane.add(boxMesh(0.45, 5.2, 3.6, accent, 0, 3.2, -14.5));
-    for (const sx of [-8.5, 8.5]) {
-      const engine = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 4.4, 14), mat(0x334155, 0.4));
-      engine.rotation.x = Math.PI / 2;
-      engine.position.set(sx, -1.5, 2.6);
-      this.plane.add(engine);
-    }
-    this.plane.position.copy(this.planePos);
-    this.plane.rotation.y = Math.atan2(this.planeDir.x, this.planeDir.z);
-  }
-
   private buildBotFigure(colorIdx: number): Pick<Bot, 'group' | 'legL' | 'legR' | 'armL' | 'armR' | 'weaponMesh'> {
     // v24: bot é o modelo humano novo (feminina/masculino), roupa
     // completa da skin e mochila personalizada — sem quadrado.
@@ -805,6 +786,125 @@ export class Match {
     if (tex) tex.needsUpdate = true;
   }
 
+
+  /* ================= v32: pré-jogo na cabine + voo externo ================= */
+  private cabinLocal(x: number, y: number, z: number): THREE.Vector3 {
+    this.cabin.group.updateMatrixWorld(true);
+    return this.cabin.group.localToWorld(new THREE.Vector3(x, y, z));
+  }
+  /** Passageiros visíveis esperando na cabine (sentados + corredor). */
+  private seatCabinPassengers(): void {
+    const seats = this.cabin.seats;
+    this.bots.forEach((bot, i) => {
+      const seat = seats[i];
+      if (seat) {
+        bot.pos.copy(this.cabinLocal(seat.x, 0.28, seat.z));
+      } else {
+        // resto em pé no corredor/fundo, esperando a rampa abrir
+        const k = i - seats.length;
+        bot.pos.copy(this.cabinLocal((k % 2 === 0 ? -0.55 : 0.55), 0, -4 - Math.floor(k / 2) * 1.35));
+      }
+      bot.yaw = this.plane.rotation.y;
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.set(0, bot.yaw, 0);
+      bot.group.visible = true;
+      if (bot.nameSprite) bot.nameSprite.visible = true;
+      bot.chute.visible = false;
+    });
+    // jogador em pé no corredor, de frente p/ a cabine de comando
+    this.playerPos.copy(this.cabinLocal(0, 0, 6.2));
+    this.facing = this.plane.rotation.y;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.host.hero.group.visible = true;
+    this.playerWeapon.visible = false;
+  }
+  readyCount(): number {
+    const elapsed = 25 - this.prepLeft;
+    let n = this.playerReady ? 1 : 0;
+    for (const bot of this.bots) {
+      if (bot.human) { if (bot.human.prepReady) n++; }
+      else if (elapsed >= (bot.readyAt ?? 20)) n++;
+    }
+    return Math.min(TOTAL_PLAYERS, n);
+  }
+  /** Botão PRONTO do pré-jogo: todos prontos = decola em 3s. */
+  markReady(): void {
+    if (this.netRole === 'guest') {
+      this.playerReady = true;
+      this.pendingActions.push('ready-prep');
+      this.emitSnapshot();
+      return;
+    }
+    if (this.phase !== 'prep' || this.playerReady) return;
+    this.playerReady = true;
+    this.host.sfx('pickup');
+    if (this.readyCount() >= TOTAL_PLAYERS) this.prepLeft = Math.min(this.prepLeft, 3);
+    this.emitSnapshot();
+  }
+  get isPlayerReady(): boolean { return this.playerReady; }
+  /** Fim da contagem: sai da cabine, avião voando sobre o mapa. */
+  startFlight(): void {
+    if (this.phase !== 'prep') return;
+    this.phase = 'plane';
+    this.prepLeft = 0;
+    this.cabin.group.visible = false;
+    this.plane.visible = true;
+    this.host.hero.group.visible = false;
+    this.playerWeapon.visible = true;
+    for (const bot of this.bots) {
+      bot.group.visible = false;
+      if (bot.nameSprite) bot.nameSprite.visible = false;
+      bot.pos.copy(this.planePos);
+    }
+    this.playerPos.copy(this.planePos);
+    this.host.sfx('plane-engine', true);
+    this.banner('✈️ O avião decolou!', 'Arraste para olhar ao redor · escolha onde cair e toque em PULAR');
+    this.emitSnapshot();
+  }
+  private planeInfo(): MatchSnapshot['plane'] {
+    if (this.gameMode !== 'br') return null;
+    const onboardBots = this.bots.filter((b) => b.alive && b.state === 'plane').length;
+    const playerOnboard = this.phase === 'prep' || this.phase === 'plane' ? 1 : 0;
+    const jumpers = this.bots
+      .filter((b) => b.alive && (b.state === 'falling' || b.state === 'chute'))
+      .map((b) => ({ x: b.pos.x, z: b.pos.z, state: b.state }));
+    return {
+      onboard: onboardBots + playerOnboard,
+      jumped: TOTAL_PLAYERS - onboardBots - playerOnboard,
+      ready: this.readyCount(),
+      playerReady: this.playerReady,
+      route: clamp(this.planeT, 0, 1),
+      altitude: Math.round(this.planePos.y),
+      speedKmh: Math.round(58 * 3.6),
+      x: this.planePos.x, z: this.planePos.z,
+      dirX: this.planeDir.x, dirZ: this.planeDir.z,
+      jumpers,
+    };
+  }
+  /** Câmera dentro da cabine no pré-jogo: arrastar olha p/ todos os lados. */
+  private updateCabinCamera(t: number): void {
+    const eye = this.cabinLocal(0, 2.05, 9.6);
+    eye.y += Math.sin(t * 1.7) * 0.03; // balanço leve da espera
+    this.host.camera.position.copy(eye);
+    const yaw = this.plane.rotation.y + this.cabinLook.yaw;
+    const dir = new THREE.Vector3(
+      Math.sin(yaw) * Math.cos(this.cabinLook.pitch),
+      Math.sin(this.cabinLook.pitch),
+      Math.cos(yaw) * Math.cos(this.cabinLook.pitch),
+    );
+    this.host.camera.lookAt(eye.clone().add(dir.multiplyScalar(10)));
+    this.host.hero.update(t, 0);
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+  }
+  /** Câmera fora do avião: órbita livre ao redor, mapa embaixo. */
+  private updatePlaneCamera(dt: number): void {
+    const camPos = planeCameraPosition(this.planePos, this.planeLook, 46);
+    this.host.camera.position.lerp(camPos, Math.min(1, dt * 7));
+    this.host.camera.lookAt(this.planePos.x, this.planePos.y - 1.5, this.planePos.z);
+  }
+
   private spawnBots(count = TOTAL_PLAYERS - 1, allyCount = this.mode === 'duo' ? 1 : this.mode === 'squad' ? 3 : 0): void {
     const names = [...BOT_NAMES].sort(() => this.rng() - 0.5);
     for (let i = 0; i < count; i++) {
@@ -812,7 +912,8 @@ export class Match {
       // Contra Squad: azul = seu time, vermelho = rival
       const fig = this.buildBotFigure(
         this.gameMode === 'cs' ? (team === 'ally' ? 1 : 0) : i + (team === 'ally' ? 2 : 0));
-      const chute = buildParachute(BOT_COLORS[i % BOT_COLORS.length]);
+      const chuteRig = buildRealParachute(BOT_COLORS[i % BOT_COLORS.length], false);
+      const chute = chuteRig.group;
       fig.group.add(chute);
       fig.group.visible = false;
       this.root.add(fig.group);
@@ -827,7 +928,8 @@ export class Match {
         weapon: null,
         skill: 0.75 + this.rng() * 0.6 + (team === 'enemy' ? this.difficulty.skillBonus : this.difficulty.skillBonus * 0.5),
         ...fig,
-        chute,
+        chute, chuteRig, chuteOpen: 0,
+        readyAt: team === 'ally' ? 2 + i * 2 : 3 + this.rng() * 19,
         nameSprite: null,
         jumpAt: team === 'ally' ? 0.32 + i * 0.05 : 0.06 + this.rng() * 0.86,
         landTime: -1,
@@ -956,7 +1058,7 @@ export class Match {
     const group = new THREE.Group();
     group.add(boxMesh(1.7, 1.25, 1.7, mat(0xb91c1c, 0.55), 0, 0.65, 0));
     group.add(boxMesh(1.78, 0.22, 1.78, mat(0xfacc15, 0.45), 0, 1.38, 0));
-    const chute = buildParachute(0xf59e0b);
+    const chute = buildRealParachute(0xf59e0b, true).group;
     chute.scale.setScalar(1.7);
     chute.position.y = 0.6;
     group.add(chute);
@@ -1387,8 +1489,20 @@ export class Match {
   setPaused(v: boolean): void { this.paused = v; this.firing = false; }
 
   look(dx: number, dy: number): void {
-    if (this.phase === 'prep' || this.phase === 'plane' || this.phase === 'ended' || this.paused) return;
+    if (this.phase === 'ended' || this.paused) return;
     const s = this.host.getSettings();
+    // v32: pré-jogo olha a cabine; no voo arrastar gira a câmera
+    // externa 360° ao redor do avião, com a sensibilidade das configs
+    if (this.phase === 'prep' && this.gameMode === 'br') {
+      const sens = lookSensitivityForMode(s, 'free');
+      this.cabinLook = dragPlaneLook(this.cabinLook, dx, -dy, sens);
+      return;
+    }
+    if (this.phase === 'plane') {
+      const sens = lookSensitivityForMode(s, 'free');
+      this.planeLook = dragPlaneLook(this.planeLook, dx, dy, sens);
+      return;
+    }
     const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
     let sens = lookSensitivityForMode(s, sensitivityModeFor(this.scoped, zoom));
     // Mira que gruda: desacelera o arrasto perto do alvo + magnetismo suave.
@@ -1406,7 +1520,9 @@ export class Match {
       this.pitch += (target.pitchTo - this.pitch) * pull;
     }
     this.yaw -= dx * sens;
-    this.pitch = clamp(this.pitch + dy * sens, -0.55, 1.2);
+    const pitchLim = this.phase === 'falling' || this.phase === 'chute'
+      ? [-1.25, 1.35] : [-0.55, 1.2];
+    this.pitch = clamp(this.pitch + dy * sens, pitchLim[0], pitchLim[1]);
   }
 
   jumpFromPlane(): void {
@@ -1418,6 +1534,8 @@ export class Match {
       this.phase = 'falling';
       this.fallVel.set(0, -4, 0);
       this.host.hero.group.visible = true;
+      this.chuteOpen = 0;
+      this.host.sfx('plane-engine', false);
       this.banner('Você pulou!', 'Use o joystick para mirar o pouso');
       this.emitSnapshot();
       return;
@@ -1439,6 +1557,9 @@ export class Match {
         );
       }
     }
+    this.chuteOpen = 0;
+    this.playerChute.visible = false;
+    this.host.sfx('plane-engine', false);
     this.host.sfx('tone', 'jump');
     this.banner('Você pulou!', 'Use o joystick para mirar o pouso · abra o paraquedas');
     this.emitSnapshot();
@@ -1447,7 +1568,9 @@ export class Match {
   deployChute(): void {
     if (this.phase !== 'falling') return;
     this.phase = 'chute';
+    this.chuteOpen = 0; // abre inflando suave
     this.playerChute.visible = true;
+    this.host.sfx('chute-open');
     this.host.sfx('pickup');
     this.emitSnapshot();
   }
@@ -2324,36 +2447,31 @@ export class Match {
 
     switch (this.phase) {
       case 'prep': {
+        // v32: pré-jogo dentro da cabine, contagem com jogadores prontos
         this.prepLeft -= dt;
-        const a = t * 0.07;
-        this.host.camera.position.set(Math.sin(a) * 300, 190, 70 + Math.cos(a) * 300);
-        this.host.camera.lookAt(0, 10, 70);
-        this.syncPlaneMesh();
-        if (this.prepLeft <= 0) {
-          this.phase = 'plane';
-          this.banner('O avião decolou!', 'Escolha onde cair e toque em PULAR');
-          this.emitSnapshot();
+        if (this.playerReady && this.readyCount() >= TOTAL_PLAYERS) {
+          this.prepLeft = Math.min(this.prepLeft, 3);
         }
+        this.cabin.update(t, Math.max(0, this.prepLeft));
+        this.updateCabinCamera(t);
+        if (this.prepLeft <= 0) this.startFlight();
         break;
       }
       case 'plane': {
-        this.advancePlane(dt);
+        this.advancePlane(dt, t);
         this.playerPos.copy(this.planePos);
-        const side = new THREE.Vector3(this.planeDir.z, 0, -this.planeDir.x);
-        const camPos = this.planePos.clone().addScaledVector(side, 34).add(new THREE.Vector3(0, 9, 0));
-        this.host.camera.position.lerp(camPos, Math.min(1, dt * 3));
-        this.host.camera.lookAt(this.planePos.clone().addScaledVector(this.planeDir, 40));
+        this.updatePlaneCamera(dt);
         if (this.planeT >= 1) this.jumpFromPlane();
         break;
       }
       case 'falling':
       case 'chute': {
-        this.advancePlane(dt);
-        this.updateFalling(dt);
+        this.advancePlane(dt, t);
+        this.updateFalling(dt, t);
         break;
       }
       case 'ground': {
-        this.advancePlane(dt);
+        this.advancePlane(dt, t);
         this.updateGroundPlayer(dt, t);
         break;
       }
@@ -2398,9 +2516,11 @@ export class Match {
 
   private syncPlaneMesh(): void {
     this.plane.position.copy(this.planePos);
+    this.plane.position.y += Math.sin(this.time * 0.9) * 0.35;
   }
 
-  private advancePlane(dt: number): void {
+  private advancePlane(dt: number, t = this.time): void {
+    if (this.plane.visible) this.jumpPlane.update(t, dt);
     if (this.planeT >= 1.15) { this.plane.visible = false; return; }
     const speed = 58;
     this.planePos.addScaledVector(this.planeDir, speed * dt);
@@ -2409,13 +2529,16 @@ export class Match {
     for (const bot of this.bots) {
       if (bot.state === 'plane' && this.planeT >= bot.jumpAt) {
         bot.state = 'falling';
+        bot.chuteOpen = 0;
+        bot.chute.visible = false;
         bot.pos.copy(this.planePos).add(new THREE.Vector3((this.rng() - 0.5) * 8, -3, (this.rng() - 0.5) * 8));
         bot.group.visible = true;
+        if (bot.nameSprite) bot.nameSprite.visible = false;
       }
     }
   }
 
-  private updateFalling(dt: number): void {
+  private updateFalling(dt: number, t = this.time): void {
     const groundY = Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0);
     const altitude = this.playerPos.y - groundY;
     const sin = Math.sin(this.yaw);
@@ -2467,11 +2590,15 @@ export class Match {
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
 
-    const camDist = this.phase === 'chute' ? 10.5 : 8.5;
+    if (this.phase === 'chute') {
+      this.chuteOpen = chuteOpenStep(this.chuteOpen, dt);
+      this.playerChuteRig.update(t, this.chuteOpen, this.moveX);
+    }
+    const camDist = this.phase === 'chute' ? 11.5 : 8.5;
     const camPos = new THREE.Vector3(
-      this.playerPos.x + Math.sin(this.yaw) * camDist,
-      this.playerPos.y + 3.4,
-      this.playerPos.z + Math.cos(this.yaw) * camDist,
+      this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
+      this.playerPos.y + 3.0 + Math.sin(this.pitch) * camDist,
+      this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
     );
     this.host.camera.position.lerp(camPos, Math.min(1, dt * 6));
     this.host.camera.lookAt(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)));
@@ -2652,6 +2779,7 @@ export class Match {
       this.phase = 'chute';
       this.fallVel.copy(vel);
       this.launchVel = null;
+      this.chuteOpen = 0;
       this.playerChute.visible = true;
       this.banner('🪂 Paraquedas aberto!', 'Controle o pouso com o joystick');
       this.emitSnapshot();
@@ -2881,7 +3009,14 @@ export class Match {
         const altitude = bot.pos.y - groundY;
         if (bot.state === 'falling' && altitude < 60) {
           bot.state = 'chute';
+          bot.chuteOpen = 0;
           bot.chute.visible = true;
+        }
+        if (bot.state === 'chute' && bot.chuteRig) {
+          bot.chuteOpen = chuteOpenStep(bot.chuteOpen ?? 0, dt);
+          const far = bot.pos.distanceTo(this.playerPos) > 190;
+          bot.chute.visible = !far; // LOD: longe some o detalhe
+          if (!far) bot.chuteRig.update(t + bot.pos.x * 0.01, bot.chuteOpen, 0);
         }
         const fallSpeed = bot.state === 'chute' ? 7.4 : 30;
         const steer = bot.state === 'chute' ? 12 : 20;
@@ -3984,7 +4119,7 @@ export class Match {
         target: new THREE.Vector3(d.x, 0, d.z),
         weapon: null, skill: 1, hasPulse: false, pulseCd: 999,
         ...fig,
-        chute: buildParachute(0x94a3b8),
+        chute: buildRealParachute(0x94a3b8, false).group,
         nameSprite: null,
         jumpAt: 0, landTime: -30, think: 0, fireCd: 0, burst: 0, reaction: 0,
         strafeDir: i % 2 === 0 ? 1 : -1, strafeTimer: 0,
@@ -4294,7 +4429,8 @@ export class Match {
     let bot = this.bots.find((b) => b.zombie && !b.alive);
     if (!bot) {
       const fig = this.buildZombieFigure(kind);
-      const chute = buildParachute(0x365314);
+      const chuteRig = buildRealParachute(0x365314, false);
+      const chute = chuteRig.group;
       chute.visible = false;
       fig.group.add(chute);
       this.root.add(fig.group);
@@ -4303,7 +4439,7 @@ export class Match {
         pos: new THREE.Vector3(x, y, z), yaw: side === 'oeste' ? Math.PI / 2 : -Math.PI / 2,
         hp: stats.hp, shield: 0, alive: true, state: 'ground',
         target: new THREE.Vector3(-148, 0, 176), weapon: null, skill: 1,
-        ...fig, chute, nameSprite: null,
+        ...fig, chute, chuteRig, chuteOpen: 0, nameSprite: null,
         jumpAt: 0, landTime: -30, think: 0, fireCd: 0, burst: 0, reaction: 0,
         strafeDir: 1, strafeTimer: 0, zonePoint: new THREE.Vector3(-148, 0, 176),
         combatBot: null, combatPlayer: false, healTimer: 0, vy: 0,
@@ -5258,6 +5394,7 @@ export class Match {
         x: b.pos.x, z: b.pos.z, name: b.name, hp: Math.max(0, Math.round(b.hp)),
       })),
       online: this.netInfo,
+      plane: this.planeInfo(),
       zombie: this.gameMode === 'zombies' ? this.zombieSnapshot() : null,
     };
   }
@@ -5608,8 +5745,17 @@ export class Match {
         });
         break;
       }
+      case 'ready-prep': {
+        if (this.gameMode === 'br' && this.phase === 'prep') {
+          human.prepReady = true;
+          if (this.playerReady && this.readyCount() >= TOTAL_PLAYERS) {
+            this.prepLeft = Math.min(this.prepLeft, 3);
+          }
+        }
+        break;
+      }
       case 'jump-plane': {
-        if (this.gameMode !== 'br' || bot.state !== 'plane') break;
+        if (this.gameMode !== 'br' || this.phase !== 'plane' || bot.state !== 'plane') break;
         bot.state = 'falling';
         bot.pos.copy(this.planePos).add(new THREE.Vector3(0, -3, 0));
         bot.group.visible = true;
@@ -6513,6 +6659,11 @@ export class Match {
           active: this.zone.active, shrinking: this.zone.shrinking,
         },
         alive: this.aliveCount(),
+        prepLeft: Math.max(0, Math.round(this.prepLeft * 10) / 10),
+        ready: this.readyCount(),
+        onboard: this.planeInfo()?.onboard ?? 0,
+        jumped: this.planeInfo()?.jumped ?? 0,
+        route: Math.round(clamp(this.planeT, 0, 1) * 1000) / 1000,
         lootTaken: this.loot.flatMap((l, i) => (l.taken ? [i] : [])),
         vehicles: this.vehicles.map((v) => ({
           id: v.def.id, x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10,
@@ -6719,14 +6870,13 @@ export class Match {
     this.shield = this.character.startShield;
     if (this.gameMode === 'br') {
       // Parte 13: convidado começa no avião, sem arma, 1 parede de gel
-      this.phase = 'plane';
-      this.mirrorBrPhase = 'plane';
+      this.phase = 'prep';
+      this.mirrorBrPhase = 'prep';
       this.slots = [null, null];
       this.medkits = 0;
       this.grenades = 0;
       this.wallItems = WALL_START;
-      this.playerPos.copy(this.planePos);
-      this.host.hero.group.visible = false;
+      this.seatCabinPassengers();
     } else if (this.gameMode === 'cs') {
       this.phase = 'ground';
       this.slots = [
@@ -6810,7 +6960,11 @@ export class Match {
         }
       }
       bot.state = entity.state ?? 'ground';
-      bot.group.visible = entity.state !== 'plane';
+      bot.group.visible = entity.state !== 'plane' || this.mirrorBrPhase === 'prep';
+      if (entity.state === 'chute' && bot.chuteRig) {
+        bot.chuteOpen = chuteOpenStep(bot.chuteOpen ?? 0, 0.1);
+        bot.chuteRig.update(this.time, bot.chuteOpen, 0);
+      }
       bot.chute.visible = entity.state === 'chute';
       if (bot.nameSprite) {
         bot.nameSprite.visible = entity.alive && entity.state === 'ground';
@@ -6925,7 +7079,28 @@ export class Match {
       this.planePos.set(snap.br.plane.x, snap.br.plane.y, snap.br.plane.z);
       this.plane.position.copy(this.planePos);
       this.plane.rotation.y = snap.br.plane.yaw;
-      this.plane.visible = snap.br.phase !== 'ground' && snap.br.phase !== 'ended';
+      this.prepLeft = snap.br.prepLeft ?? this.prepLeft;
+      if (snap.br.phase === 'prep') {
+        this.mirrorBrPhase = 'prep';
+        this.phase = 'prep';
+        this.cabin.group.visible = true;
+        this.cabin.group.position.set(this.planePos.x, this.planePos.y - 1.6, this.planePos.z);
+        this.cabin.group.rotation.y = snap.br.plane.yaw;
+        this.plane.visible = false;
+        this.seatMirrorCabin();
+      } else {
+        if (this.mirrorBrPhase === 'prep' && snap.br.phase === 'plane') {
+          this.host.sfx('plane-engine', true);
+          this.banner('✈️ O avião decolou!', 'Arraste para olhar ao redor · toque em PULAR');
+        }
+        this.cabin.group.visible = false;
+        this.plane.visible = snap.br.phase !== 'ground' && snap.br.phase !== 'ended';
+        if (snap.br.phase === 'plane') {
+          this.mirrorBrPhase = 'plane';
+          this.phase = 'plane';
+          for (const b of this.bots) if (b.state === 'plane') b.group.visible = false;
+        }
+      }
       const z = snap.br.zone;
       this.zone.x = z.x; this.zone.z = z.z; this.zone.radius = z.radius;
       this.zone.tx = z.tx; this.zone.tz = z.tz; this.zone.tradius = z.tradius;
@@ -6982,6 +7157,28 @@ export class Match {
     return snap.events ?? [];
   }
 
+  private seatMirrorCabin(): void {
+    const seats = this.cabin.seats;
+    this.bots.forEach((bot, i) => {
+      const seat = seats[i];
+      if (seat) bot.pos.copy(this.cabinLocal(seat.x, 0.28, seat.z));
+      else {
+        const k = i - seats.length;
+        bot.pos.copy(this.cabinLocal(k % 2 === 0 ? -0.55 : 0.55, 0, -4 - Math.floor(k / 2) * 1.35));
+      }
+      bot.yaw = this.plane.rotation.y;
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.set(0, bot.yaw, 0);
+      bot.group.visible = true;
+    });
+    this.playerPos.copy(this.cabinLocal(0, 0, 6.2));
+    this.facing = this.plane.rotation.y;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.host.hero.group.visible = true;
+    this.playerWeapon.visible = false;
+  }
+
   private ensureMirrorBot(entity: NetEntity): Bot {
     let bot = this.bots.find((b) => b.netId === entity.id);
     const kindChanged = bot && (bot.zombie ?? null) !== entity.zombieKind;
@@ -6995,7 +7192,8 @@ export class Match {
     const fig = isZombie
       ? this.buildZombieFigure(entity.zombieKind as ZombieKind)
       : this.buildBotFigure(entity.team === 'ally' ? 1 : 0);
-    const chute = buildParachute(0x94a3b8);
+    const chuteRig = buildRealParachute(0x94a3b8, false);
+    const chute = chuteRig.group;
     chute.visible = false;
     fig.group.add(chute);
     fig.group.position.set(entity.x, entity.y, entity.z);
@@ -7074,13 +7272,18 @@ export class Match {
     }
     const hero = this.host.hero;
     // Parte 13: convidado no avião / caindo / de paraquedas
+    if (this.gameMode === 'br' && this.mirrorBrPhase === 'prep') {
+      this.cabin.update(t, Math.max(0, this.prepLeft));
+      this.updateCabinCamera(t);
+      return;
+    }
     if (this.gameMode === 'br' && this.mirrorBrPhase === 'plane') {
       this.playerPos.copy(this.planePos);
       hero.group.visible = false;
-      const side = new THREE.Vector3(Math.cos(this.plane.rotation.y), 0, -Math.sin(this.plane.rotation.y));
-      const camPos = this.planePos.clone().addScaledVector(side, 34).add(new THREE.Vector3(0, 9, 0));
-      this.host.camera.position.lerp(camPos, Math.min(1, dt * 3));
-      this.host.camera.lookAt(this.planePos);
+      this.playerWeapon.visible = true;
+      this.jumpPlane.update(t, dt);
+      this.syncPlaneMesh();
+      this.updatePlaneCamera(dt);
       this.playerGroup.position.copy(this.playerPos);
       return;
     }
@@ -7106,15 +7309,19 @@ export class Match {
         this.grounded = true;
       }
       this.playerChute.visible = this.mirrorBrPhase === 'chute';
+      if (this.mirrorBrPhase === 'chute') {
+        this.chuteOpen = chuteOpenStep(this.chuteOpen, dt);
+        this.playerChuteRig.update(t, this.chuteOpen, this.moveX);
+      }
       hero.group.rotation.x = this.mirrorBrPhase === 'falling' ? 1.25 : 0;
       this.facing = this.yaw + Math.PI;
       this.playerGroup.position.copy(this.playerPos);
       this.playerGroup.rotation.y = this.facing;
       const camDistF = this.mirrorBrPhase === 'chute' ? 10.5 : 8.5;
       const camPosF = new THREE.Vector3(
-        this.playerPos.x + Math.sin(this.yaw) * camDistF,
-        this.playerPos.y + 3.2,
-        this.playerPos.z + Math.cos(this.yaw) * camDistF);
+        this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDistF,
+        this.playerPos.y + 3.0 + Math.sin(this.pitch) * camDistF,
+        this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDistF);
       this.host.camera.position.lerp(camPosF, Math.min(1, dt * 10));
       this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z);
       return;
@@ -7247,7 +7454,7 @@ export class Match {
     return {
       phase: this.mirrorEnded ? 'ended'
         : this.gameMode === 'br' ? this.mirrorBrPhase : 'ground',
-      prepLeft: 0,
+      prepLeft: br ? Math.max(0, br.prepLeft ?? 0) : 0,
       altitude: this.gameMode === 'br'
         ? Math.max(0, Math.round(this.playerPos.y
           - Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0))) : 0,
@@ -7343,6 +7550,17 @@ export class Match {
       online: this.netInfo
         ? { ...this.netInfo, hostPaused: snap.hostPaused }
         : null,
+      plane: br ? {
+        onboard: br.onboard ?? 0, jumped: br.jumped ?? 0,
+        ready: br.ready ?? 0, playerReady: this.playerReady,
+        route: br.route ?? 0, altitude: Math.round(this.planePos.y),
+        speedKmh: Math.round(58 * 3.6),
+        x: this.planePos.x, z: this.planePos.z,
+        dirX: Math.sin(this.plane.rotation.y), dirZ: Math.cos(this.plane.rotation.y),
+        jumpers: snap.entities
+          .filter((e) => e.alive && (e.state === 'falling' || e.state === 'chute'))
+          .map((e) => ({ x: e.x, z: e.z, state: e.state as string })),
+      } : null,
       zombie: snap.zombie,
     };
   }

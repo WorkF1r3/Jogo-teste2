@@ -68,7 +68,7 @@ function input(over = {}) {
   };
 }
 function landAll(match) {
-  run(match, 4);
+  run(match, 26);
   match.jumpFromPlane();
   for (let i = 0; i < 30 * 60 && match.phase !== 'ground'; i++) {
     match.update(1 / 30, match.time);

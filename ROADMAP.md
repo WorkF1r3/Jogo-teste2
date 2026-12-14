@@ -236,3 +236,21 @@ fonte com jatos animados e água ondulando, árvores/cercas-vivas/
 canteiros, postes com globo de vidro. Performance: parque fundido
 por superfície = 68 meshes/~91k tris + LOD de detalhe. 204/204
 testes. Não testado no Ace 2 Pro.
+
+## Feito na v32 (avião e paraquedas)
+- Pré-jogo dentro da cabine do avião: contagem de 25s procurando
+  jogadores, passageiros visíveis sentados/no corredor, botão
+  "Estou pronto" (todos prontos decola em 3s), arrastar olha a cabine
+  com a sensibilidade das configurações. Online: convidado espera na
+  mesma cabine e marca pronto p/ o anfitrião.
+- Depois da contagem, avião cargueiro original detalhado voando sobre
+  o mapa (fuselagem, cabine de vidro, janelas, 4 hélices girando,
+  rampa aberta com luz verde, pintura ERICK STUDIOS, luzes de
+  navegação) com câmera EXTERNA: arrastar gira 360° ao redor/ao lado
+  do avião vendo o mapa embaixo e quem já pulou (HUD a bordo/já
+  pularam/rota + minimapa com rota e paraquedas). Som de motor só no
+  voo, desliga ao pular.
+- Paraquedas em formato real: velame segmentado em gomos de duas
+  cores, saia, respiro, 16 cordas, tirantes, arnês com fivelas e
+  alças; abre inflando suave e balança. Bots idem com LOD.
+- APK v32.0-aviao-paraquedas, versionCode 37, mesmo package/assinatura.

@@ -113,7 +113,7 @@ test('BR online: esquadrão de humanos + bots = 50, avião, pulo e pouso', () =>
   assert.ok(humans.every((b) => b.human.wallItems === 1), 'começam com 1 parede de gel');
   assert.ok(humans.every((b) => b.human.slots.every((s) => s === null)), 'sem arma no avião');
   assert.equal(match.aliveCount(), 50);
-  run(match, 4); // prep -> avião
+  run(match, 26); // pré-jogo cabine -> avião
   assert.equal(match.phase, 'plane');
   // convidado pula por conta própria
   match.applyRemoteInput(G1.id, input({ seq: 1, actions: ['jump-plane'] }));
@@ -144,7 +144,7 @@ test('BR online: esquadrão de humanos + bots = 50, avião, pulo e pouso', () =>
 
 test('BR online: convidado pega loot, gel recarrega e espelho vê zona/loot', () => {
   const { match: host } = makeBr({ seed: 31 });
-  run(host, 4);
+  run(host, 26);
   host.jumpFromPlane();
   for (let i = 0; i < 30 * 60 && host.phase !== 'ground'; i++) {
     host.update(1 / 30, host.time);
@@ -167,7 +167,7 @@ test('BR online: convidado pega loot, gel recarrega e espelho vê zona/loot', ()
   assert.equal(g1.human.wallItems, 1, 'gel recarregou após 28s');
   // espelho do convidado aplica snapshot: zona, loot pego e HUD
   const { match: guest } = makeBr({ role: 'guest', selfId: G1.id, seed: 31 });
-  assert.equal(guest.phase, 'plane', 'convidado começa no avião');
+  assert.equal(guest.phase, 'prep', 'convidado começa no pré-jogo da cabine');
   const snap = host.netSnapshotFor(G1.id, []);
   guest.applyNetSnapshot(snap);
   const hud = guest.snapshot();
@@ -182,7 +182,7 @@ test('BR online: convidado pega loot, gel recarrega e espelho vê zona/loot', ()
 
 test('BR online: vitória do esquadrão gera resultado p/ convidados sem duplicar', () => {
   const { match, getEnd } = makeBr({ seed: 99, brMap: 'bermuda' });
-  run(match, 4);
+  run(match, 26);
   match.jumpFromPlane();
   for (let i = 0; i < 30 * 60 && match.phase !== 'ground'; i++) {
     match.update(1 / 30, match.time);

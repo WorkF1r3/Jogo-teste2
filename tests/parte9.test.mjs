@@ -52,7 +52,7 @@ function run(match, seconds, dt = 1 / 30) {
 }
 
 function landPlayer(match) {
-  run(match, 4);
+  run(match, 26);
   match.jumpFromPlane();
   run(match, 3);
   if (match.phase === 'falling') match.deployChute();

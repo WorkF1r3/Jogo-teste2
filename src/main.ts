@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v31.0 · Parque Realista';
+const VERSION = 'v32.0 · Avião e Paraquedas';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -2365,6 +2365,8 @@ function makeMatchHost(): MatchHost {
       else if (name === 'victory') audio.victory();
       else if (name === 'defeat') audio.defeat();
       else if (name === 'click') audio.click();
+      else if (name === 'plane-engine') audio.planeEngine(Boolean(arg));
+      else if (name === 'chute-open') audio.chuteOpen();
       else if (name === 'explosion') audio.explosion();
       else if (name === 'zombie') audio.zombie();
       else if (name === 'wave') audio.wave();
@@ -3695,6 +3697,9 @@ function showMatchHud(): void {
       <div class="phase-card">
         <b data-testid="phase-title">Preparando a partida...</b>
         <span data-testid="phase-sub">50 sobreviventes entrando na partida</span>
+        <div class="plane-stats" data-testid="plane-stats"></div>
+        <div class="plane-route"><div data-testid="plane-route-fill"></div></div>
+        <button class="btn-jump-plane ready font-display" data-testid="ready-prep-btn">✅ Estou pronto</button>
         <button class="btn-jump-plane font-display" data-testid="jump-plane-btn">🪂 Pular</button>
         <button class="btn-jump-plane chute font-display" data-testid="chute-btn">Abrir paraquedas</button>
       </div>
@@ -3763,6 +3768,7 @@ function showMatchHud(): void {
     }
   };
   bindPress('pause-btn', () => { audio.click(); openPause(); });
+  bindPress('ready-prep-btn', () => match.markReady());
   bindPress('jump-plane-btn', () => match.jumpFromPlane());
   bindPress('chute-btn', () => match.deployChute());
   bindPress('pickup-btn', () => match.pickup());
@@ -4096,18 +4102,32 @@ function updateMatchHud(s: MatchSnapshot): void {
     const show = s.phase === 'prep' || s.phase === 'plane' || s.phase === 'falling';
     overlay.style.display = show ? 'flex' : 'none';
     if (show) {
+      const pl = s.plane;
       const title = s.phase === 'prep'
-        ? `Preparando... ${Math.ceil(s.prepLeft)}`
+        ? `🛫 Pré-jogo na cabine · ${Math.ceil(s.prepLeft)}s`
         : s.phase === 'plane'
-          ? `✈️ Sobrevoando a ilha · ${s.alive} a bordo`
+          ? `✈️ Sobrevoando ${s.brMap.name}`
           : `Queda livre · ${s.altitude}m`;
       const sub = s.phase === 'prep'
-        ? '50 sobreviventes · um esquadrão campeão'
+        ? `Procurando jogadores... ${pl?.ready ?? 0}/50 prontos · arraste para olhar a cabine`
         : s.phase === 'plane'
-          ? 'Escolha um local com casas e pule!'
-          : 'O paraquedas abre sozinho perto do chão';
+          ? 'Arraste para olhar ao redor do avião e ver o mapa · escolha onde cair!'
+          : 'Arraste para olhar · o paraquedas abre sozinho perto do chão';
       setText('phase-title', title);
       setText('phase-sub', sub);
+      setText('plane-stats', pl
+        ? s.phase === 'prep'
+          ? `👥 ${pl.ready}/50 prontos · ⏱️ decola em ${Math.ceil(s.prepLeft)}s`
+          : `👥 ${pl.onboard} a bordo · 🪂 ${pl.jumped} já pularam · ${pl.altitude}m · ${pl.speedKmh} km/h`
+        : '');
+      const routeFill = hud.querySelector('[data-testid="plane-route-fill"]') as HTMLDivElement | null;
+      if (routeFill) routeFill.style.width = `${Math.round((pl?.route ?? 0) * 100)}%`;
+      const readyBtn = hud.querySelector('[data-testid="ready-prep-btn"]') as HTMLButtonElement | null;
+      if (readyBtn) {
+        readyBtn.style.display = s.phase === 'prep' ? 'block' : 'none';
+        readyBtn.textContent = pl?.playerReady ? '✅ Você está pronto!' : '✅ Estou pronto';
+        readyBtn.disabled = Boolean(pl?.playerReady);
+      }
       const jumpBtn = hud.querySelector('[data-testid="jump-plane-btn"]') as HTMLButtonElement | null;
       const chuteBtn = hud.querySelector('[data-testid="chute-btn"]') as HTMLButtonElement | null;
       if (jumpBtn) jumpBtn.style.display = s.phase === 'plane' ? 'block' : 'none';
@@ -4399,6 +4419,23 @@ function drawMinimap(s: MatchSnapshot): void {
   for (const v of s.vehicles) {
     if (v.destroyed) continue;
     ctx.fillText(v.kind === 'boat' ? '🚤' : v.kind === 'moto' ? '🏍️' : '🚗', px(v.x), pz(v.z) + 4);
+  }
+  // v32: rota do avião + quem já pulou (paraquedas no minimapa)
+  if (s.plane && (s.phase === 'plane' || s.phase === 'falling' || s.phase === 'chute')) {
+    const pl = s.plane;
+    ctx.strokeStyle = 'rgba(250,204,21,.85)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(px(pl.x - pl.dirX * 560), pz(pl.z - pl.dirZ * 560));
+    ctx.lineTo(px(pl.x + pl.dirX * 560), pz(pl.z + pl.dirZ * 560));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('✈️', px(pl.x), pz(pl.z) + 5);
+    ctx.font = '11px sans-serif';
+    for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 4);
   }
   // aliados e airdrop
   for (const ally of s.allies) {

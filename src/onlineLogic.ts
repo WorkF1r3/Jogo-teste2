@@ -70,7 +70,7 @@ export const EMPTY_REMOTE_INPUT: RemoteInput = {
 export const REMOTE_ACTIONS = [
   'jump', 'crouch', 'prone', 'scope', 'reload', 'heal', 'grenade', 'wall',
   'ability', 'slot0', 'slot1', 'slot2', 'ready', 'continue-infinite', 'punch',
-  'jump-plane', 'pickup', 'interact',
+  'jump-plane', 'pickup', 'interact', 'ready-prep',
 ] as const;
 
 export const CS_BUY_IDS = [

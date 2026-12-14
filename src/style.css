@@ -270,6 +270,14 @@ button { font-family: inherit; cursor: pointer; }
   padding: 14px 44px; background: linear-gradient(180deg,#fde047,#f59e0b); color: #1c1202;
   font-size: clamp(19px,4.6vh,26px); font-weight: 900; letter-spacing: .14em; text-transform: uppercase;
   box-shadow: 0 14px 32px rgba(245,158,11,.45); animation: jumpPulse 1s ease-in-out infinite; }
+.plane-stats { font-size: 13px; font-weight: 900; color: #fef9c3; }
+.plane-route { width: min(420px, 62vw); height: 8px; border-radius: 999px;
+  background: rgba(255,255,255,.18); overflow: hidden; }
+.plane-route div { height: 100%; width: 0%; border-radius: 999px;
+  background: linear-gradient(90deg,#38bdf8,#facc15); transition: width .25s linear; }
+.btn-jump-plane.ready { background: linear-gradient(180deg,#4ade80,#16a34a);
+  border-bottom-color: #14532d; color: #052e12; animation: none; }
+.btn-jump-plane.ready:disabled { opacity: .75; }
 .btn-jump-plane.chute { background: linear-gradient(180deg,#7dd3fc,#0284c7); border-bottom-color: #075985; color: #fff; }
 @keyframes jumpPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
 

@@ -19,8 +19,8 @@ function allSrc(dir = join(root, 'src')) {
 test('identidade final: package, versão, nome, landscape, minSdk', () => {
   const m = read('android/AndroidManifest.xml');
   assert.match(m, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(m, /android:versionCode="36"/);
-  assert.match(m, /android:versionName="31.0-parque-realista"/);
+  assert.match(m, /android:versionCode="37"/);
+  assert.match(m, /android:versionName="32.0-aviao-paraquedas"/);
   assert.match(m, /android:label="Ilha Bermuda"/);
   assert.match(m, /android:screenOrientation="sensorLandscape"/);
   assert.match(m, /android:minSdkVersion="26"/);
@@ -33,7 +33,7 @@ test('auditoria de conteúdo: tudo das Partes 1-16 presente', () => {
     'Vale da Brasa',           // mapa Parte 10
     'Terra Nova',              // mapa Parte 12
     'Ilha Bermuda',            // mapa original
-    'v31.0 · Parque Realista',        // versão final
+    'v32.0 · Avião e Paraquedas',        // versão final
   ]) assert.ok(src.includes(needle), `faltando: ${needle}`);
   // Modos e sistemas centrais existem nos módulos dedicados.
   for (const f of ['src/online.ts', 'src/onlineLogic.ts', 'src/zombieLogic.ts',
