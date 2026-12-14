@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v30.0 · Parque Estrela do Sul';
+const VERSION = 'v31.0 · Parque Realista';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 

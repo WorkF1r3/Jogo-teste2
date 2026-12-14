@@ -1,6 +1,6 @@
 # Jogo Teste 2 — Ilha Bermuda (completo)
 
-Jogo inteiro do jeito que está pronto na v30: mapa maior com Parque Estrela do Sul, lobby, perfil,
+Jogo inteiro do jeito que está pronto na v31: Parque Estrela do Sul mais bonito e realista (pisos, lâmpadas, cavalos), lobby, perfil,
 configurações, personagens, armas, HUD, modos e tudo que foi feito até aqui.
 Código aberto, do Erick (ERICK STUDIOS).
 
@@ -9,7 +9,7 @@ Código aberto, do Erick (ERICK STUDIOS).
 - **Código-fonte completo**: `src/`, `index.html`, `tests/`, `android/`
   (manifest, MainActivity, ícones e `build-apk.sh`), `package.json`.
 - **Jogo compilado web**: pasta `dist/` (build de produção pronto).
-- **APK compilado**: `Ilha-Bermuda-v30-Parque-Estrela-do-Sul.apk`
+- **APK compilado**: `Ilha-Bermuda-v31-Parque-Realista.apk`
   (instala no Android, landscape).
 - **Modelos e artes**: `public/models/` (personagens .glb) e
   `public/art/` (fundos de carregamento, login, lobby e armas).

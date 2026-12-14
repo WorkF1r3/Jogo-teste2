@@ -217,3 +217,22 @@ Sentosa, lançador de volta, minimapa/zona/limites atualizados,
 colisão em tudo e rampas/plataformas acessíveis. Performance: parque
 fundido com cores por vértice = 36 meshes/~31k tris + LOD de detalhe.
 198/198 testes. Não testado no Ace 2 Pro.
+
+## v31 (2026-12-14) — parque mais bonito e realista
+Erick: melhorar a qualidade do parque, gráficos mais realistas, com
+pisos, lâmpadas na roda-gigante bem decorada, luzes no carrossel e
+cavalos mais realistas. Materiais por superfície (metal pintado,
+acetinado/lona, fosco/concreto-madeira, vidro transparente, brilho)
+com texturas procedurais (ladrilho, tábuas, grama, ruído fino).
+Pisos decorados: praça de ladrilho com mosaico, tapete vermelho da
+entrada, decks de madeira, piso xadrez do carrossel, grade luminosa
+do bate-bate, calçada das barracas. Fileiras de lâmpadas acesas nos
+dois aros da roda-gigante, borda do toldo listrado do carrossel,
+placa da entrada e cordões das barracas. Cavalos bem modelados
+(corpo arredondado, focinho, orelhas, olhos, crina em mechas, sela
+com manta, rédea, pernas em galope com cascos, rabo curvado)
+subindo/descendo. Cabines de vidro com moldura e banco, treliças,
+fonte com jatos animados e água ondulando, árvores/cercas-vivas/
+canteiros, postes com globo de vidro. Performance: parque fundido
+por superfície = 68 meshes/~91k tris + LOD de detalhe. 204/204
+testes. Não testado no Ace 2 Pro.

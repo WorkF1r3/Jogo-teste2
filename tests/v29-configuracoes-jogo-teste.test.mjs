@@ -68,8 +68,8 @@ test('conta sem botão morto e landscape sem corte', () => {
 
 test('identidade v30 instala por cima', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="35"/);
-  assert.match(manifest, /android:versionName="30\.0-parque-estrela-do-sul"/);
+  assert.match(manifest, /android:versionCode="36"/);
+  assert.match(manifest, /android:versionName="31\.0-parque-realista"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v30\.0 · Parque Estrela do Sul/);
+  assert.match(main, /v31\.0 · Parque Realista/);
 });

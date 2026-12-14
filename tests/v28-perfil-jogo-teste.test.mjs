@@ -83,8 +83,8 @@ test('landscape sem corte e identidade v28', () => {
   assert.match(css, /@media \(max-height:400px\)[\s\S]*\.pf-card \{ width:372px/);
   assert.match(css, /@media \(max-width:900px\) \{ \.pf-stage \{ display:none/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="35"/);
-  assert.match(manifest, /android:versionName="30\.0-parque-estrela-do-sul"/);
+  assert.match(manifest, /android:versionCode="36"/);
+  assert.match(manifest, /android:versionName="31\.0-parque-realista"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v30\.0 · Parque Estrela do Sul/);
+  assert.match(main, /v31\.0 · Parque Realista/);
 });

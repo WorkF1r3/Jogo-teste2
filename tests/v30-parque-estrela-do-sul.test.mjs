@@ -96,7 +96,7 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
   const { buildAmusementPark } = await import('../src/map/builders/parkBuilder.ts');
   const park = buildAmusementPark();
   const meshes = park.meshCount();
-  assert.ok(meshes > 30 && meshes < 60, `parque fundido: ${meshes} meshes (draw calls sob controle)`);
+  assert.ok(meshes > 40 && meshes < 80, `parque fundido: ${meshes} meshes (draw calls sob controle)`);
   const names = [];
   park.group.traverse((o) => { if (o.name) names.push(o.name); });
   for (const name of ['ParqueEstrelaDoSul', 'RodaGigante', 'Carrossel', 'TorreDeQueda', 'BarcoViking']) {
@@ -126,9 +126,9 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
 test('identidade v30 instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="35"/);
-  assert.match(manifest, /android:versionName="30\.0-parque-estrela-do-sul"/);
+  assert.match(manifest, /android:versionCode="36"/);
+  assert.match(manifest, /android:versionName="31\.0-parque-realista"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v30\.0 · Parque Estrela do Sul/);
+  assert.match(read('src/main.ts'), /v31\.0 · Parque Realista/);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');
 });
