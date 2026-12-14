@@ -42,3 +42,26 @@ npm run apk     # compila o APK (precisa Android SDK + Java)
 Aviso: a chave de assinatura (keystore) não vai no código. Quem compilar
 gera uma chave nova, e esse APK não instala por cima das versões do Erick
 (o progresso salvo continua só no aparelho dele).
+
+## Para outra IA / editor modificar este jogo
+
+Estrutura padrão de repositório, igual ao jogo-teste: tudo na raiz
+(`package.json`, `index.html`, `src/`, `public/`, `android/`, `tests/`).
+Para baixar o jogo inteiro e editar:
+
+```bash
+git clone https://github.com/WorkF1r3/Jogo-teste2.git
+cd Jogo-teste2
+bash restaurar-binarios.sh   # recria APK, modelos .glb e artes a partir dos .b64
+npm install
+npm run dev                  # rodar no navegador
+npm test                     # 193 testes automatizados
+npm run build                # compilar web -> dist/
+npm run apk                  # compilar APK Android (SDK + Java)
+```
+
+Mapa do código: `src/main.ts` (telas/lobby/perfil/configurações),
+`src/match.ts` (partida/HUD), `src/map/` (mapas), `src/characters.ts` e
+`src/hero.ts` (personagens), `src/weapons.ts` (armas), `src/online.ts`
+(online por código), `src/store.ts` (progresso salvo no aparelho).
+Licença do código: MIT (arquivo `LICENSE`) — pode modificar tudo.
