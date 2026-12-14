@@ -115,6 +115,92 @@ export function backpackById(id: string | undefined): BackpackDef {
   return BACKPACKS.find((b) => b.id === id) ?? BACKPACKS[0];
 }
 
+/* ---------------- Guarda-roupa grátis (v37) ----------------
+ * Cores de camisa/top, bermuda/shorts, tênis, olhos, pele, cabelo
+ * e estilos de cabelo — tudo grátis, sem skin fantasia, p/ ninguém
+ * ficar igual. Salvo no perfil e aplicado lobby/partida/online. */
+export interface WardrobeColor { id: string; name: string; hex: number; css: string }
+const wc = (id: string, name: string, hex: number): WardrobeColor => ({
+  id, name, hex, css: `#${hex.toString(16).padStart(6, '0')}`,
+});
+export const WARDROBE_COLORS: Record<string, WardrobeColor[]> = {
+  shirt: [wc('branco','Branco',0xf8fafc), wc('verde','Verde',0x22c55e),
+    wc('azul','Azul',0x2563eb), wc('amarelo','Amarelo',0xfacc15),
+    wc('vermelho','Vermelho',0xdc2626), wc('preto','Preto',0x1f2937),
+    wc('rosa','Rosa',0xec4899), wc('laranja','Laranja',0xf97316)],
+  shorts: [wc('bege','Bege',0xc9b18c), wc('verde','Verde',0x4d7c0f),
+    wc('azul','Azul',0x1d4ed8), wc('preto','Preto',0x1f2937),
+    wc('branco','Branco',0xf1f5f9), wc('vermelho','Vermelho',0xb91c1c),
+    wc('amarelo','Amarelo',0xeab308), wc('cinza','Cinza',0x6b7280)],
+  shoes: [wc('preto','Preto',0x15181d), wc('branco','Branco',0xf8fafc),
+    wc('vermelho','Vermelho',0xdc2626), wc('azul','Azul',0x2563eb),
+    wc('verde','Verde',0x16a34a), wc('amarelo','Amarelo',0xfacc15)],
+  eyes: [wc('castanho','Castanho',0x4a2c14), wc('preto','Preto',0x111111),
+    wc('azul','Azul',0x2563eb), wc('verde','Verde',0x16a34a),
+    wc('mel','Mel',0xb45309), wc('cinza','Cinza',0x6b7280)],
+  skin: [wc('natural','Natural',0xffffff), wc('claro','Claro',0xffe9d6),
+    wc('medio','Médio',0xe8b48c), wc('bronze','Bronze',0xc98a5e),
+    wc('escuro','Escuro',0x8d5a3b), wc('bem-escuro','Bem escuro',0x5c3a21)],
+  hair: [wc('castanho','Castanho',0x2a1c12), wc('preto','Preto',0x111111),
+    wc('loiro','Loiro',0xd9a441), wc('ruivo','Ruivo',0xa63d14),
+    wc('azul','Azul',0x2563eb), wc('verde','Verde',0x16a34a),
+    wc('rosa','Rosa',0xec4899), wc('branco','Branco',0xe5e7eb)],
+};
+export const WARDROBE_CATEGORIES = [
+  { id: 'shirt', name: 'Camisa / Top', icon: '👕' },
+  { id: 'shorts', name: 'Bermuda / Shorts', icon: '🩳' },
+  { id: 'shoes', name: 'Tênis', icon: '👟' },
+  { id: 'eyes', name: 'Cor dos olhos', icon: '👁️' },
+  { id: 'skin', name: 'Tom de pele', icon: '🧑' },
+  { id: 'hair', name: 'Cor do cabelo', icon: '💇' },
+] as const;
+export type WardrobeCategory = typeof WARDROBE_CATEGORIES[number]['id'];
+export const HAIR_STYLES = [
+  { id: 'preso', name: 'Preso (coque/rabo)', icon: '💇' },
+  { id: 'solto', name: 'Solto', icon: '💇‍♀️' },
+  { id: 'curto', name: 'Curto', icon: '✂️' },
+  { id: 'espetado', name: 'Espetado', icon: '⚡' },
+] as const;
+export interface WardrobeState {
+  shirt: string; shorts: string; shoes: string;
+  eyes: string; skin: string; hair: string; hairStyle: string;
+}
+export const DEFAULT_WARDROBE: WardrobeState = {
+  shirt: 'branco', shorts: 'bege', shoes: 'preto',
+  eyes: 'castanho', skin: 'natural', hair: 'castanho', hairStyle: 'preso',
+};
+export function sanitizeWardrobe(raw: unknown): WardrobeState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<WardrobeState>;
+  const pick = (cat: WardrobeCategory): string =>
+    WARDROBE_COLORS[cat].some((c) => c.id === r[cat]) ? String(r[cat]) : DEFAULT_WARDROBE[cat];
+  return {
+    shirt: pick('shirt'), shorts: pick('shorts'), shoes: pick('shoes'),
+    eyes: pick('eyes'), skin: pick('skin'), hair: pick('hair'),
+    hairStyle: HAIR_STYLES.some((h) => h.id === r.hairStyle)
+      ? String(r.hairStyle) : DEFAULT_WARDROBE.hairStyle,
+  };
+}
+export function wardrobeHex(cat: WardrobeCategory, id: string): number {
+  return (WARDROBE_COLORS[cat].find((c) => c.id === id)
+    ?? WARDROBE_COLORS[cat][0]).hex;
+}
+/** Codifica p/ online: principal|base + cores (sem skin fantasia). */
+export function encodeWardrobe(equipped: boolean, w: WardrobeState): string {
+  return [equipped ? 'principal' : 'base', w.shirt, w.shorts, w.shoes,
+    w.eyes, w.skin, w.hair, w.hairStyle].join(':');
+}
+export function decodeWardrobe(code: string | undefined):
+  { equipped: boolean; wardrobe: WardrobeState } {
+  const parts = String(code ?? '').split(':');
+  return {
+    equipped: parts[0] !== 'base',
+    wardrobe: sanitizeWardrobe({
+      shirt: parts[1], shorts: parts[2], shoes: parts[3], eyes: parts[4],
+      skin: parts[5], hair: parts[6], hairStyle: parts[7],
+    }),
+  };
+}
+
 export function outfitById(id: string | undefined): OutfitDef {
   return OUTFITS.find((o) => o.id === id) ?? OUTFITS[0];
 }

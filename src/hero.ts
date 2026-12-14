@@ -7,7 +7,7 @@
 // grupo fica vazio (nunca aparece boneco feio de reserva).
 import * as THREE from 'three';
 import { characterById, type CharacterId } from './progression.ts';
-import { backpackById, type BackpackDef } from './cosmetics.ts';
+import { backpackById, DEFAULT_WARDROBE, type BackpackDef, type WardrobeState } from './cosmetics.ts';
 import type { KayKitAction } from './kaykit.ts';
 import {
   AURORA_MODEL, ATLAS_MODEL, createHumanFigure, loadHumanTemplate,
@@ -25,6 +25,8 @@ export interface Hero {
   character: CharacterId;
   setJacket(index: number): void;
   setOutfitById(id: string): void;
+  setOutfitEquipped(equipped: boolean): void;
+  setWardrobe(wardrobe: WardrobeState): void;
   setBackpackById(id: string): void;
   setHelmet(level: number): void;
   setCharacter(id: CharacterId): void;
@@ -33,12 +35,14 @@ export interface Hero {
   handAnchor(side: 'L' | 'R'): import('three').Vector3 | null;
 }
 
-export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Hero {
+export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): Hero {
   const group = new THREE.Group();
   group.name = 'heroi-humano';
   let jacket = jacketIndex;
   let character: CharacterId = charId;
   let backpack: BackpackDef | null = null; // v36: lobby limpo, sem mochila
+  let outfitEquipped = true; // roupa principal; base apropriada sempre
+  let wardrobe: WardrobeState = { ...DEFAULT_WARDROBE };
   let helmetLevel = 0;
   const figures = new Map<Gender, HumanFigure>();
   let active: HumanFigure | null = null;
@@ -49,13 +53,15 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
     active = figures.get(gender) ?? null;
     if (active) {
       active.setOutfit(null);
+      active.setOutfitEquipped(outfitEquipped);
+      active.setWardrobe(wardrobe);
       active.setBackpack(backpack);
       active.setHelmet(helmetLevel);
     }
   };
   for (const gender of ['f', 'm'] as Gender[]) {
     loadHumanTemplate(gender).then((template) => {
-      const fig = createHumanFigure(template, gender, { backpack, helmetLevel });
+      const fig = createHumanFigure(template, gender, { backpack, helmetLevel, outfitEquipped, wardrobe });
       fig.group.visible = false;
       figures.set(gender, fig);
       group.add(fig.group);
@@ -72,9 +78,17 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
     },
     setJacket(index: number): void { jacket = index; void jacket; },
     setOutfitById(_id: string): void { void _id; if (active) active.setOutfit(null); },
+    setOutfitEquipped(equipped: boolean): void {
+      outfitEquipped = equipped;
+      for (const fig of figures.values()) fig.setOutfitEquipped(equipped);
+    },
     setHelmet(level: number): void {
       helmetLevel = level;
       if (active) active.setHelmet(level);
+    },
+    setWardrobe(next: WardrobeState): void {
+      wardrobe = next;
+      for (const fig of figures.values()) fig.setWardrobe(next);
     },
     setBackpackById(id: string): void {
       backpack = id === 'nenhuma' ? null : backpackById(id);

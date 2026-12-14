@@ -10,7 +10,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { BackpackDef, OutfitDef } from './cosmetics.ts';
+import {
+  DEFAULT_WARDROBE, wardrobeHex,
+  type BackpackDef, type OutfitDef, type WardrobeState,
+} from './cosmetics.ts';
 import type { KayKitAction } from './kaykit.ts';
 import {
   bodyLean, clamp01, damp, gaitFrequency, smooth01, strideAmplitude,
@@ -50,6 +53,9 @@ export async function parseHumanTemplate(data: ArrayBuffer): Promise<HumanTempla
 
 export interface HumanFigureOptions {
   outfit?: OutfitDef | null;
+  /** roupa principal equipada; false = só a base apropriada (nunca pelado) */
+  outfitEquipped?: boolean;
+  wardrobe?: WardrobeState;
   backpack?: BackpackDef | null;
   lod?: boolean;
   zombieKind?: string | null;
@@ -63,6 +69,8 @@ export interface HumanFigure {
   pose(t: number, moving: number, aiming?: number, swimming?: boolean, opts?: PoseOptions): void;
   playAction(action: KayKitAction): boolean;
   setOutfit(outfit: OutfitDef | null): void;
+  setOutfitEquipped(equipped: boolean): void;
+  setWardrobe(wardrobe: WardrobeState): void;
   setBackpack(backpack: BackpackDef | null): void;
   setHelmet(level: number): void;
   meshCount(): number;
@@ -85,7 +93,7 @@ const cap = (r: number, len: number, x: number, y: number, z: number, rx = 0, rz
   xform(new THREE.CapsuleGeometry(r, len, 4, 10), x, y, z, rx, 0, rz);
 const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number,
   rx = 0, rz = 0, sz = 1): THREE.BufferGeometry =>
-  xform(new THREE.CylinderGeometry(rt, rb, h, 14), x, y, z, rx, 0, rz, 1, 1, sz);
+  xform(new THREE.CylinderGeometry(rt, rb, h, 24), x, y, z, rx, 0, rz, 1, 1, sz);
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, rz = 0): THREE.BufferGeometry =>
   xform(new THREE.BoxGeometry(w, h, d), x, y, z, rx, 0, rz);
 const cone = (r: number, h: number, x: number, y: number, z: number, rx = 0, rz = 0): THREE.BufferGeometry =>
@@ -99,38 +107,93 @@ function shade(color: number, f: number): number {
 const DARK = 0x15181d;
 const WHITE = 0xf8fafc;
 
-/** Roupa padrão LIMPA igual à referência (v36): top/camiseta branca
- *  justa ao corpo, shorts bege, cinto preto e tênis preto. Sem
- *  elipsoides/bolhas no peito, ombro, quadril ou canela: tecido é
- *  cilindro afunilado rente ao modelo, rosto/cabelo naturais. */
-function outfitPieces(gender: Gender, _outfit: OutfitDef | null, _lod: boolean): Piece[] {
+/** Corpo-base + roupa principal (v37, referência do Erick):
+ *  feminina alta/magra, cabelo preso, top branco curto, shorts bege
+ *  curto com cinto preto e tênis preto; masculino no mesmo formato,
+ *  camiseta branca e shorts bege. A base SEMPRE veste top/regata e
+ *  shorts apropriados — desequipar a roupa principal nunca deixa
+ *  pelado. Sem elipsoides/bolhas: tecido rente ao modelo. */
+function outfitPieces(
+  gender: Gender, _outfit: OutfitDef | null, _lod: boolean, equipped = true,
+  wardrobe: WardrobeState = DEFAULT_WARDROBE,
+): Piece[] {
   void _outfit; void _lod;
   const pieces: Piece[] = [];
   const add = (bone: string, geo: THREE.BufferGeometry, color: number): void => {
     pieces.push({ bone, geo, color });
   };
   const f = gender === 'f';
-  const shorts = 0xc9b18c;
-  add('chest', cyl(f ? 0.148 : 0.17, f ? 0.128 : 0.15, f ? 0.3 : 0.36,
-    0, f ? 0.02 : -0.01, 0, 0, 0, 0.64), WHITE);
-  if (!f) add('spine', cyl(0.15, 0.142, 0.24, 0, 0.02, 0, 0, 0, 0.66), 0xf1f5f9);
-  if (f) {
+  const shorts = wardrobeHex('shorts', wardrobe.shorts);
+  const shirt = wardrobeHex('shirt', wardrobe.shirt);
+  const shoe = wardrobeHex('shoes', wardrobe.shoes);
+  const hairColor = wardrobeHex('hair', wardrobe.hair);
+  const baseTop = f ? 0x2b2f36 : 0x3a4149;
+  const baseShorts = 0x23272e;
+  // ---- base apropriada (sempre presente, rente ao corpo) ----
+  add('chest', cyl(f ? 0.15 : 0.182, f ? 0.132 : 0.162, f ? 0.25 : 0.34,
+    0, f ? 0.03 : -0.01, 0, 0, 0, 0.66), baseTop);
+  if (!f) add('spine', cyl(0.172, 0.164, 0.23, 0, 0.02, 0, 0, 0, 0.68), baseTop);
+  add('hips', cyl(f ? 0.172 : 0.184, f ? 0.18 : 0.192, 0.19, 0, -0.04, 0, 0, 0, 0.7), baseShorts);
+  for (const s of [-1, 1] as const) {
+    const L = s < 0 ? 'L' : 'R';
+    add(`thigh${L}`, cyl(0.1, 0.094, 0.15, 0, -0.09, 0, 0, 0, 0.84), baseShorts);
+    // tênis preto de sola branca (base e roupa principal)
+    add(`foot${L}`, box(0.104, 0.082, 0.26, -0.035 * s, -0.04, 0.095), shoe);
+    add(`foot${L}`, box(0.098, 0.05, 0.08, -0.035 * s, -0.055, 0.215, 0.18), shoe);
+    add(`foot${L}`, box(0.11, 0.028, 0.29, -0.035 * s, -0.09, 0.1), WHITE);
+  }
+  // olhos (íris plana na frente) + cabelo grátis: cor e estilo
+  for (const s of [-1, 1] as const) {
+    pieces.push({
+      bone: 'head',
+      geo: cyl(0.006, 0.006, 0.006, 0.042 * s, 0.102, 0.098, Math.PI / 2),
+      color: wardrobeHex('eyes', wardrobe.eyes),
+    });
+  }
+  const hairStyle = wardrobe.hairStyle;
+  if (hairStyle === 'preso') {
+    // coque/rabo atrás, como na referência (não é bolha no rosto)
+    pieces.push({ bone: 'head:cabelo', geo: ell(0.052, 0, 0.19, -0.105, 1, 0.92, 1), color: hairColor });
+    pieces.push({ bone: 'head:cabelo', geo: cap(0.02, f ? 0.09 : 0.05, 0, 0.09, -0.125, 0.25), color: hairColor });
+  } else if (hairStyle === 'solto') {
+    pieces.push({ bone: 'head:cabelo', geo: box(0.19, f ? 0.42 : 0.3, 0.045, 0, -0.02, -0.115, 0.06), color: hairColor });
     for (const s of [-1, 1] as const) {
-      add('chest', box(0.035, 0.16, 0.012, 0.105 * s, 0.19, 0.055, -0.18, 0.1 * s), 0x374151);
+      pieces.push({ bone: 'head:cabelo', geo: box(0.035, 0.3, 0.03, 0.1 * s, 0.02, -0.02), color: hairColor });
     }
+  } else if (hairStyle === 'espetado') {
+    for (let i = -2; i <= 2; i++) {
+      pieces.push({ bone: 'head:cabelo', geo: cone(0.028, 0.11, i * 0.045, 0.24, -0.01, -0.15, i * 0.16), color: hairColor });
+    }
+  } else { // curto: calota fina rente à cabeça
+    pieces.push({
+      bone: 'head:cabelo',
+      geo: xform(new THREE.SphereGeometry(0.104, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
+        0, 0.13, -0.014, 0, 0, 0, 0.92, 0.9, 1.0),
+      color: hairColor,
+    });
+  }
+  if (!equipped) return pieces;
+  // ---- roupa principal equipável (por cima da base) ----
+  add('chest', cyl(f ? 0.164 : 0.194, f ? 0.144 : 0.174, f ? 0.25 : 0.37,
+    0, f ? 0.025 : -0.005, 0, 0, 0, 0.7), shirt);
+  if (!f) add('spine', cyl(0.184, 0.176, 0.24, 0, 0.02, 0, 0, 0, 0.72), shirt);
+  if (f) {
+    // alças escuras do top sobre os ombros, barriga de fora abaixo
+    for (const s of [-1, 1] as const) {
+      add('chest', box(0.034, 0.17, 0.014, 0.102 * s, 0.2, 0.052, -0.16, 0.08 * s), 0x2b2f36);
+      add('chest', box(0.034, 0.15, 0.014, 0.102 * s, 0.2, -0.055, 0.16, -0.08 * s), 0x2b2f36);
+    }
+    add('chest', cyl(0.16, 0.156, 0.035, 0, -0.115, 0, 0, 0, 0.68), 0x9aa3ad);
   } else {
     add('neck', torus(0.072, 0.012, 0, 0.045, 0, Math.PI / 2, 1, 0.88), 0xe2e8f0);
   }
-  add('hips', cyl(f ? 0.165 : 0.17, f ? 0.175 : 0.18, 0.2, 0, -0.045, 0, 0, 0, 0.68), shorts);
-  add('hips', cyl(0.168, 0.168, 0.045, 0, 0.075, 0, 0, 0, 0.68), DARK);
-  add('hips', box(0.055, 0.035, 0.014, 0, 0.075, 0.118), 0x9ca3af);
+  add('hips', cyl(f ? 0.184 : 0.196, f ? 0.194 : 0.206, 0.2, 0, -0.04, 0, 0, 0, 0.73), shorts);
+  add('hips', cyl(0.19, 0.19, 0.045, 0, 0.078, 0, 0, 0, 0.73), DARK);
+  add('hips', box(0.055, 0.035, 0.014, 0, 0.078, 0.14), 0x9ca3af);
   for (const s of [-1, 1] as const) {
     const L = s < 0 ? 'L' : 'R';
-    if (!f) add(`upperArm${L}`, cyl(0.062, 0.058, 0.15, -0.01 * s, -0.07, 0, 0, 0.1 * s), WHITE);
-    add(`thigh${L}`, cyl(0.088, 0.082, 0.17, 0, -0.1, 0, 0, 0, 0.82), shorts);
-    add(`foot${L}`, box(0.095, 0.075, 0.24, 0, -0.045, 0.045), DARK);
-    add(`foot${L}`, box(0.09, 0.045, 0.07, 0, -0.062, 0.16, 0.18), DARK);
-    add(`foot${L}`, box(0.1, 0.028, 0.27, 0, -0.092, 0.05), WHITE);
+    if (!f) add(`upperArm${L}`, cyl(0.072, 0.066, 0.14, 0, -0.06, 0), shirt);
+    add(`thigh${L}`, cyl(0.098, 0.093, 0.16, 0, -0.095, 0, 0, 0, 0.87), shorts);
   }
   return pieces;
 }
@@ -267,9 +330,17 @@ export function createHumanFigure(
   const basePos = new Map<string, THREE.Vector3>();
   root.traverse((obj) => {
     if ((obj as THREE.Bone).isBone) {
-      bones.set(obj.name, obj);
-      baseY.set(obj.name, obj.position.y);
-      basePos.set(obj.name, obj.position.clone());
+      // v37 CAUSA da arma na mão esquerda: o rig .glb encara +Z, mas
+      // nomeia o lado +X de "R" e o -X de "L". Encarando +Z, a
+      // direita anatômica é -X e a esquerda é +X — os nomes vinham
+      // espelhados, então handAnchor('R') era a mão ESQUERDA do
+      // personagem. Aqui os nomes são corrigidos para o lado real.
+      const anatomical = obj.name.endsWith('L')
+        ? `${obj.name.slice(0, -1)}R`
+        : obj.name.endsWith('R') ? `${obj.name.slice(0, -1)}L` : obj.name;
+      bones.set(anatomical, obj);
+      baseY.set(anatomical, obj.position.y);
+      basePos.set(anatomical, obj.position.clone());
     }
     const mesh = obj as THREE.SkinnedMesh;
     if (mesh.isSkinnedMesh) {
@@ -284,6 +355,8 @@ export function createHumanFigure(
     }
   });
   let outfit = opts.outfit ?? null;
+  let outfitEquipped = opts.outfitEquipped ?? true;
+  let wardrobe: WardrobeState = opts.wardrobe ?? DEFAULT_WARDROBE;
   let backpack = opts.backpack ?? null;
   let helmetLevel = opts.helmetLevel ?? 0;
   const lod = Boolean(opts.lod);
@@ -300,14 +373,27 @@ export function createHumanFigure(
   let smoothProne = 0;
   let smoothSwim = 0;
   let smoothAir = 0;
+  let smoothCarry = 0;
+  let smoothPitch = 0;
+  let hairSwayX = 0;
+  let hairSwayZ = 0;
+  let hairVelX = 0;
+  let hairVelZ = 0;
 
   const rebuildGarments = (): void => {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.SkinnedMesh;
+      if (mesh.isSkinnedMesh && !opts.zombieKind) {
+        (mesh.material as THREE.MeshStandardMaterial).color
+          .setHex(wardrobeHex('skin', wardrobe.skin));
+      }
+    });
     for (const mesh of garmentMeshes) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
     const pieces = [
-      ...outfitPieces(gender, outfit, lod),
+      ...outfitPieces(gender, outfit, lod, outfitEquipped, wardrobe),
       ...backpackPieces(backpack),
       ...helmetPieces(helmetLevel),
     ];
@@ -399,7 +485,7 @@ export function createHumanFigure(
       const strokeL = Math.sin(sp);
       const strokeR = Math.sin(sp + Math.PI);
       set('upperArmL', (-2.35 + strokeL * (0.95 + under * 0.2)) * swim, 0, (0.32 + Math.cos(sp) * 0.16) * swim);
-      set('upperArmR', (-2.35 + strokeR * (0.95 + under * 0.2)) * swim, 0, (-0.32 + Math.cos(sp + Math.PI) * 0.16) * swim);
+      set('upperArmR', (-2.35 + strokeR * (0.95 + under * 0.2)) * swim, 0, (-0.32 - Math.cos(sp + Math.PI) * 0.16) * swim);
       set('forearmL', (-0.42 + Math.cos(sp) * 0.48) * swim, 0, 0.08 * swim);
       set('forearmR', (-0.42 + Math.cos(sp + Math.PI) * 0.48) * swim, 0, -0.08 * swim);
       set('handL', -0.25 * swim); set('handR', -0.25 * swim);
@@ -468,62 +554,137 @@ export function createHumanFigure(
     set('head',
       (-0.04 * aim - crouch * 0.12 + prone * -0.38 + pitch * 0.34 * aim) * groundPose,
       Math.sin(elapsed * 0.45) * 0.12 * (1 - run) * (1 - aim) * groundPose);
-    // Arma com duas mãos em três alturas contínuas: baixa correndo,
-    // pronta andando e no ombro mirando. Cotovelos/mãos acompanham a
-    // mira vertical; recarga solta só a mão esquerda até o carregador.
+    // respiração idle + coque balançando com atraso (mola leve):
+    // nada duro/robô, cabelo preso acompanha corrida e virada.
+    const chestBone = bones.get('chest');
+    if (chestBone) {
+      const breathK = 1 + Math.sin(elapsed * 1.65) * 0.016 * (1 - run * 0.6);
+      chestBone.scale.set(breathK, 1, breathK);
+    }
+    const hairTargetX = Math.sin(phase * 2) * 0.09 * run + landing * 0.22
+      + Math.sin(elapsed * 1.65) * 0.012 * (1 - run);
+    const hairTargetZ = Math.sin(phase) * 0.07 * run
+      - Math.max(-0.5, Math.min(0.5, (opts.turnRate ?? 0) * 0.06));
+    hairVelX += ((hairTargetX - hairSwayX) * 42 - hairVelX * 7.5) * dt;
+    hairVelZ += ((hairTargetZ - hairSwayZ) * 42 - hairVelZ * 7.5) * dt;
+    hairSwayX += hairVelX * dt;
+    hairSwayZ += hairVelZ * dt;
+    for (const mesh of garmentMeshes) {
+      if (mesh.name === 'cabelo') mesh.rotation.set(hairSwayX, 0, hairSwayZ);
+    }
+    // v37: arma na mão DIREITA de verdade (gatilho/coronha no ombro
+    // direito, x<0 encarando +Z) e esquerda no apoio, via IK de dois
+    // ossos — ângulo fixo deixava a esquerda longe do apoio e a arma
+    // parecia na mão errada. Sem arma (lobby/idle) os braços ficam
+    // relaxados e balançam ao andar, como gente de verdade.
     const reload = opts.reload ?? -1;
     const reloadK = reload >= 0 ? Math.sin(clamp01(reload) * Math.PI) : 0;
     const recoil = clamp01(opts.recoil ?? 0);
-    const carry = Math.max(aim, 0.42 * (1 - run * 0.45));
+    const holding = opts.holdingWeapon ?? true;
+    const carryTarget = holding
+      ? Math.max(aim, 0.74 - run * 0.18) : 0;
+    smoothCarry = damp(smoothCarry, carryTarget, 9, dt);
+    smoothPitch = damp(smoothPitch, pitch, 14, dt);
+    const carry = smooth01(smoothCarry);
     const reach = Math.max(0, Math.min(0.45, opts.weaponReach ?? 0.28));
-    const reachK = reach / 0.45;
-    const armPitch = pitch * (0.32 + aim * 0.48);
-    const swingK = Math.max(0, 1 - carry * 1.7);
-    const swingL = counterStride * 0.72 * swingK;
-    const swingR = stride * 0.72 * swingK;
+    const armPitch = smoothPitch * (0.35 + aim * 0.55);
+    const swingL = counterStride * 0.62;
+    const swingR = stride * 0.62;
     const crawlL = Math.sin(phase + Math.PI) * 0.55 * proneCrawl;
     const crawlR = Math.sin(phase) * 0.55 * proneCrawl;
+    const breathe = Math.sin(elapsed * 1.65) * (1 - run) * (1 - aim);
+    // pose-base dos braços (cotovelos para baixo/fora); o IK refina
     set('upperArmL',
-      ((swingL + (-1.28 - 0.3 * reachK - 0.1 * aim + armPitch) * carry
-        + prone * -0.55 + crawlL - reloadK * 0.18) * groundPose)
+      ((swingL * (1 - carry) + (-1.05 + armPitch) * carry
+        + prone * -0.5 + crawlL - reloadK * 0.15) * groundPose)
       + air * -0.85,
       0,
-      (1.18 * carry + prone * 0.15 - reloadK * 0.75) * groundPose + air * 0.62);
+      ((-0.38 * (1 - carry) - 0.62 * carry - prone * 0.12 + reloadK * 0.5)
+        * groundPose) - air * 0.55);
     set('upperArmR',
-      ((swingR + (-0.35 - 0.1 * aim + armPitch) * carry
-        + prone * -0.48 + crawlR + recoil * 0.08) * groundPose)
+      ((swingR * (1 - carry) + (-0.42 + armPitch) * carry
+        + prone * -0.45 + crawlR + recoil * 0.08) * groundPose)
       + air * -0.72,
       0,
-      (0.1 * carry - prone * 0.2) * groundPose - air * 0.58);
+      ((0.38 * (1 - carry) + 0.34 * carry + prone * 0.12) * groundPose)
+      + air * 0.55);
     set('forearmL',
-      ((-0.28 - Math.max(0, counterStride) * 0.5 * run) * (1 - carry)
-        + (0.02 + 0.18 * reachK - 0.05 * aim + pitch * 0.12) * carry
-        - prone * 0.48 - reloadK * 0.95) * groundPose + air * -0.35,
+      ((-0.22 - Math.max(0, counterStride) * 0.45 * run) * (1 - carry)
+        + (-0.55 + smoothPitch * 0.1) * carry
+        - prone * 0.45 - reloadK * 0.8) * groundPose + air * -0.35,
       0,
-      (0.05 * carry + prone * 0.05 - reloadK * 0.35) * groundPose);
+      (0.1 * (1 - carry) - 0.08 * carry + reloadK * 0.3) * groundPose);
     set('forearmR',
-      ((-0.28 - Math.max(0, stride) * 0.5 * run) * (1 - carry)
-        + (-1.62 - 0.06 * aim + pitch * 0.08) * carry
-        - prone * 0.42 + recoil * 0.12) * groundPose + air * -0.28,
+      ((-0.22 - Math.max(0, stride) * 0.45 * run) * (1 - carry)
+        + (-1.35 + smoothPitch * 0.08) * carry
+        - prone * 0.4 + recoil * 0.12) * groundPose + air * -0.28,
       0,
-      (-0.45 * carry - prone * 0.1) * groundPose);
-    set('handL', (-0.18 * carry - reloadK * 0.35) * groundPose, 0, 0.12 * carry * groundPose);
-    set('handR', (-0.22 * carry + recoil * 0.18) * groundPose, 0, -0.06 * carry * groundPose);
+      (-0.1 * (1 - carry) + 0.3 * carry) * groundPose);
+    set('handL', (-0.14 * carry - reloadK * 0.3) * groundPose, 0, -0.08 * carry * groundPose);
+    set('handR', (-0.18 * carry + recoil * 0.16) * groundPose, 0, 0.05 * carry * groundPose);
+    if (holding && carry > 0.03 && swim < 0.5) {
+      // alvos das mãos no espaço do grupo (frente = +Z, direita = -X)
+      const bobY = Math.sin(phase * 2) * 0.012 * run;
+      const gripY = (1.24 + aim * 0.13 - crouch * 0.3 - prone * 0.62
+        + bobY + breathe * 0.006) * groundPose + air * 1.18;
+      const grip = new THREE.Vector3(
+        -0.2 + strafe * 0.015,
+        gripY - smoothPitch * 0.1 * aim,
+        (0.2 + aim * 0.05 + prone * 0.16) * groundPose + air * 0.24,
+      );
+      const supportReach = Math.max(0.13, Math.min(reach, 0.3));
+      const support = grip.clone().add(new THREE.Vector3(
+        0.085, -0.015 - reloadK * 0.16,
+        supportReach * (1 - reloadK * 0.72),
+      ));
+      const ik = (upperName: string, foreName: string, handName: string,
+        targetLocal: THREE.Vector3, strength: number): void => {
+        const upper = bones.get(upperName);
+        const fore = bones.get(foreName);
+        const hand = bones.get(handName);
+        if (!upper || !fore || !hand || strength <= 0.01) return;
+        group.updateMatrixWorld(true);
+        const target = group.localToWorld(targetLocal.clone());
+        const jointPos = new THREE.Vector3();
+        const handPos = new THREE.Vector3();
+        for (let iter = 0; iter < 4; iter++) {
+          for (const joint of [fore, upper]) {
+            group.updateMatrixWorld(true);
+            joint.getWorldPosition(jointPos);
+            hand.getWorldPosition(handPos);
+            const toHand = handPos.clone().sub(jointPos);
+            const toTarget = target.clone().sub(jointPos);
+            if (toHand.lengthSq() < 1e-8 || toTarget.lengthSq() < 1e-8) continue;
+            const q = new THREE.Quaternion().setFromUnitVectors(
+              toHand.normalize(), toTarget.normalize());
+            const partial = new THREE.Quaternion().slerp(q, strength);
+            const worldQ = new THREE.Quaternion();
+            joint.getWorldQuaternion(worldQ);
+            const parentQ = new THREE.Quaternion();
+            joint.parent?.getWorldQuaternion(parentQ);
+            joint.quaternion.copy(
+              parentQ.invert().multiply(partial).multiply(worldQ));
+          }
+        }
+      };
+      ik('upperArmR', 'forearmR', 'handR', grip, carry);
+      ik('upperArmL', 'forearmL', 'handL', support, carry);
+    }
     if (opts.seated) {
       set('thighL', -1.42); set('thighR', -1.42);
       set('shinL', 1.38); set('shinR', 1.38);
       set('footL', -0.12); set('footR', -0.12);
-      set('upperArmL', -0.72, 0, 0.18); set('upperArmR', -0.72, 0, -0.18);
-      set('forearmL', -0.72, 0, 0.12); set('forearmR', -0.72, 0, -0.12);
+      set('upperArmL', -0.72, 0, -0.18); set('upperArmR', -0.72, 0, 0.18);
+      set('forearmL', -0.72, 0, -0.12); set('forearmR', -0.72, 0, 0.12);
       set('spine', 0.06); set('head', Math.sin(elapsed * 0.5) * 0.08, Math.sin(elapsed * 0.37) * 0.14);
       return;
     }
     if (action && elapsed < action.until) {
       const k = Math.sin(Math.min(1,
         (elapsed - action.start) / Math.max(0.01, action.until - action.start)) * Math.PI);
-      if (action.name === 'punch') { set('upperArmR', -1.55 * k, 0, -0.1); set('forearmR', -0.15 * k); set('chest', 0, -0.3 * k); }
+      if (action.name === 'punch') { set('upperArmR', -1.55 * k, 0, 0.1); set('forearmR', -0.15 * k); set('chest', 0, -0.3 * k); }
       if (action.name === 'shoot') set('chest', -0.09 * k, -0.14);
-      if (action.name === 'reload') { set('upperArmL', -0.7, 0, 0.3); set('forearmL', -1.15 * k, 0, 0.3); set('head', 0.28 * k); }
+      if (action.name === 'reload') { set('upperArmL', -0.7, 0, -0.3); set('forearmL', -1.15 * k, 0, -0.3); set('head', 0.28 * k); }
       if (action.name === 'throw') { set('upperArmR', -2.7 * k, 0, -0.3); set('forearmR', -0.7 * (1 - k)); }
       if (action.name === 'jump') {
         set('thighL', -0.55 * k); set('thighR', 0.35 * k); set('shinL', 0.9 * k);
@@ -542,6 +703,10 @@ export function createHumanFigure(
       return true;
     },
     setOutfit(next: OutfitDef | null): void { outfit = next; rebuildGarments(); },
+    setOutfitEquipped(equipped: boolean): void {
+      outfitEquipped = equipped; rebuildGarments();
+    },
+    setWardrobe(next: WardrobeState): void { wardrobe = next; rebuildGarments(); },
     setBackpack(next: BackpackDef | null): void { backpack = next; rebuildGarments(); },
     setHelmet(level: number): void { helmetLevel = level; rebuildGarments(); },
     handAnchor(side: 'L' | 'R'): THREE.Vector3 | null {
