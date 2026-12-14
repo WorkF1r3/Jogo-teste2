@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.erick.ilhbermuda.parte1"
-    android:versionCode="34"
-    android:versionName="29.0-configuracoes-jogo-teste">
+    android:versionCode="35"
+    android:versionName="30.0-parque-estrela-do-sul">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

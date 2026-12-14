@@ -55,7 +55,7 @@ test('partida/personagem v24 intactos e identidade de instalação preservada', 
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="34"/);
+  assert.match(manifest, /android:versionCode="35"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v29\.0 · Configurações do jogo-teste/);
+  assert.match(main, /v30\.0 · Parque Estrela do Sul/);
 });

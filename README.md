@@ -1,6 +1,6 @@
 # Jogo Teste 2 — Ilha Bermuda (completo)
 
-Jogo inteiro do jeito que está pronto na v29: mapa, lobby, perfil,
+Jogo inteiro do jeito que está pronto na v30: mapa maior com Parque Estrela do Sul, lobby, perfil,
 configurações, personagens, armas, HUD, modos e tudo que foi feito até aqui.
 Código aberto, do Erick (ERICK STUDIOS).
 
@@ -9,7 +9,7 @@ Código aberto, do Erick (ERICK STUDIOS).
 - **Código-fonte completo**: `src/`, `index.html`, `tests/`, `android/`
   (manifest, MainActivity, ícones e `build-apk.sh`), `package.json`.
 - **Jogo compilado web**: pasta `dist/` (build de produção pronto).
-- **APK compilado**: `Ilha-Bermuda-v29-Configuracoes-JogoTeste.apk`
+- **APK compilado**: `Ilha-Bermuda-v30-Parque-Estrela-do-Sul.apk`
   (instala no Android, landscape).
 - **Modelos e artes**: `public/models/` (personagens .glb) e
   `public/art/` (fundos de carregamento, login, lobby e armas).
@@ -55,7 +55,7 @@ cd Jogo-teste2
 bash restaurar-binarios.sh   # recria APK, modelos .glb e artes a partir dos .b64
 npm install
 npm run dev                  # rodar no navegador
-npm test                     # 193 testes automatizados
+npm test                     # 198 testes automatizados
 npm run build                # compilar web -> dist/
 npm run apk                  # compilar APK Android (SDK + Java)
 ```

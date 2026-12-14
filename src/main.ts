@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v29.0 · Configurações do jogo-teste';
+const VERSION = 'v30.0 · Parque Estrela do Sul';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -4331,7 +4331,7 @@ function drawMinimap(s: MatchSnapshot): void {
         ? { minX: -330, maxX: 390, minZ: -280, maxZ: 250 }
         : s.brMap.id === 'terra'
           ? { minX: -340, maxX: 400, minZ: -290, maxZ: 260 }
-          : { minX: -430, maxX: 430, minZ: -330, maxZ: 470 };
+          : { minX: -430, maxX: 545, minZ: -330, maxZ: 470 };
   const { minX, maxX, minZ, maxZ } = bounds;
   const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
   const pz = (z: number): number => ((z - minZ) / (maxZ - minZ)) * H;
@@ -4350,6 +4350,16 @@ function drawMinimap(s: MatchSnapshot): void {
     ctx.beginPath();
     ctx.ellipse(px(48), pz(330), 95 * scaleX, 80 * scaleX, 0, 0, Math.PI * 2);
     ctx.fill();
+    // v30: península leste com o Parque Estrela do Sul
+    ctx.beginPath();
+    ctx.ellipse(px(330), pz(346), 190 * scaleX, 82 * scaleX, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎡', px(408), pz(346) + 5);
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.font = '700 8px sans-serif';
+    ctx.fillText('PARQUE', px(408), pz(346) + 16);
   }
   // locais nomeados
   ctx.fillStyle = 'rgba(255,255,255,.85)';

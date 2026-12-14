@@ -117,9 +117,9 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelMp40/);
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="34"/);
+  assert.match(manifest, /android:versionCode="35"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v29\.0 · Configurações do jogo-teste/);
+  assert.match(read('src/main.ts'), /v30\.0 · Parque Estrela do Sul/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {

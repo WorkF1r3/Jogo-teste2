@@ -13,8 +13,8 @@ export interface BrMapDef {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 export const BR_MAPS: BrMapDef[] = [
-  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'Ilha grande clássica: vilas, Peak, porto, plataforma e Sentosa. 50 jogadores.',
-    center: { x: 0, z: 70 }, zoneRadius: 440, bounds: { minX: -430, maxX: 430, minZ: -330, maxZ: 470 } },
+  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'Ilha grande clássica: vilas, Peak, porto, plataforma, Sentosa e o Parque Estrela do Sul na ponta leste. 50 jogadores.',
+    center: { x: 35, z: 80 }, zoneRadius: 490, bounds: { minX: -430, maxX: 545, minZ: -330, maxZ: 470 } },
   { id: 'vale', icon: '🌋', name: 'Vale da Brasa', desc: 'Mapa novo compacto industrial/vulcânico: forja, mina, fundição e vila de cinzas. Luta mais rápida, 50 jogadores.',
     center: { x: 30, z: -10 }, zoneRadius: 345, bounds: { minX: -330, maxX: 390, minZ: -280, maxZ: 250 } },
   { id: 'terra', icon: '🏙️', name: 'Terra Nova', desc: 'Cidade moderna vertical original: centro Aurora, torres, shopping, estação e parque neon. 50 jogadores.',

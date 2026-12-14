@@ -467,12 +467,14 @@ export function buildTerrainAndOcean(
   const nodeDegrees = new Map<string, number>();
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt) continue;
+    if (theme !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     if (seg.from) nodeDegrees.set(seg.from, (nodeDegrees.get(seg.from) ?? 0) + 1);
     if (seg.to) nodeDegrees.set(seg.to, (nodeDegrees.get(seg.to) ?? 0) + 1);
   }
 
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt) continue;
+    if (theme !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     const rawDx = seg.x2 - seg.x1;
     const rawDz = seg.z2 - seg.z1;
     const rawLen = Math.hypot(rawDx, rawDz);
@@ -564,6 +566,7 @@ export function buildTerrainAndOcean(
   }
 
   for (const node of ROAD_NODES) {
+    if (theme !== 'bermuda' && node.id.startsWith('park')) continue;
     if ((nodeDegrees.get(node.id) ?? 0) < 2) continue;
     const hCenter = getTerrainHeight(node.x, node.z);
     if (hCenter < WATER_LEVEL + 0.6) continue;

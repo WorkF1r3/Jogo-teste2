@@ -24,6 +24,31 @@ export const OIL_RIG_CENTER = { x: -292, z: 72, deckY: 6.4 } as const;
 /** Harbor & Giant Cargo Ship ("Porto de Bermuda") moored on the Southwest Harbor Quay */
 export const HARBOR_CENTER = { x: -148, z: 186, dockY: 4.2 } as const;
 
+/** v30: Parque Estrela do Sul — parque de diversões original na nova ponta
+ *  leste da ilha (expansão de Sentosa). Só existe no mapa Bermuda. */
+export const PARK_CENTER = { x: 408, z: 346, radius: 96, groundY: 5.2 } as const;
+export const PARK_NAME = 'Parque Estrela do Sul';
+/** Posições locais (relativas ao centro do parque) de cada brinquedo.
+ *  O builder visual e os colisores usam as MESMAS constantes. */
+export const PARK_LAYOUT = {
+  gate: { x: -96, z: 0 },
+  plaza: { x: -18, z: 0 },
+  ferris: { x: 44, z: -40, radius: 22, axleY: 26 },
+  carousel: { x: -40, z: 44, radius: 11 },
+  coaster: { x: -2, z: -64 },
+  bumper: { x: 50, z: 44 },
+  dropTower: { x: 76, z: 4 },
+  pirateShip: { x: -58, z: -38 },
+  stallsZ: 70,
+} as const;
+
+/** Mapa ativo do terreno: a expansão do parque é só da Bermuda; Vale/Terra/
+ *  Aurora mantêm a Sentosa original. */
+export type TerrainMapId = 'bermuda' | 'vale' | 'terra' | 'aurora';
+let activeTerrainMapId: TerrainMapId = 'bermuda';
+export function setTerrainMapId(id: TerrainMapId): void { activeTerrainMapId = id; }
+export function getTerrainMapId(): TerrainMapId { return activeTerrainMapId; }
+
 /**
  * Bridges across the Central Island ("Renan Village") leading all the way to the Offshore Oil Rig!
  * - East Causeway: Mainland (-8, 72) -> Renan Village (-44, 72)
@@ -136,6 +161,10 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'capeTownNorth', x: 356, z: -24, padRadius: 6.6 },
   { id: 'capeTownCenter', x: 356, z: 86, padRadius: 7.2 },
   { id: 'capeTownSouth', x: 348, z: 156, padRadius: 6.4 },
+  // v30: estrada da expansão leste até a entrada do parque
+  { id: 'parkRoadMid', x: 252, z: 346, padRadius: 6.2 },
+  { id: 'parkGate', x: 300, z: 346, padRadius: 7.0 },
+  { id: 'parkPlaza', x: 348, z: 346, padRadius: 7.4 },
 ];
 
 const NODE_LOOKUP = new Map<string, RoadNode>(ROAD_NODES.map((n) => [n.id, n]));
@@ -215,6 +244,10 @@ const BASE_ROADS: RoadSegment[] = [
   roadEdge('sentosaWest', 'sentosaSouth', 3.6),
   roadEdge('sentosaEast', 'sentosaSouth', 3.6),
   roadEdge('sentosaFarEast', 'sentosaSouth', 3.6),
+  // 8. v30: avenida leste de Sentosa até o Parque Estrela do Sul
+  roadEdge('sentosaFarEast', 'parkRoadMid', 4.4),
+  roadEdge('parkRoadMid', 'parkGate', 4.4),
+  roadEdge('parkGate', 'parkPlaza', 4.2),
 ];
 
 export let ROAD_SEGMENTS: RoadSegment[] = [...BASE_ROADS];
@@ -228,6 +261,7 @@ export interface FlatPad {
   radius: number;
   blend: number;
   height: number;
+  bermudaOnly?: boolean;
 }
 
 export const TERRAIN_PADS: FlatPad[] = [
@@ -260,6 +294,9 @@ export const TERRAIN_PADS: FlatPad[] = [
   { x: 188, z: 346, radius: 46, blend: 24, height: 5.2 },
   // 12. Vila do Farol: ilha propria no estreito (antes as casas ficavam no mar, h=-8)
   { x: 158, z: 238, radius: 62, blend: 30, height: 5.4 },
+  // 13. v30: platô plano do Parque Estrela do Sul (nova ponta leste)
+  { x: PARK_CENTER.x, z: PARK_CENTER.z, radius: 104, blend: 36, height: PARK_CENTER.groundY, bermudaOnly: true },
+  { x: 262, z: 346, radius: 46, blend: 26, height: 5.2, bermudaOnly: true },
 ];
 
 export function configureTerrainSeed(seed: number): void {
@@ -357,6 +394,7 @@ export function getRoadInfo(x: number, z: number): { onRoad: boolean; isDirt: bo
   let isDirt = false;
   for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
     const seg = ROAD_SEGMENTS[i];
+    if (activeTerrainMapId !== 'bermuda' && (seg.from?.startsWith('park') || seg.to?.startsWith('park'))) continue;
     const d = Math.sqrt(distToSegmentSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2));
     const ratio = d / seg.halfWidth;
     if (ratio < minRatio) {
@@ -409,8 +447,10 @@ export function getTerrainHeight(x: number, z: number): number {
   const renanIslandMask = 1 - smoothstep(0.74, 1.02, renDist);
 
   // 4. Broad Sentosa South Island (East-West wide including Sentosa Leste!)
-  const sx = (x - 74) / 224;
-  const sz = (z - 346) / 74;
+  // v30: na Bermuda a ilha cresce para leste até a ponta do parque (~x 520).
+  const bermuda = activeTerrainMapId === 'bermuda';
+  const sx = bermuda ? (x - 158) / 348 : (x - 74) / 224;
+  const sz = bermuda ? (z - 346) / 88 : (z - 346) / 74;
   const sentosaDist = Math.sqrt(sx * sx + sz * sz) + warp * 0.004;
   const sentosaMask = 1 - smoothstep(0.7, 1.04, sentosaDist);
 
@@ -428,6 +468,7 @@ export function getTerrainHeight(x: number, z: number): number {
     // sem isto o pad era ignorado e as casas ficavam submersas (auditoria 2026-12-14).
     for (let i = 0; i < TERRAIN_PADS.length; i++) {
       const pad = TERRAIN_PADS[i];
+      if (pad.bermudaOnly && activeTerrainMapId !== 'bermuda') continue;
       const dist = Math.hypot(x - pad.x, z - pad.z);
       if (dist < pad.radius + pad.blend) {
         const w = 1 - smoothstep(pad.radius, pad.radius + pad.blend, dist);
@@ -467,6 +508,7 @@ export function getTerrainHeight(x: number, z: number): number {
   // Blend in broad flat architectural pads so villages, streets, houses & yards sit 100% level
   for (let i = 0; i < TERRAIN_PADS.length; i++) {
     const pad = TERRAIN_PADS[i];
+    if (pad.bermudaOnly && activeTerrainMapId !== 'bermuda') continue;
     const dist = Math.hypot(x - pad.x, z - pad.z);
     if (dist < pad.radius + pad.blend) {
       const w = 1 - smoothstep(pad.radius, pad.radius + pad.blend, dist);
@@ -559,6 +601,9 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
 }
 
 export function getZoneInfo(x: number, z: number): { name: string; subtitle: string } {
+  if (activeTerrainMapId === 'bermuda' && Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
+    return { name: 'PARQUE ESTRELA DO SUL', subtitle: 'Roda-Gigante, Carrossel, Montanha-Russa e Bate-Bate' };
+  }
   if (Math.hypot(x - HARBOR_CENTER.x, z - HARBOR_CENTER.z) < 48) {
     return { name: 'PORTO DE BERMUDA', subtitle: 'Navio Cargueiro, Contêineres Abertos e Cais' };
   }

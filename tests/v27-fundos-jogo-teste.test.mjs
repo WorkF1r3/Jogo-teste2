@@ -48,8 +48,8 @@ test('lobby: arte da arena do repo atrás do personagem, com recorte cover', () 
 
 test('identidade de instalação da v27 preservada', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="34"/);
-  assert.match(manifest, /android:versionName="29\.0-configuracoes-jogo-teste"/);
+  assert.match(manifest, /android:versionCode="35"/);
+  assert.match(manifest, /android:versionName="30\.0-parque-estrela-do-sul"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v29\.0 · Configurações do jogo-teste/);
+  assert.match(main, /v30\.0 · Parque Estrela do Sul/);
 });

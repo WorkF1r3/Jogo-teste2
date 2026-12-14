@@ -12,6 +12,7 @@ import { buildEnvironmentProps } from './map/builders/propsBuilder';
 import { buildBermudaBridge } from './map/builders/bridgeBuilder';
 import { buildZiplines } from './map/builders/ziplinesBuilder';
 import { buildLaunchPads } from './map/builders/launchpadsBuilder';
+import { buildAmusementPark, type ParkVisuals } from './map/builders/parkBuilder';
 import { buildVehicles, type VehiclesVisuals } from './map/builders/vehiclesBuilder';
 import { buildWorldColliders, generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight, DEFAULT_SPAWN, type WorldColliders } from './map/worldData';
 import type { BrMapId } from './modesLogic';
@@ -70,6 +71,7 @@ export class GameScene {
   private matchController: MatchController | null = null;
   private terrainVisuals: ReturnType<typeof buildTerrainAndOcean> | null = null;
   private propsVisuals: ReturnType<typeof buildEnvironmentProps> | null = null;
+  private parkVisuals: ParkVisuals | null = null;
   private player = { x: DEFAULT_SPAWN.x, y: 0, z: DEFAULT_SPAWN.z, vy: 0, yaw: DEFAULT_SPAWN.spawnYaw, pitch: 0.32, grounded: true };
   private sun: THREE.DirectionalLight | null = null;
   private mapHemi: THREE.HemisphereLight | null = null;
@@ -296,7 +298,13 @@ export class GameScene {
     this.propsVisuals = buildEnvironmentProps(textures);
     group.add(this.propsVisuals.group);
     await step(80, 'Ligando pontes, tirolesas e lançadores...');
-    if (mapId === 'bermuda') group.add(buildBermudaBridge(textures));
+    if (mapId === 'bermuda') {
+      group.add(buildBermudaBridge(textures));
+      this.parkVisuals = buildAmusementPark();
+      group.add(this.parkVisuals.group);
+    } else {
+      this.parkVisuals = null;
+    }
     group.add(buildZiplines().group);
     group.add(buildLaunchPads().group);
     await step(90, 'Estacionando veículos...');
@@ -487,6 +495,7 @@ export class GameScene {
       }
       this.terrainVisuals?.updateWater(t);
       this.propsVisuals?.updateFoliage(t);
+      this.parkVisuals?.update(t, this.camera.position);
       if (this.sun) {
         const p = this.camera.position;
         this.sun.position.set(p.x + 180, p.y + 260, p.z + 120);
@@ -560,6 +569,7 @@ export class GameScene {
     }
     this.terrainVisuals?.updateWater(t);
     this.propsVisuals?.updateFoliage(t);
+    this.parkVisuals?.update(t, this.camera.position);
     this.renderer.render(this.mapScene, this.camera);
   }
 }

@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   BRIDGE_CONFIG,
   OIL_RIG_CENTER,
+  PARK_CENTER,
+  getTerrainMapId,
   RENAN_BRIDGES,
   ROAD_NODES,
   ROAD_SEGMENTS,
@@ -186,6 +188,10 @@ export function buildEnvironmentProps(
       return false;
     }
     if (Math.hypot(x - OIL_RIG_CENTER.x, z - OIL_RIG_CENTER.z) < 42) {
+      return false;
+    }
+    // v30: dentro do parque não nasce árvore/pedra no meio dos brinquedos
+    if (getTerrainMapId() === 'bermuda' && Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 8) {
       return false;
     }
     for (const node of ROAD_NODES) {

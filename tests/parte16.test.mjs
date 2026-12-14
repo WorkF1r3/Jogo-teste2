@@ -64,11 +64,11 @@ test('varredura: 3 mapas geram mundo são (POIs, estruturas, veículos)', () => 
 
 test('textos atualizados Parte 16 (versão, notícia, convite online)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /v29.0 · Configurações do jogo-teste/);
+  assert.match(main, /v30.0 · Parque Estrela do Sul/);
   assert.doesNotMatch(main, /Parte 13 · BR online|Parte 10 no ar|\(Parte 13\)/);
   const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
-  assert.match(manifest, /versionCode="34"/);
-  assert.match(manifest, /29.0-configuracoes-jogo-teste/);
+  assert.match(manifest, /versionCode="35"/);
+  assert.match(manifest, /30.0-parque-estrela-do-sul/);
   assert.match(manifest, /sensorLandscape/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 16: polimento final/);

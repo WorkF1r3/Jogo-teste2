@@ -941,7 +941,7 @@ export class Match {
       const b = this.brMap.bounds;
       const x = this.brMap.id !== 'bermuda'
         ? b.minX + 40 + this.rng() * (b.maxX - b.minX - 80)
-        : (this.rng() - 0.5) * 760;
+        : -380 + this.rng() * 900; // v30: loot espalhado até a ponta do parque
       const z = this.brMap.id !== 'bermuda'
         ? b.minZ + 40 + this.rng() * (b.maxZ - b.minZ - 80)
         : 60 + (this.rng() - 0.5) * 760;
@@ -3309,7 +3309,7 @@ export class Match {
     const b = this.brMap.bounds;
     z.tx = this.brMap.id !== 'bermuda'
       ? clamp(z.x + Math.cos(a) * r, b.minX + 60, b.maxX - 60)
-      : clamp(z.x + Math.cos(a) * r, -330, 330);
+      : clamp(z.x + Math.cos(a) * r, -330, 440); // v30: zona pode fechar no parque
     z.tz = this.brMap.id !== 'bermuda'
       ? clamp(z.z + Math.sin(a) * r, b.minZ + 60, b.maxZ - 60)
       : clamp(z.z + Math.sin(a) * r, -260, 400);

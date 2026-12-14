@@ -3,11 +3,14 @@ import {
   DEFAULT_MAP_SEED,
   HARBOR_CENTER,
   OIL_RIG_CENTER,
+  PARK_CENTER,
+  PARK_LAYOUT,
   RENAN_BRIDGES,
   RENAN_ISLAND_CENTER,
   WATER_LEVEL,
   WORLD_HALF_SIZE,
   configureTerrainSeed,
+  setTerrainMapId,
   getBridgeDeckHeightAt,
   getSurfaceType,
   getTerrainHeight,
@@ -227,6 +230,15 @@ export const BERMUDA_POIS: POIDef[] = [
     category: 'urban',
   },
   {
+    id: 'parque',
+    name: 'Parque Estrela do Sul',
+    subtitle: 'Ponta Leste · Roda-Gigante, Carrossel e Montanha-Russa',
+    x: PARK_CENTER.x - 18,
+    z: PARK_CENTER.z,
+    spawnYaw: -Math.PI * 0.5,
+    category: 'urban',
+  },
+  {
     id: 'farol',
     name: 'Vila do Farol',
     subtitle: 'Sudeste · Casas costeiras e praça',
@@ -425,6 +437,7 @@ export let LAUNCH_PADS: LaunchPadDef[] = [];
 
 export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, mapId: 'bermuda' | 'vale' | 'terra' | 'aurora' = 'bermuda'): WorldBlueprint {
   configureTerrainSeed(seed);
+  setTerrainMapId(mapId);
   ACTIVE_MAP_ID = mapId;
   POIS = mapId === 'vale' ? VALE_POIS : mapId === 'terra' ? TERRA_POIS : mapId === 'aurora' ? AURORA_POIS : BERMUDA_POIS;
   if (mapId === 'vale') return generateValeBlueprint(seed);
@@ -672,6 +685,10 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, mapId: 'bermuda'
     // Parte 14: resgate no Farol + picape no Mercado
     { id: 'veh-farol-pickup', kind: 'pickup', name: 'Picape de Resgate', x: 146, z: 272, rotY: 0.3, color: 0xb91c1c, seats: 2 },
     { id: 'veh-mercado-moto', kind: 'moto', name: 'Moto do Mercado', x: 128, z: -158, rotY: -0.4, color: pickCarColor('moto'), seats: 2 },
+    // v30: veículos na entrada do parque (ponta leste)
+    { id: 'veh-parque-sports', kind: 'sports', name: 'Esportivo do Parque', x: 292, z: 338, rotY: Math.PI * 0.5, color: 0xec4899, seats: 2 },
+    { id: 'veh-parque-moto', kind: 'moto', name: 'Moto do Parque', x: 292, z: 354, rotY: -Math.PI * 0.5, color: pickCarColor('moto'), seats: 2 },
+    { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 462, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
   ];
 
   // 9 Long-Range Functional Ziplines (verified clear of all buildings, roofs, fences & roads!)
@@ -685,6 +702,7 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, mapId: 'bermuda'
     makeZipline('zip-renan-bridge', 'Tirolesa Renan Village → Ponte Sul', 'Renan Village', 'Ponte Sul', -56, 92, 26, 166, 1.3, 30),
     makeZipline('zip-factory-poch', 'Tirolesa Factory → Pochinok', 'Factory', 'Vilarejo Pochinok', 260, 18, 224, 34, 1.6, 28),
     makeZipline('zip-sentosa-poch', 'Tirolesa do Mar (Sentosa ↔ Pochinok)', 'Ilha Sentosa', 'Vilarejo Pochinok', 102, 304, 192, 160, 4.0, 36),
+    makeZipline('zip-sentosa-parque', 'Tirolesa Sentosa → Parque Estrela do Sul', 'Ilha Sentosa', 'Parque Estrela do Sul', 210, 332, 318, 332, 2.0, 32),
   ];
 
   // 8 Functional battle royale Launch Pads ("Lançadores") across the giant map!
@@ -697,6 +715,7 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, mapId: 'bermuda'
     makeLaunchPad('lp-oilrig-renan', 'Lançador Plataforma → Renan Village', 'Plataforma de Petróleo', 'Renan Village', -277, 82.5, -96, 72, 36, OIL_RIG_CENTER.deckY + 0.15),
     makeLaunchPad('lp-poch-sentosa', 'Lançador Pochinok → Ilha Sentosa', 'Vilarejo Pochinok', 'Ilha Sentosa', 206, 162, 66, 326, 42),
     makeLaunchPad('lp-sentosa-poch', 'Lançador Sentosa → Pochinok', 'Ilha Sentosa', 'Vilarejo Pochinok', 66, 314, 198, 134, 42),
+    makeLaunchPad('lp-parque-sentosa', 'Lançador Parque → Ilha Sentosa', 'Parque Estrela do Sul', 'Ilha Sentosa', 330, 322, 196, 330, 36),
   ];
 
   STRUCTURES = structures;
@@ -1429,7 +1448,100 @@ export function buildWorldColliders(
     }
   }
 
+  // v30: colisores do parque (só Bermuda)
+  if (ACTIVE_MAP_ID === 'bermuda') addParkColliders(walls, cylinders, slabs, ramps);
+
   return { walls, cylinders, slabs, ramps, dynamicVehicles };
+}
+
+/** Colisores do Parque Estrela do Sul: cerca com entrada, brinquedos sólidos,
+ *  plataformas/ramps acessíveis. Mesmas constantes do builder visual. */
+function addParkColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: WalkableSlab[], ramps: StairRamp[]): void {
+  const cx = PARK_CENTER.x;
+  const cz = PARK_CENTER.z;
+  const gy = PARK_CENTER.groundY;
+  const L = PARK_LAYOUT;
+  const wall = (lx1: number, lz1: number, lx2: number, lz2: number, h: number, tag: string) => {
+    walls.push({
+      minX: cx + Math.min(lx1, lx2), maxX: cx + Math.max(lx1, lx2),
+      minY: gy - 0.6, maxY: gy + h,
+      minZ: cz + Math.min(lz1, lz2), maxZ: cz + Math.max(lz1, lz2), tag,
+    });
+  };
+  const cyl = (lx: number, lz: number, radius: number, h: number, tag: string) => {
+    cylinders.push({ x: cx + lx, z: cz + lz, radius, minY: gy - 0.6, maxY: gy + h, tag });
+  };
+  const slab = (lx1: number, lz1: number, lx2: number, lz2: number, top: number, label: string) => {
+    slabs.push({
+      minX: cx + Math.min(lx1, lx2), maxX: cx + Math.max(lx1, lx2),
+      minZ: cz + Math.min(lz1, lz2), maxZ: cz + Math.max(lz1, lz2),
+      topY: gy + top, thickness: 0.6, surface: 'concrete', floorLabel: label,
+    });
+  };
+  // cerca circular com vão na entrada oeste
+  for (let i = 0; i < 192; i++) {
+    const a = ((i + 0.5) / 192) * Math.PI * 2;
+    const da = Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI)));
+    if (da < 0.075) continue;
+    const x = Math.cos(a) * PARK_CENTER.radius;
+    const z = Math.sin(a) * PARK_CENTER.radius;
+    cyl(x, z, 1.35, 1.55, 'parque-cerca');
+  }
+  // entrada: pilares + bilheterias
+  cyl(L.gate.x, -7.5, 0.85, 9, 'parque-portal');
+  cyl(L.gate.x, 7.5, 0.85, 9, 'parque-portal');
+  wall(L.gate.x + 1.2, -13.3, L.gate.x + 5.8, -9.7, 3.4, 'parque-bilheteria');
+  wall(L.gate.x + 1.2, 9.7, L.gate.x + 5.8, 13.3, 3.4, 'parque-bilheteria');
+  // fonte da praça
+  cyl(L.plaza.x, 0, 12.6, 0.95, 'parque-fonte');
+  // roda-gigante: pernas, plataforma e rampa de embarque
+  for (const sx of [-3.4, 3.4]) {
+    cyl(L.ferris.x + sx, L.ferris.z - 11, 0.65, 7, 'parque-roda-gigante');
+    cyl(L.ferris.x + sx, L.ferris.z + 11, 0.65, 7, 'parque-roda-gigante');
+  }
+  slab(L.ferris.x - 14, L.ferris.z - 8, L.ferris.x - 2, L.ferris.z + 8, 1.1, 'Embarque da Roda-Gigante');
+  ramps.push({
+    minX: cx + L.ferris.x - 23, maxX: cx + L.ferris.x - 14,
+    minZ: cz + L.ferris.z - 2.5, maxZ: cz + L.ferris.z + 2.5,
+    axis: 'x+', startY: gy, endY: gy + 1.1, surface: 'concrete',
+  });
+  // carrossel: eixo central sólido, plataforma baixa acessível
+  cyl(L.carousel.x, L.carousel.z, 2.3, 8, 'parque-carrossel');
+  slab(L.carousel.x - 12, L.carousel.z - 12, L.carousel.x + 12, L.carousel.z + 12, 0.55, 'Carrossel');
+  // montanha-russa: estação, rampa e pilares do trilho
+  wall(L.coaster.x - 42, L.coaster.z + 3, L.coaster.x - 26, L.coaster.z + 10, 2.6, 'parque-montanha-russa');
+  slab(L.coaster.x - 42, L.coaster.z + 3, L.coaster.x - 26, L.coaster.z + 10, 2.6, 'Estação da Montanha-Russa');
+  ramps.push({
+    minX: cx + L.coaster.x - 51.5, maxX: cx + L.coaster.x - 41.5,
+    minZ: cz + L.coaster.z + 4.3, maxZ: cz + L.coaster.z + 8.7,
+    axis: 'x+', startY: gy, endY: gy + 2.6, surface: 'concrete',
+  });
+  for (const [px, pz] of [[-26, -13], [-8, -17], [10, -15], [26, -8], [36, 2], [28, 12], [10, 16], [-8, 15], [-24, 10]] as const) {
+    cyl(L.coaster.x + px, L.coaster.z + pz, 0.55, 6, 'parque-montanha-russa');
+  }
+  // bate-bate: muretas com vão oeste + carrinhos sólidos
+  wall(L.bumper.x - 16, L.bumper.z - 11.3, L.bumper.x + 16, L.bumper.z - 10.7, 1.5, 'parque-bate-bate');
+  wall(L.bumper.x - 16, L.bumper.z + 10.7, L.bumper.x + 16, L.bumper.z + 11.3, 1.5, 'parque-bate-bate');
+  wall(L.bumper.x + 15.7, L.bumper.z - 11, L.bumper.x + 16.3, L.bumper.z + 11, 1.5, 'parque-bate-bate');
+  wall(L.bumper.x - 16.3, L.bumper.z - 11, L.bumper.x - 15.7, L.bumper.z - 3, 1.5, 'parque-bate-bate');
+  wall(L.bumper.x - 16.3, L.bumper.z + 3, L.bumper.x - 15.7, L.bumper.z + 11, 1.5, 'parque-bate-bate');
+  slab(L.bumper.x - 16, L.bumper.z - 11, L.bumper.x + 16, L.bumper.z + 11, 0.67, 'Pista do Bate-Bate');
+  for (const [px, pz] of [[-9, -5], [-2, 4], [6, -4], [11, 5], [-11, 6], [3, -7]] as const) {
+    cyl(L.bumper.x + px, L.bumper.z + pz, 1.45, 1.6, 'parque-bate-bate-carro');
+  }
+  // torre de queda e barco viking
+  cyl(L.dropTower.x, L.dropTower.z, 2.5, 34, 'parque-torre-de-queda');
+  slab(L.dropTower.x - 6, L.dropTower.z - 6, L.dropTower.x + 6, L.dropTower.z + 6, 0.8, 'Torre de Queda');
+  for (const sx of [-6.5, 6.5]) {
+    cyl(L.pirateShip.x + sx, L.pirateShip.z - 4.5, 0.6, 8, 'parque-barco-viking');
+    cyl(L.pirateShip.x + sx, L.pirateShip.z + 4.5, 0.6, 8, 'parque-barco-viking');
+  }
+  slab(L.pirateShip.x - 7.5, L.pirateShip.z - 4.5, L.pirateShip.x + 7.5, L.pirateShip.z + 4.5, 0.8, 'Barco Viking');
+  // barracas
+  for (let i = 0; i < 5; i++) {
+    const sx = -26 + i * 15;
+    wall(sx - 4.5, L.stallsZ - 2.5, sx + 4.5, L.stallsZ + 2.5, 3.6, 'parque-barraca');
+  }
 }
 
 function addResidentialFenceColliders(s: StructureDef, h: StructureColliderHelper) {

@@ -201,3 +201,19 @@ restaurar padrão/concluir. Tamanho e visibilidade do HUD novos em
 Settings e aplicados à partida. Tudo salvo e valendo na hora,
 landscape sem corte, nenhum botão morto. Só configurações: resto
 v28/FPS/personagens/lobby/perfil intactos.
+
+## v30 (2026-12-14) — mapa maior + Parque Estrela do Sul
+Erick: aumentar o mapa Bermuda e adicionar parque de diversões no
+final da ilha, com roda-gigante girando, carrossel e brinquedos em
+geral. Ilha cresceu para leste (Sentosa estendida até ~x520, só na
+Bermuda; outros mapas intactos) com estrada nova até a entrada.
+Parque Estrela do Sul (original) na ponta leste: roda-gigante de 44m
+girando com 12 cabines sempre em pé, carrossel com 8 cavalos que
+sobem/descem, montanha-russa com carrinho andando, bate-bate, torre
+de queda com gôndola, barco viking balançando, 5 barracas, bilheteria,
+arco com placa, cerca com entrada, praça com fonte, postes e luzes
+coloridas. Local nomeado com loot, veículos/lancha, tirolesa de
+Sentosa, lançador de volta, minimapa/zona/limites atualizados,
+colisão em tudo e rampas/plataformas acessíveis. Performance: parque
+fundido com cores por vértice = 36 meshes/~31k tris + LOD de detalhe.
+198/198 testes. Não testado no Ace 2 Pro.
