@@ -97,6 +97,8 @@ export interface MatchHost {
   onZombieEnd?(r: ZombieResult): void;
   onQuit?(): void;
   sfx(name: string, arg?: string | boolean): void;
+  /** v40: escala de efeitos por qualidade (fraco = menos partícula). */
+  particleScale?(): number;
 }
 
 export type MatchEvent =
@@ -1600,8 +1602,11 @@ export class Match {
   }
 
   private explosionEffect(pos: THREE.Vector3, big = false): void {
+    const scale = this.host.particleScale?.() ?? 1;
+    if (this.effects.length > Math.round(24 * scale)) return; // teto de efeitos no fraco
+    const seg = scale < 0.6 ? 10 : 18;
     const sphere = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 18, 14),
+      new THREE.SphereGeometry(1, seg, Math.max(6, seg - 4)),
       new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.85, depthWrite: false }),
     );
     sphere.position.copy(pos).add(new THREE.Vector3(0, 0.7, 0));

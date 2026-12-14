@@ -135,7 +135,7 @@ export interface Settings {
   hudPreset: 1 | 2; // HUD 1 ou HUD 2 do editor
   hudLayouts: { 1: HudLayout; 2: HudLayout }; // dois HUDs salvos
   showFps: boolean;
-  frameRate: 60 | 90 | 120; // meta de FPS (60/90/120)
+  frameRate: 30 | 60 | 90 | 120; // meta de FPS (30 fraco / 60 / 90 / 120 forte)
   batterySaver: boolean; // economia: FPS alto com menos resolução/efeito
 }
 
@@ -726,7 +726,7 @@ export function loadSettings(): Settings {
     hudLayout: sanitizeHudLayout(
       (s.hudPreset === 2 ? s.hudLayouts?.[2] : s.hudLayouts?.[1]) ?? s.hudLayout),
     showFps: legacy ? true : Boolean(s.showFps),
-    frameRate: s.frameRate === 60 || s.frameRate === 90 || s.frameRate === 120 ? s.frameRate : 120,
+    frameRate: s.frameRate === 30 || s.frameRate === 60 || s.frameRate === 90 || s.frameRate === 120 ? s.frameRate : 120,
     batterySaver: Boolean(s.batterySaver),
   };
 }

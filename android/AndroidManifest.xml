@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.erick.ilhbermuda.parte1"
-    android:versionCode="44"
-    android:versionName="39.0-chapeu-capacete-colete">
+    android:versionCode="45"
+    android:versionName="40.0-otimizacao-qualquer-celular">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

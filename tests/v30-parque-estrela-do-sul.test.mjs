@@ -145,11 +145,11 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="44"/);
-  assert.match(manifest, /android:versionName="39\.0-chapeu-capacete-colete"/);
+  assert.match(manifest, /android:versionCode="45"/);
+  assert.match(manifest, /android:versionName="40.0-otimizacao-qualquer-celular"/);
   assert.match(manifest, /sensorLandscape/);
   assert.match(read('src/main.ts'), /v39\.0 · Chapéu, Capacete e Colete/);
-  assert.match(read('package.json'), /39\.0\.0-chapeu-capacete-colete/);
+  assert.match(read('package.json'), /40.0.0-otimizacao-qualquer-celular/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');

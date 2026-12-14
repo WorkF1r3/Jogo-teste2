@@ -17,7 +17,7 @@ import { buildVehicles, type VehiclesVisuals } from './map/builders/vehiclesBuil
 import { buildWorldColliders, generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight, DEFAULT_SPAWN, type WorldColliders } from './map/worldData';
 import type { BrMapId } from './modesLogic';
 import { getTerrainHeight } from './map/terrain';
-import { AUTO_START_STEP, estimateRefreshHz, frameIntervalMs, nextAutoQualityStep, qualityStepFor } from './perfLogic';
+import { detectDeviceProfile, estimateRefreshHz, frameIntervalMs, maxStepForProfile, nextAutoQualityStep, nextResolutionScale, qualityStepFor, readDeviceSignals, startStepForProfile, type DeviceProfile } from './perfLogic';
 
 export type SceneMode = 'off' | 'lobby' | 'map' | 'match';
 
@@ -77,7 +77,10 @@ export class GameScene {
   private mapHemi: THREE.HemisphereLight | null = null;
   private night = false;
   fps = 0;
-  private autoStep = AUTO_START_STEP;
+  readonly deviceProfile: DeviceProfile = detectDeviceProfile(readDeviceSignals());
+  private autoStep = startStepForProfile(this.deviceProfile);
+  private resolutionScale = 1; // v40: resolução dinâmica fina
+  private ambientFrame = 0;
   private autoTimer = 0;
   private fpsAcc = 0;
   private fpsFrames = 0;
@@ -89,7 +92,7 @@ export class GameScene {
 
   constructor(canvas: HTMLCanvasElement, settings: Settings, jacket: number) {
     this.settings = settings;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.deviceProfile !== 'fraco', powerPreference: 'high-performance' });
     // Cores vivas estilo battle royale mobile 2019, sem custar FPS
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -110,9 +113,9 @@ export class GameScene {
   private resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const q = qualityStepFor(this.settings.quality, this.autoStep, this.settings.batterySaver);
+    const q = this.currentQuality();
     // resolução absoluta por degrau: DPR alto não multiplica à toa (era causa de FPS baixo)
-    this.renderer.setPixelRatio(Math.min(q.pixelRatio, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(q.pixelRatio * this.resolutionScale, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
@@ -121,11 +124,16 @@ export class GameScene {
 
   get currentSettings(): Settings { return this.settings; }
 
+  /** Degrau efetivo já com teto do perfil do aparelho. */
+  currentQuality() {
+    return qualityStepFor(this.settings.quality, this.autoStep, this.settings.batterySaver, maxStepForProfile(this.deviceProfile));
+  }
+
   applySettings(s: Settings): void {
     this.settings = s;
-    const q = qualityStepFor(s.quality, this.autoStep, s.batterySaver);
+    const q = qualityStepFor(s.quality, this.autoStep, s.batterySaver, maxStepForProfile(this.deviceProfile));
     this.renderer.shadowMap.enabled = q.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.deviceProfile === 'fraco' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     if (this.sun) {
       this.sun.castShadow = q.shadows;
       if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
@@ -136,6 +144,13 @@ export class GameScene {
     }
     this.terrainVisuals?.setQuality(q.waterRealistic);
     this.propsVisuals?.setDensity(q.density);
+    // v40: alcance visual por degrau (fraco desenha menos mundo)
+    if (this.mapScene.fog instanceof THREE.Fog && !this.night) {
+      this.mapScene.fog.far = q.fogFar;
+      this.mapScene.fog.near = Math.round(q.fogFar * 0.22);
+    }
+    this.camera.far = Math.max(900, q.fogFar + 500);
+    this.camera.updateProjectionMatrix();
     this.resize();
   }
 
@@ -286,7 +301,7 @@ export class GameScene {
     this.sun = sun;
 
     await step(12, 'Gerando texturas da ilha...');
-    const textures = createProceduralTextures(this.renderer);
+    const textures = createProceduralTextures(this.renderer, this.deviceProfile === 'fraco' ? 2 : this.deviceProfile === 'medio' ? 4 : 8);
     await step(30, 'Montando terreno e oceano...');
     this.terrainVisuals = buildTerrainAndOcean(textures, false, new THREE.Vector3(0.55, 0.8, 0.35).normalize(), 'bermuda');
     group.add(this.terrainVisuals.group);
@@ -451,10 +466,19 @@ export class GameScene {
           this.autoTimer = 0;
           const next = nextAutoQualityStep(
             this.autoStep, this.fps, this.settings.frameRate, this.settings.batterySaver,
+            maxStepForProfile(this.deviceProfile),
           );
           if (next !== this.autoStep) {
             this.autoStep = next;
+            this.resolutionScale = 1;
             this.applySettings(this.settings);
+          } else {
+            // resolução dinâmica fina antes de mexer no degrau
+            const scale = nextResolutionScale(this.resolutionScale, this.fps, this.settings.frameRate);
+            if (scale !== this.resolutionScale) {
+              this.resolutionScale = scale;
+              this.resize();
+            }
           }
         }
       }
@@ -482,11 +506,14 @@ export class GameScene {
         for (const rig of this.vehicleVisuals.rigs.values()) {
           const dx = rig.group.position.x - cp.x;
           const dz = rig.group.position.z - cp.z;
-          rig.group.visible = dx * dx + dz * dz < 300 * 300;
+          const lod = this.currentQuality().lodDistance + 70; rig.group.visible = dx * dx + dz * dz < lod * lod;
         }
       }
-      this.terrainVisuals?.updateWater(t);
-      this.propsVisuals?.updateFoliage(t);
+      this.ambientFrame++;
+      if (this.ambientFrame % this.currentQuality().ambientAnimEvery === 0) {
+        this.terrainVisuals?.updateWater(t);
+        this.propsVisuals?.updateFoliage(t);
+      }
       this.parkVisuals?.update(t, this.camera.position);
       if (this.sun) {
         const p = this.camera.position;

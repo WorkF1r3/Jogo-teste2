@@ -1317,7 +1317,7 @@ function openSettings(): void {
   const back = openModal(`
   <div class="modal cfg-modal" role="dialog" aria-modal="true" aria-label="Configurações Gráficas, Conta, HUD e Controles">
     <header class="cfg-head">
-      <div><small>Desempenho até 120 FPS · Perfil: ${qualityLabel[s.quality]}</small>
+      <div><small>Estilo 2019 · roda em qualquer celular · aparelho ${scene.deviceProfile} · qualidade ${qualityLabel[s.quality]}</small>
       <h2>Configurações, HUD e Conta</h2></div>
       <button class="cfg-close" data-close aria-label="Fechar Configurações">Fechar [Esc]</button>
     </header>
@@ -1373,7 +1373,7 @@ function openSettings(): void {
       <section>
         <span class="cfg-title">Qualidade Gráfica e Otimização</span>
         <div class="cfg-grid2" style="margin-top:8px">
-          ${segRow('Meta de FPS', 'frameRate', [['60', '60 FPS'], ['90', '90 FPS'], ['120', '120 FPS']])}
+          ${segRow('Meta de FPS', 'frameRate', [['30', '30 FPS'], ['60', '60 FPS'], ['90', '90 FPS'], ['120', '120 FPS']])}
           <div class="cfg-box"><span class="cfg-lab">Economia de bateria</span>
             <div class="cfg-toggle-row"><span>FPS alto com menos resolução/efeito</span>
             <button class="toggle ${s.batterySaver ? 'on' : ''}" data-toggle="batterySaver">${s.batterySaver ? 'Ligada' : 'Desligada'}</button></div>
@@ -1383,7 +1383,7 @@ function openSettings(): void {
             <button class="toggle ${s.showFps ? 'on' : ''}" data-toggle="showFps" role="switch" aria-checked="${s.showFps}">${s.showFps ? 'Ligado' : 'Desligado'}</button></div>
           </div>
           <div class="cfg-box"><span class="cfg-lab">Sombras, Água, Vegetação e Distância</span>
-            <p class="cfg-note">Vêm da predefinição acima: Alto/Ultra ligam sombras suaves, água realista e vegetação densa; Baixo/Médio cortam para o FPS subir. Automático sobe e desce sozinho mirando sua meta.</p>
+            <p class="cfg-note">Vêm da predefinição acima: Alto/Ultra ligam sombras suaves, água realista e vegetação densa; Baixo/Médio cortam para o FPS subir. Automático reconhece aparelho fraco/médio/forte, ajusta resolução dinâmica, distância, vegetação e sombras sozinho mirando sua meta — 30 FPS estável no fraco, até 120 no forte.</p>
           </div>
         </div>
       </section>
@@ -2289,6 +2289,7 @@ function makeMatchHost(): MatchHost {
     colliders: () => scene.colliders,
     vehicleVisuals: () => scene.vehicleVisuals,
     paintVehicle: (id, paint) => scene.paintVehicle(id, paint),
+    particleScale: () => scene.currentQuality().particleScale,
     onSnapshot: (s) => {
       lastSnapshot = s;
       updateMatchHud(s);

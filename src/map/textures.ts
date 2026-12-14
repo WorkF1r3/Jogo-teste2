@@ -67,8 +67,8 @@ function finalizeTexture(
   return tex;
 }
 
-export function createProceduralTextures(renderer: THREE.WebGLRenderer): ProceduralTextures {
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+export function createProceduralTextures(renderer: THREE.WebGLRenderer, anisoCap = 8): ProceduralTextures {
+  const maxAniso = Math.min(anisoCap, renderer.capabilities.getMaxAnisotropy());
   const all: THREE.Texture[] = [];
 
   // 1. Rich Troweled Tropical Stucco Plaster (512x512 Albedo + Micro-Bump)

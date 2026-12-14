@@ -12,7 +12,7 @@ const manifest = read('android/AndroidManifest.xml');
 const cfg = main.slice(main.indexOf('function openSettings'), main.indexOf('/* ---------- Loja'));
 
 test('formato do repo: cabeçalho, conta, HUD, presets, gráficos, áudio e rodapé', () => {
-  for (const label of ['Desempenho até 120 FPS', 'Configurações, HUD e Conta', 'Fechar [Esc]',
+  for (const label of ['Estilo 2019 · roda em qualquer celular', 'Configurações, HUD e Conta', 'Fechar [Esc]',
     'Conta Local e ID do Personagem', 'Convidado Local', 'HUD Personalizado (Interface da Partida)',
     'Tamanho dos Elementos do HUD', 'Transparência / Opacidade do HUD', 'Ícone de Vida (200 HP)',
     'Vivos &amp; Abates', 'Botões de Controle', 'MINIMAPA · BERMUDA', '200/200 HP',
@@ -77,11 +77,11 @@ test('conta sem botão morto e landscape sem corte', () => {
 
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="44"/);
-  assert.match(manifest, /android:versionName="39\.0-chapeu-capacete-colete"/);
+  assert.match(manifest, /android:versionCode="45"/);
+  assert.match(manifest, /android:versionName="40.0-otimizacao-qualquer-celular"/);
   assert.match(manifest, /sensorLandscape/);
   assert.match(main, /v39\.0 · Chapéu, Capacete e Colete/);
-  assert.match(read('package.json'), /39\.0\.0-chapeu-capacete-colete/);
+  assert.match(read('package.json'), /40.0.0-otimizacao-qualquer-celular/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

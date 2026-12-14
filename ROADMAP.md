@@ -391,3 +391,15 @@ testes. Não testado no Ace 2 Pro.
   caixa especial (nv3), compra CS/zumbi (nv2), bots e online.
 - APK v39, versionCode 44, mesmo package/assinatura, 260 testes.
   Não testado no Ace 2 Pro.
+
+## Feito na v40 (estilo 2019 + qualquer celular)
+- Perfil automático do aparelho fraco/médio/forte (núcleos, RAM, GPU,
+  tela): fraco nasce no Baixo com teto Médio no Automático e meta
+  sugerida 30 FPS; médio 60; forte (Ace 2 Pro) Alto até Ultra/120.
+- Meta de FPS 30/60/90/120 nas configurações, resolução dinâmica fina
+  (0,7–1,0 sobre o degrau) antes de trocar de degrau, antialias desligado
+  no fraco, sombra simples, fog/distância, densidade de vegetação,
+  partículas/efeitos e animação de água/folhagem por degrau, anisotropia
+  de textura 2/4/8 por perfil. Gameplay/HUD/personagem iguais.
+- APK v40, versionCode 45, mesmo package/assinatura, 267 testes.
+  Não testado em celular fraco real nem no Ace 2 Pro.
