@@ -43,7 +43,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v35.0 · Movimentação e Animação';
+const VERSION = 'v36.0 · Personagem Limpo, HUD e Colisão';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -246,7 +246,7 @@ function applyOutfit(): void {
   if (!profile) return;
   // v34: roupa padrão feminina/masculina sempre; só a mochila realista muda.
   scene.hero.setOutfitById('padrao');
-  scene.hero.setBackpackById(activeBackpackId());
+  scene.hero.setBackpackById('nenhuma'); // v36: lobby limpo igual à referência
   scene.hero.setJacket(profile.jacket);
 }
 
@@ -439,6 +439,7 @@ function showLobby(): void {
         <div class="mode-chips" role="group" aria-label="Modos de jogo">
           ${GAME_MODES.map((m) => `<button class="mode-chip ${p.gameMode === m.id ? 'on' : ''}" data-mode-quick="${m.id}">${m.icon} ${m.id === 'br' ? 'BR' : m.id === 'cs' ? 'Contra Squad' : m.id === 'zombies' ? 'Zumbis' : 'Treino'}</button>`).join('')}
           <button class="mode-chip" data-mode-quick="online">🌐 Online</button>
+          <button class="mode-chip explore" data-testid="explore-btn">🧭 Explorar Bermuda</button>
         </div>
         <div class="mode-row-repo">
           <button class="mode-card" data-testid="mode-card-main">
@@ -506,6 +507,7 @@ function showLobby(): void {
   on('coins-plus', openMissions);
   on('gems-plus', openShop);
   on('start-btn', () => void startMatch());
+  on('explore-btn', () => { p.gameMode = 'br'; void startMatch(true); });
   on('lobby-logout-btn', () => showLogin());
   on('sound-btn', () => {
     settings.muted = !settings.muted;
@@ -1089,8 +1091,10 @@ function openHudEditor(): void {
       Toque num botão e ajuste <b>Transparência</b> e <b>Tamanho</b>. Salva por HUD.</p>
     <div class="hud-stage" data-testid="hud-stage">
       <span class="hud-stage-deco minimap-deco">🗺️<small>BERMUDA</small></span>
+      <span class="hud-stage-deco team-deco">1 PLAYER1<br>2 PLAYER2<br>3 PLAYER3<br>4 PLAYER4</span>
       <span class="hud-stage-deco counter-deco">VIVOS 50 · ABATES 0</span>
-      <span class="hud-stage-deco weapons-deco">🔫 20/100 · Item · Item</span>
+      <span class="hud-stage-deco weapons-deco"><b>20/100</b><span>🔫 80</span><span>🔫 50</span><span>∞</span></span>
+      <span class="hud-stage-deco items-deco"><span>Item</span><span>Item</span><span>🔒 Item</span><span>Item</span></span>
       <span class="hud-stage-deco hp-deco">HP 200/200</span>
       <span class="hud-stage-cross">＋</span>
       ${HUD_BUTTONS.map((b) => `
@@ -2227,7 +2231,7 @@ function makeMatchHost(): MatchHost {
   };
 }
 
-async function startMatch(): Promise<void> {
+async function startMatch(explore = false): Promise<void> {
   if (!profile) return;
   if (currentMatch) {
     currentMatch.dispose();
@@ -2271,6 +2275,7 @@ async function startMatch(): Promise<void> {
   }, brMap.id);
 
   matchRewardApplied = false;
+  scene.hero.setBackpackById(activeBackpackId()); // mochila só na partida
   const match = new Match(makeMatchHost(), {
     nickname: profile.nickname, mode: profile.mode, character: profile.character,
     gameMode: profile.gameMode, brMap: brMap.id,
@@ -2279,6 +2284,7 @@ async function startMatch(): Promise<void> {
     rankedPoints: rankedNow ? profile.ranked.points : null,
     clanTag: profile.clan?.tag ?? '',
     zombieDifficulty: profile.zombieDifficulty,
+    explore,
   });
   currentMatch = match;
   scene.enterMatch(match);
@@ -3456,7 +3462,12 @@ function showMatchHud(): void {
 
     <div class="hud-top-left">
       <canvas class="minimap" data-testid="minimap" width="264" height="264" title="Toque para abrir o mapa grande"></canvas>
-      <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
+      <div class="hud-side-icons">
+        <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
+        <button class="side-icon" data-testid="hud-sound-btn" aria-label="Som">🔊</button>
+        <button class="side-icon" data-testid="hud-marker-btn" aria-label="Marcar no mapa">📍</button>
+        <button class="side-icon" data-testid="hud-chat-btn" aria-label="Chat rápido">💬</button>
+      </div>
       <div class="marker-chip" data-testid="marker-chip" style="display:none"></div>
       <div class="zone-label" data-testid="zone-label">Zona em breve</div>
       <div class="allies" data-testid="allies"></div>
@@ -3567,8 +3578,10 @@ function showMatchHud(): void {
       <div class="ammo-box"><b data-testid="ammo-text">—</b><span data-testid="weapon-name">Sem arma</span></div>
     </div>
     <div class="weapon-bar item-bar">
-      <button class="weapon-slot item" data-testid="grenade-btn" aria-label="Granada: segure para mirar o arco, solte para arremessar">💣<span data-testid="grenade-count">0</span></button>
-      <button class="weapon-slot item" data-testid="wall-btn" aria-label="Colocar parede de gel">🧊<span data-testid="wall-count">1</span><small class="wall-timer" data-testid="wall-timer"></small></button>
+      <button class="weapon-slot item" data-testid="grenade-btn" aria-label="Granada: segure para mirar o arco, solte para arremessar">💣<span data-testid="grenade-count">0</span><em>Item</em></button>
+      <button class="weapon-slot item" data-testid="wall-btn" aria-label="Colocar parede de gel">🧊<span data-testid="wall-count">1</span><small class="wall-timer" data-testid="wall-timer"></small><em>Item</em></button>
+      <button class="weapon-slot item locked" aria-label="Item bloqueado">🔒<em>Item</em></button>
+      <button class="weapon-slot item empty-item" aria-label="Item vazio"><em>Item</em></button>
     </div>
 
     <div class="heli-controls" data-testid="heli-controls" style="display:none">
@@ -3593,7 +3606,7 @@ function showMatchHud(): void {
       <button class="act small" data-testid="sprint-btn" aria-label="Correr">🏃</button>
       <button class="act medium" data-testid="punch-btn" aria-label="Dar soco">👊</button>
       <button class="act medium" data-testid="jump-btn" aria-label="Pular">⬆</button>
-      <button class="act fire" data-testid="fire-btn" aria-label="Atirar">🎯</button>
+      <button class="act fire" data-testid="fire-btn" aria-label="Atirar"><span class="fire-bullet" aria-hidden="true"></span></button>
     </div>
   </div>`;
 
@@ -3677,6 +3690,12 @@ function showMatchHud(): void {
     if (el) el.textContent = on ? '🎙️' : '🔇';
     toast(on ? '🎙️ Microfone ligado (voz online ainda não implementada)' : '🔇 Microfone desligado');
   });
+  bindPress('hud-sound-btn', () => {
+    settings.muted = !settings.muted; saveSettings(settings); audio.apply(settings);
+    toast(settings.muted ? '🔇 Som desligado' : '🔊 Som ligado');
+  });
+  bindPress('hud-marker-btn', () => openBigMap());
+  bindPress('hud-chat-btn', () => toast('💬 Chat rápido: use o microfone/equipe no online'));
   bindPress('ready-prep-btn', () => match.markReady());
   bindPress('jump-plane-btn', () => match.jumpFromPlane());
   bindPress('chute-btn', () => match.deployChute());
@@ -4068,9 +4087,9 @@ function updateMatchHud(s: MatchSnapshot): void {
   const alliesEl = hud.querySelector('[data-testid="allies"]') as HTMLDivElement | null;
   if (alliesEl) {
     setHudHtml(alliesEl, s.allies
-      .map((a) => a.downed
-        ? `<span style="color:#f87171">🆘 ${esc(a.name)} CAÍDO</span>`
-        : `<span>🟢 ${esc(a.name)} · ${a.hp}</span>`)
+      .map((a, i) => a.downed
+        ? `<span class="ally-row downed"><b>${i + 1}</b>${esc(a.name)} CAÍDO<i>◆</i></span>`
+        : `<span class="ally-row"><b>${i + 1}</b>${esc(a.name)}<small>${a.hp}</small><i>◆</i></span>`)
       .join(''));
   }
   // Parte 7: chefão, derrubado e botões de ação da noite

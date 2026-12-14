@@ -32,7 +32,7 @@ export const WEAPON_MODEL_SPECS: Record<WeaponId, WeaponModelSpec> = {
   xm8: { lengthM: 0.84, grip: { x: 0, y: -0.04, z: -0.08 }, foregrip: { x: 0, y: -0.03, z: 0.24 }, stockZ: -0.34, muzzleZ: 0.5, railY: 0.11, parts: 46 },
   rifle: { lengthM: 0.92, grip: { x: 0, y: -0.04, z: -0.1 }, foregrip: { x: 0, y: -0.03, z: 0.26 }, stockZ: -0.38, muzzleZ: 0.54, railY: 0.09, parts: 44 },
   mp5: { lengthM: 0.68, grip: { x: 0, y: -0.04, z: -0.06 }, foregrip: { x: 0, y: -0.02, z: 0.2 }, stockZ: -0.3, muzzleZ: 0.38, railY: 0.085, parts: 42 },
-  mp40: { lengthM: 0.83, grip: { x: 0, y: -0.04, z: -0.12 }, foregrip: { x: 0, y: -0.16, z: 0.1 }, stockZ: -0.36, muzzleZ: 0.47, railY: 0.07, parts: 40 },
+  mp40: { lengthM: 0.83, grip: { x: 0, y: -0.04, z: -0.12 }, foregrip: { x: 0, y: -0.08, z: 0.1 }, stockZ: -0.36, muzzleZ: 0.47, railY: 0.07, parts: 40 },
   smg: { lengthM: 0.62, grip: { x: 0, y: -0.04, z: -0.05 }, foregrip: { x: 0, y: -0.02, z: 0.18 }, stockZ: -0.27, muzzleZ: 0.35, railY: 0.08, parts: 38 },
   escopeta: { lengthM: 0.92, grip: { x: 0, y: -0.04, z: -0.12 }, foregrip: { x: 0, y: -0.05, z: 0.22 }, stockZ: -0.4, muzzleZ: 0.52, railY: 0.07, parts: 36 },
   sniper: { lengthM: 1.18, grip: { x: 0, y: -0.04, z: -0.14 }, foregrip: { x: 0, y: -0.04, z: 0.24 }, stockZ: -0.46, muzzleZ: 0.72, railY: 0.1, parts: 42 },

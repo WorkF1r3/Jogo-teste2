@@ -352,8 +352,8 @@ export function buildEnvironmentProps(
   }
 
   // Sample 4,000 lush upright 3D tall grass tufts across all meadows!
-  for (let i = 0; i < 11000 && grassSpots.length < 4000; i++) {
-    const x = -350 + rand() * 720;
+  for (let i = 0; i < 19000 && grassSpots.length < 6500; i++) {
+    const x = -350 + rand() * 880; // inclui expansão do parque
     const z = -230 + rand() * 625;
     const h = getTerrainHeight(x, z);
     if (h < 2.15) continue;

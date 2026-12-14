@@ -1,12 +1,22 @@
-# Ilha Bermuda — Android (v35: Movimentação e Animação)
+# Ilha Bermuda — Android (v36: Personagem Limpo, HUD e Colisão)
 
-**v35 (atual):** movimentação/animação realistas passo a passo —
+**v36 (atual):** personagem limpo sem “bolhas” (roupa/capacete/
+mochila refeitos sem elipsoides; lobby sem mochila, capacete só com
+loot e viseira reta), HUD da partida/editor fiel ao formato do print
+do Erick (grade de armas/itens, equipe, fogo grande translúcido, HP
+no centro), arma ancorada na mão direita com esquerda no apoio,
+colisão varrida (cantos/paredes), câmera que encurta antes de
+teto/laje, pés na altura do asfalto, mira convergindo p/ centro da
+tela, dano de atropelamento, modo **Explorar Bermuda** (sem bots/
+zona) e mato/asfalto mais detalhados. 243 testes automatizados.
+Não testado no Ace 2 Pro do Erick.
+
+**v35:** movimentação/animação realistas passo a passo —
 acelera/freia com inércia, vira com limite angular e inclinação,
 andar/correr/agachar/deitar/nadar/pular/cair/pousar com transições
 suaves, arma com duas mãos (baixa/pronta/no ombro, recuo e recarga),
 sem deformar o corpo para agachar. Jogador, bots e online usam a
 mesma mobilidade; câmera com balanço leve e altura por postura.
-233 testes automatizados. Não testado no Ace 2 Pro do Erick.
 
 **v34:** limpeza geral — **sem skins** de personagem/arma/veículo e
 sem mochilas fantasia; personagem na roupa padrão feminina/masculina,

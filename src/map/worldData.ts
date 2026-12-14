@@ -14,6 +14,7 @@ import {
   getBridgeDeckHeightAt,
   getSurfaceType,
   getTerrainHeight,
+  getRoadInfo,
 } from './terrain.ts';
 import type {
   AABB,
@@ -1709,6 +1710,15 @@ export function sampleSupportHeight(
   let bestLabel = bestY <= WATER_LEVEL + 0.05 ? 'Fundo do Mar' : 'Solo';
   let onStructure = false;
 
+  // v36: asfalto visual fica ~0,11m acima do terreno; apoio acompanha
+  // para a perna não entrar na estrada/cantos.
+  const road = getRoadInfo(x, z);
+  if (road.edgeBlend > 0 && bestY > WATER_LEVEL + 0.5) {
+    const roadY = bestY + 0.12 * road.edgeBlend;
+    if (roadY <= currentY + maxStepUp && roadY > bestY) {
+      bestY = roadY; bestSurface = road.isDirt ? 'sand' : 'road'; bestLabel = 'Estrada';
+    }
+  }
   const bridgeY = getBridgeDeckHeightAt(x, z);
   if (bridgeY !== null && bridgeY <= currentY + maxStepUp && bridgeY > bestY) {
     bestY = bridgeY;
@@ -1764,6 +1774,82 @@ export function sampleSupportHeight(
   }
 
   return { y: bestY, surface: bestSurface, floorLabel: bestLabel, onStructure };
+}
+
+/** Movimento varrido: subpassos <=0,1m, sem atravessar canto/parede. */
+export function moveWithWorldCollision(
+  pos: { x: number; y: number; z: number }, dx: number, dz: number,
+  colliders: WorldColliders, radius = PLAYER_RADIUS,
+): void {
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
+  for (let i = 0; i < steps; i++) {
+    pos.x += dx / steps;
+    pos.z += dz / steps;
+    resolveWorldCollisions(pos, colliders, radius);
+  }
+}
+
+function segmentAabbT(
+  o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number },
+  w: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number },
+): number {
+  let tmin = 0; let tmax = 1;
+  const axes: Array<[number, number, number, number]> = [
+    [o.x, d.x, w.minX, w.maxX], [o.y, d.y, w.minY, w.maxY], [o.z, d.z, w.minZ, w.maxZ],
+  ];
+  for (const [oo, dd, lo, hi] of axes) {
+    if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) return Infinity; }
+    else {
+      let t1 = (lo - oo) / dd; let t2 = (hi - oo) / dd;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return Infinity;
+    }
+  }
+  return tmin;
+}
+
+/** Fração livre do segmento cabeça->câmera (parede/laje/teto). */
+export function cameraClearFraction(
+  origin: { x: number; y: number; z: number },
+  desired: { x: number; y: number; z: number },
+  colliders: WorldColliders,
+): number {
+  const d = { x: desired.x - origin.x, y: desired.y - origin.y, z: desired.z - origin.z };
+  let best = 1;
+  for (const w of colliders.walls) {
+    const t = segmentAabbT(origin, d, w);
+    if (t > 0.02 && t < best) best = t;
+  }
+  for (const s of colliders.slabs) {
+    const t = segmentAabbT(origin, d, {
+      minX: s.minX, maxX: s.maxX, minZ: s.minZ, maxZ: s.maxZ,
+      minY: s.topY - s.thickness, maxY: s.topY,
+    });
+    if (t > 0.02 && t < best) best = t;
+  }
+  return best;
+}
+
+/** Dano de atropelamento por velocidade (0 abaixo de 3 m/s). */
+export function vehicleRunOverDamage(speedMps: number, kind: VehicleKind): number {
+  const s = Math.abs(speedMps);
+  if (s < 3) return 0;
+  const mass = kind === 'truck' ? 1.35 : kind === 'moto' ? 0.65 : kind === 'boat' ? 0.8 : 1;
+  return Math.min(190, Math.round((16 + (s - 3) * 7.5) * mass));
+}
+
+export function vehicleHitsPoint(
+  v: { x: number; y: number; z: number; yaw: number; def: { kind: VehicleKind } },
+  p: { x: number; y: number; z: number }, pad = 0.38,
+): boolean {
+  if (Math.abs(p.y - v.y) > 2.1) return false;
+  const dims = getVehicleColliderDims(v.def.kind);
+  const cos = Math.cos(v.yaw); const sin = Math.sin(v.yaw);
+  const relX = p.x - v.x; const relZ = p.z - v.z;
+  const lx = relX * cos - relZ * sin;
+  const lz = relX * sin + relZ * cos;
+  return Math.abs(lx) <= dims.hw + pad && Math.abs(lz) <= dims.hl + pad;
 }
 
 export function resolvePlayerStep(

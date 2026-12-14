@@ -13,6 +13,8 @@ import {
   findNearbyVehicle, findNearbyZipline, findNearbyLaunchPad,
   findSafeVehicleExitPoint, sampleZiplinePoint, getZiplineLength,
   applyVehicleWeaponDamage, getVehicleColliderDims,
+  cameraClearFraction, moveWithWorldCollision,
+  vehicleHitsPoint, vehicleRunOverDamage,
   type VehicleState, type WorldColliders,
 } from './map/worldData.ts';
 import type { ZiplineDef } from './map/types.ts';
@@ -448,6 +450,7 @@ export class Match {
   private nickname: string;
   private mode: 'solo' | 'duo' | 'squad';
   readonly gameMode: GameModeId;
+  readonly explore: boolean;
   readonly brMap: BrMapDef;
   // Parte 4: Contra Squad
   private csPhase: 'buy' | 'fight' | 'roundEnd' | 'ended' = 'buy';
@@ -523,6 +526,7 @@ export class Match {
   vehicles: VehicleState[] = [];
   private collidersCache: WorldColliders | null = null;
   private driving: VehicleState | null = null;
+  private runOverCd = new Map<Bot, number>();
   private ziplineRide: { zip: ZiplineDef; reverse: boolean; t: number; length: number } | null = null;
   private launchVel: THREE.Vector3 | null = null;
   private noFallDamage = false;
@@ -599,6 +603,7 @@ export class Match {
     weaponSkins?: EquippedWeaponSkins; vehicleSkin?: string; csMap?: CsMapChoice;
     rankedPoints?: number | null; clanTag?: string;
     zombieDifficulty?: ZombieDifficulty;
+    explore?: boolean; // v36: Explorar Bermuda, sem bots/zona
     // Parte 8: online — humanos da sala (inclui o anfitrião) e papel local
     online?: { role: 'host' | 'guest'; selfId: string; humans: OnlineHumanSetup[] };
   }) {
@@ -606,6 +611,7 @@ export class Match {
     this.nickname = opts.nickname;
     this.mode = opts.mode;
     this.gameMode = opts.gameMode ?? 'br';
+    this.explore = Boolean(opts.explore);
     this.brMap = resolveBrMap(opts.brMap ?? 'bermuda', makeRng((opts.seed ?? 1) ^ 0x10a9));
     // Zona inicial no centro/tamanho do mapa escolhido
     this.zone.x = this.brMap.center.x; this.zone.z = this.brMap.center.z;
@@ -620,7 +626,7 @@ export class Match {
     this.weaponSkins = opts.weaponSkins ?? {};
     this.vehicleSkinId = vehicleSkinById(opts.vehicleSkin).id;
     this.csMap = resolveCsMap(opts.csMap, makeRng((opts.seed ?? 1) ^ 0x5eed));
-    this.ranked = !opts.online && opts.rankedPoints !== null && opts.rankedPoints !== undefined
+    this.ranked = !this.explore && !opts.online && opts.rankedPoints !== null && opts.rankedPoints !== undefined
       && this.gameMode !== 'training' && this.gameMode !== 'zombies';
     this.zombieDifficulty = zombieDifficultyById(opts.zombieDifficulty).id;
     this.netRole = opts.online?.role ?? 'offline';
@@ -694,7 +700,23 @@ export class Match {
     this.zoneRing.visible = false;
     this.root.add(this.zoneRing);
 
-    if (this.gameMode === 'br') {
+    if (this.gameMode === 'br' && this.explore) {
+      // Explorar Bermuda: nasce em Pochinok, sem bots, sem zona, sem
+      // avião; veículos/helicóptero/parque livres, sair quando quiser.
+      this.phase = 'ground';
+      this.plane.visible = false;
+      this.cabin.group.visible = false;
+      this.host.hero.group.visible = true;
+      this.slots = [startingWeaponSlot(), null];
+      this.activeSlot = 0;
+      this.refreshPlayerWeapon();
+      this.playerPos.set(205, Math.max(this.host.supportHeight(205, 20, 86), 0.15), 86);
+      this.yaw = Math.PI;
+      this.facing = 0;
+      this.grounded = true;
+      this.resetVehicles();
+      this.banner('🧭 Explorar Bermuda', 'Sem inimigos e sem zona · veículos, helicóptero e parque livres');
+    } else if (this.gameMode === 'br') {
       // Cai já com a Mini Uzi fraca: 20 no pente + 100 de reserva = 120.
       this.slots = [startingWeaponSlot(), null];
       this.activeSlot = 0;
@@ -729,11 +751,11 @@ export class Match {
     const group = new THREE.Group();
     group.name = 'bot-humano';
     const gender: Gender = colorIdx % 2 === 0 ? 'f' : 'm';
-    const backpack = BACKPACKS[Math.abs(colorIdx * 3 + 1) % BACKPACKS.length];
-    const helmetLevel = [0, 1, 1, 2, 1, 2, 3, 1][Math.abs(colorIdx) % 8];
+    const backpack = Math.abs(colorIdx) % 3 === 0 ? BACKPACKS[Math.abs(colorIdx * 3 + 1) % BACKPACKS.length] : null;
+    const helmetLevel = [0, 0, 0, 1, 0, 2, 0, 3][Math.abs(colorIdx) % 8]; // só alguns pegaram loot
     group.userData.gender = gender;
     group.userData.outfitId = 'padrao';
-    group.userData.backpackId = backpack.id;
+    group.userData.backpackId = backpack?.id ?? 'nenhuma';
     group.userData.helmetLevel = helmetLevel;
     const dummy = (): THREE.Mesh => new THREE.Mesh() as THREE.Mesh;
     const weaponMesh = new THREE.Group();
@@ -758,7 +780,7 @@ export class Match {
     if (!template) return;
     const fig = createHumanFigure(template, gender, {
       outfit: null,
-      backpack: backpackById(backpackId),
+      backpack: backpackId === 'nenhuma' ? null : backpackById(backpackId),
       helmetLevel: bot.zombie ? 0 : helmetLevel,
       lod: true,
       zombieKind: bot.zombie ?? null,
@@ -797,47 +819,59 @@ export class Match {
       seated: opts.seated,
       strafe: opts.strafe,
       recoil: opts.recoil,
+      weaponReach: bot.weapon ? WEAPON_MODEL_SPECS[bot.weapon.id].foregrip.z - WEAPON_MODEL_SPECS[bot.weapon.id].grip.z : 0.28,
     });
-    // Arma do bot acompanha ombro/postura sem ficar fixa no ar.
     const crouch = bot.stanceBlend.crouch;
     const prone = bot.stanceBlend.prone;
-    bot.weaponMesh.position.set(
-      0.24 - prone * 0.05,
-      1.34 - crouch * 0.3 - prone * 0.72,
-      0.34 + prone * 0.24,
-    );
-    bot.weaponMesh.rotation.x = (opts.pitch ?? bot.human?.pitch ?? 0)
+    // v36: punho da arma PRESA na mão direita real do bot.
+    const spec = bot.weapon ? WEAPON_MODEL_SPECS[bot.weapon.id] : null;
+    const grip = spec?.grip ?? { x: 0, y: 0, z: 0 };
+    const pitch = (opts.pitch ?? bot.human?.pitch ?? 0)
       + (bot.human && bot.human.reloadLeft > 0 ? 0.34 : 0);
+    bot.weaponMesh.rotation.set(pitch, 0, bot.human && bot.human.reloadLeft > 0 ? 0.14 : 0);
+    const hand = bot.figure?.handAnchor('R') ?? null;
+    if (hand) {
+      const off = new THREE.Vector3(grip.x, grip.y, grip.z)
+        .applyEuler(bot.weaponMesh.rotation);
+      // figura pode estar girada/deitada dentro do grupo do bot
+      bot.figure!.group.updateMatrixWorld(true);
+      const worldHand = bot.figure!.group.localToWorld(hand.clone());
+      const localHand = bot.group.worldToLocal(worldHand);
+      bot.weaponMesh.position.copy(localHand).sub(off);
+    } else {
+      bot.weaponMesh.position.set(0.24 - grip.x, 1.34 - grip.y - crouch * 0.3 - prone * 0.72, 0.34 - grip.z + prone * 0.24);
+    }
   }
 
-  /** Arma do jogador: ombro/mãos, balanço da corrida, recuo e recarga. */
+  /** v36: arma FIXADA na mão direita real; esquerda apoia pelo alcance. */
   private updatePlayerWeaponTransform(
     speedMps: number, turnRate: number, t: number,
   ): void {
+    void speedMps; void t;
     const slot = this.slots[this.activeSlot];
-    const grip = slot ? WEAPON_MODEL_SPECS[slot.id].grip : { x: 0, y: 0, z: 0 };
-    const aimK = this.scoped || this.firing ? 1 : 0.45;
-    const runK = Math.min(1, speedMps / 10.5);
-    const bobY = Math.sin(this.cameraBobPhase * 2) * 0.018 * runK * (1 - aimK * 0.55);
-    const bobX = Math.cos(this.cameraBobPhase) * 0.014 * runK * (1 - aimK * 0.5);
+    const spec = slot ? WEAPON_MODEL_SPECS[slot.id] : null;
+    const grip = spec?.grip ?? { x: 0, y: 0, z: 0 };
     const reloadK = this.reloadLeft > 0 && slot
-      ? Math.sin(Math.min(1, 1 - this.reloadLeft / Math.max(0.1, slot ? WEAPONS[slot.id].reloadTime : 1)) * Math.PI)
+      ? Math.sin(Math.min(1, 1 - this.reloadLeft / Math.max(0.1, WEAPONS[slot.id].reloadTime)) * Math.PI)
       : 0;
-    const crouch = this.stanceBlend.crouch;
-    const prone = this.stanceBlend.prone;
-    const target = new THREE.Vector3(
-      0.24 - grip.x + bobX - turnRate * 0.012 - prone * 0.04,
-      1.34 - grip.y + bobY - crouch * 0.3 - prone * 0.72 - reloadK * 0.07
-        + this.recoil * 0.025,
-      0.34 - grip.z + prone * 0.26 - this.recoil * 0.055,
-    );
-    this.playerWeapon.position.lerp(target, 0.42);
     this.playerWeapon.rotation.set(
-      this.pitch - this.recoil * 2.2 + reloadK * 0.38 - prone * 0.06,
-      -turnRate * 0.018 + bobX * 0.35,
-      turnRate * 0.012 + reloadK * 0.16,
+      this.pitch - this.recoil * 2.2 + reloadK * 0.38 - this.stanceBlend.prone * 0.06,
+      -turnRate * 0.01,
+      turnRate * 0.008 + reloadK * 0.16,
     );
-    void t;
+    const hand = this.host.hero.handAnchor('R');
+    if (hand) {
+      // mão no espaço do herói -> espaço do playerGroup (herói pode
+      // estar deitado/deslocado dentro do grupo)
+      this.host.hero.group.updateMatrixWorld(true);
+      const worldHand = this.host.hero.group.localToWorld(hand.clone());
+      const localHand = this.playerGroup.worldToLocal(worldHand);
+      const off = new THREE.Vector3(grip.x, grip.y, grip.z)
+        .applyEuler(this.playerWeapon.rotation);
+      this.playerWeapon.position.copy(localHand).sub(off);
+    } else {
+      this.playerWeapon.position.set(0.24 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
+    }
   }
 
   private makeNameSprite(bot: Bot): THREE.Sprite | null {
@@ -1207,6 +1241,26 @@ export class Match {
   private collideSolid(pos: { x: number; y: number; z: number }): void {
     this.colliders(); // sincroniza veículos na posição atual
     this.host.collideWalls(pos);
+  }
+
+  /** v36: deslocamento varrido em subpassos (canto não atravessa). */
+  private moveSolid(
+    pos: THREE.Vector3, dx: number, dz: number,
+    b: { minX: number; maxX: number; minZ: number; maxZ: number },
+  ): void {
+    const cols = this.colliders();
+    moveWithWorldCollision(pos, dx, dz, cols);
+    pos.x = clamp(pos.x, b.minX, b.maxX);
+    pos.z = clamp(pos.z, b.minZ, b.maxZ);
+    this.collideIce(pos);
+  }
+
+  /** v36: câmera não entra em parede/laje/teto (casa não fica preta). */
+  private clearCameraPos(target: THREE.Vector3, desired: THREE.Vector3): THREE.Vector3 {
+    const frac = cameraClearFraction(target, desired, this.colliders());
+    if (frac >= 1) return desired;
+    const k = Math.max(0.16, frac * 0.86);
+    return target.clone().lerp(desired, k);
   }
 
   get isDriving(): boolean { return this.driving !== null; }
@@ -1782,8 +1836,7 @@ export class Match {
     this.host.hero.playAction('punch');
     this.scoped = false;
     this.host.sfx('tone', 'punch');
-    const origin = this.headPos();
-    const dir = this.aimDirection();
+    const { origin, dir } = this.aimRay();
     let best: Bot | null = null; let bestDist = 2.7;
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy') continue;
@@ -1964,6 +2017,23 @@ export class Match {
       -Math.cos(this.yaw) * Math.cos(p),
     ).normalize();
   }
+  /** v36: tiro converge para o CENTRO da tela (antes saía paralelo ao
+   *  ombro e errava a mira/crosshair, batendo na parede do lado). */
+  private aimRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
+    const origin = this.headPos();
+    const camDir = new THREE.Vector3();
+    this.host.camera.getWorldDirection(camDir);
+    // câmera ainda não posicionada neste frame (transição/teste): usa yaw/pitch
+    if (camDir.lengthSq() < 0.5
+      || this.host.camera.position.distanceTo(origin) > 14
+      || camDir.angleTo(this.aimDirection()) > 0.25) {
+      return { origin, dir: this.aimDirection() };
+    }
+    const aimPoint = this.host.camera.position.clone().addScaledVector(camDir, 90);
+    const dir = aimPoint.sub(origin).normalize();
+    return { origin, dir };
+  }
+
   private headPos(): THREE.Vector3 {
     const h = this.stance === 'prone' ? 0.55 : this.stance === 'crouch' ? 1.2 : 1.62;
     return this.playerPos.clone().add(new THREE.Vector3(0, h, 0));
@@ -2150,8 +2220,9 @@ export class Match {
     this.recoil = Math.min(0.05, this.recoil + (def.id === 'sniper' || def.id === 'escopeta' ? 0.035 : 0.012) * recoilMult(slot.attachments ?? []));
 
     const settings = this.host.getSettings();
-    const origin = this.host.camera.position.clone();
-    let baseDir = this.aimDirection();
+    const ray = this.aimRay();
+    const origin = ray.origin;
+    let baseDir = ray.dir;
 
     // Mira que gruda: puxa o tiro para o alvo dentro do cone.
     let assistStuck = false;
@@ -2464,6 +2535,14 @@ export class Match {
       fromAngle = to - this.yaw;
     }
     this.host.onEvent({ type: 'hurt', fromAngle });
+    if (this.hp <= 0 && this.explore) {
+      this.hp = 200; this.shield = this.character.startShield;
+      this.playerPos.set(205, Math.max(this.host.supportHeight(205, 20, 86), 0.15), 86);
+      this.playerVel.x = 0; this.playerVel.z = 0; this.vy = 0;
+      this.toast('🧭 Você voltou para Pochinok — exploração livre');
+      this.emitSnapshot();
+      return;
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.feed(`💀 ${sourceName} eliminou ${this.nickname}`);
@@ -2515,7 +2594,7 @@ export class Match {
   }
 
   private checkWin(): void {
-    if (this.gameMode !== 'br') return;
+    if (this.gameMode !== 'br' || this.explore) return;
     if (this.phase !== 'ground' || this.endSent) return;
     if (this.hp <= 0 && this.netRole !== 'host') return;
     if (this.enemiesAlive() === 0
@@ -2658,7 +2737,7 @@ export class Match {
     if (this.phase !== 'prep') {
       this.updatePart3(dt);
       this.updateBots(dt, t);
-      if (this.gameMode === 'br') {
+      if (this.gameMode === 'br' && !this.explore) {
         this.updateZone(dt);
         this.updateAirdrop(dt);
         this.updateLootVisuals(dt, t);
@@ -2860,8 +2939,46 @@ export class Match {
     );
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.6;
     camPos.y = Math.max(camPos.y, floorY);
-    this.host.camera.position.lerp(camPos, Math.min(1, dt * 7));
+    const clear = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camPos);
+    this.host.camera.position.lerp(clear, Math.min(1, dt * 10));
     this.host.camera.lookAt(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)));
+  }
+
+  /** v36: atropelar dá dano por velocidade, com cooldown por alvo. */
+  private applyVehicleRunOver(
+    v: VehicleState, driverTeam: 'ally' | 'enemy', byPlayer: boolean,
+    driverName: string, attacker?: Bot,
+  ): void {
+    if (v.def.kind === 'helicopter' && !canExitHelicopter(v, this.colliders())) return;
+    const speed = Math.hypot(v.speed, v.strafeSpeed ?? 0);
+    const dmg = vehicleRunOverDamage(speed, v.def.kind);
+    if (dmg <= 0) return;
+    for (const bot of this.bots) {
+      if (!bot.alive || bot.team === driverTeam || bot.state !== 'ground') continue;
+      if (attacker && bot === attacker) continue;
+      if ((this.runOverCd.get(bot) ?? 0) > this.time) continue;
+      if (!vehicleHitsPoint(v, bot.pos)) continue;
+      this.runOverCd.set(bot, this.time + 1.1);
+      const dirX = Math.sin(v.yaw) * Math.sign(v.speed || 1);
+      const dirZ = Math.cos(v.yaw) * Math.sign(v.speed || 1);
+      bot.pos.x += dirX * 1.4; bot.pos.z += dirZ * 1.4;
+      bot.velX = dirX * Math.min(9, speed * 0.55);
+      bot.velZ = dirZ * Math.min(9, speed * 0.55);
+      this.damageBot(bot, dmg, byPlayer, false, `${driverName} (atropelamento)`, attacker);
+      v.speed *= 0.82;
+      if (byPlayer) this.toast(`🚗 Atropelou ${bot.name}: ${dmg} de dano`);
+    }
+    // convidado inimigo atropela o anfitrião
+    if (driverTeam === 'enemy' && this.hp > 0 && this.phase === 'ground'
+      && vehicleHitsPoint(v, this.playerPos)) {
+      const key = attacker as Bot;
+      if (!key || (this.runOverCd.get(key) ?? 0) <= this.time) {
+        if (key) this.runOverCd.set(key, this.time + 1.1);
+        this.damagePlayer(dmg, `${driverName} (atropelamento)`,
+          new THREE.Vector3(v.x, v.y, v.z), attacker);
+        v.speed *= 0.82;
+      }
+    }
   }
 
   private updateDriving(dt: number, t: number): void {
@@ -2895,6 +3012,7 @@ export class Match {
       return;
     }
     if (v.lastCollisionDamage > 0) this.host.sfx('tone', 'crash');
+    this.applyVehicleRunOver(v, 'ally', true, this.nickname);
     // jogador sentado no veículo
     this.playerPos.set(v.x, v.y + 0.55, v.z);
     this.facing = v.yaw;
@@ -3108,10 +3226,7 @@ export class Match {
           : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
       const beforeX = this.playerPos.x;
       const beforeZ = this.playerPos.z;
-      this.playerPos.x = clamp(this.playerPos.x + vx * dt, b.minX, b.maxX);
-      this.playerPos.z = clamp(this.playerPos.z + vz * dt, b.minZ, b.maxZ);
-      this.collideSolid(this.playerPos);
-      this.collideIce(this.playerPos);
+      this.moveSolid(this.playerPos, vx * dt, vz * dt, b);
       // Parede cancela só o eixo bloqueado, sem grudar/deslizar torto.
       if (Math.abs(this.playerPos.x - beforeX) < Math.abs(vx * dt) * 0.25) this.playerVel.x *= 0.25;
       if (Math.abs(this.playerPos.z - beforeZ) < Math.abs(vz * dt) * 0.25) this.playerVel.z *= 0.25;
@@ -3215,6 +3330,7 @@ export class Match {
         landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
         reload: reloadProgress,
         recoil: this.recoil,
+        weaponReach: this.slots[this.activeSlot] ? WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].foregrip.z - WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].grip.z : 0.28,
         underwater: this.underwater,
         swimSpeed: speedMps,
       });
@@ -3240,7 +3356,8 @@ export class Match {
       ? getTerrainHeight(camPos.x, camPos.z) + 0.4
       : Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
-    this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
+    const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
+    this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
     const lookTarget = this.playerPos.clone()
       .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
     this.host.camera.lookAt(lookTarget);
@@ -3491,10 +3608,7 @@ export class Match {
     if (bot.animSpeed > 0.03) {
       const bb = this.gameMode === 'cs' ? this.csMap.bounds
         : { minX: -630, maxX: 630, minZ: -630, maxZ: 630 };
-      bot.pos.x = clamp(bot.pos.x + botVel.x * dt, bb.minX, bb.maxX);
-      bot.pos.z = clamp(bot.pos.z + botVel.z * dt, bb.minZ, bb.maxZ);
-      this.collideSolid(bot.pos);
-      this.collideIce(bot.pos);
+      this.moveSolid(bot.pos, botVel.x * dt, botVel.z * dt, bb);
     }
     const botTerrain = getTerrainHeight(bot.pos.x, bot.pos.z);
     const botSwimming = botTerrain < -0.95 && bot.pos.y < 0.45;
@@ -5585,7 +5699,7 @@ export class Match {
     const zoneClock = `${Math.floor(zoneSecs / 60)}:${String(zoneSecs % 60).padStart(2, '0')}`;
     const zoneDist = Math.max(0, Math.round(
       Math.hypot(this.playerPos.x - z.tx, this.playerPos.z - z.tz) - z.tradius));
-    const zoneLabel = !z.active
+    const zoneLabel = this.explore ? '🧭 Exploração livre · sem zona' : !z.active
       ? '🌀 Zona em breve'
       : z.shrinking
         ? `⚠️ Zona encolhendo! ${zoneClock}${zoneDist > 0 ? ` · ${zoneDist}m` : ''}`
@@ -5597,7 +5711,7 @@ export class Match {
       alive: this.gameMode === 'zombies'
         ? this.standingSurvivors().length
         : this.aliveCount(),
-      total: this.gameMode === 'cs' ? 8 : this.gameMode === 'training' ? 1
+      total: this.explore ? 1 : this.gameMode === 'cs' ? 8 : this.gameMode === 'training' ? 1
         : this.gameMode === 'zombies' ? 4 : TOTAL_PLAYERS,
       kills: this.kills,
       hp: Math.max(0, Math.round(this.hp)),
@@ -6540,6 +6654,7 @@ export class Match {
         this.netEventTo(human, { type: 'toast', text: '🌊 O veículo afundou! Você saiu nadando.' });
         return;
       }
+      this.applyVehicleRunOver(v, bot.team, false, bot.name, bot);
       bot.pos.set(v.x, v.y + 0.55, v.z);
       bot.yaw = v.yaw;
       bot.group.position.copy(bot.pos);
@@ -6578,10 +6693,7 @@ export class Match {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
         : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
-      bot.pos.x = clamp(bot.pos.x + vx * dt, b.minX, b.maxX);
-      bot.pos.z = clamp(bot.pos.z + vz * dt, b.minZ, b.maxZ);
-      this.collideSolid(bot.pos);
-      this.collideIce(bot.pos);
+      this.moveSolid(bot.pos, vx * dt, vz * dt, b);
     }
     const support = Math.max(
       this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
@@ -7790,10 +7902,7 @@ export class Match {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
         : this.gameMode === 'br' ? this.brMap.bounds : this.csMap.bounds;
-      this.playerPos.x = clamp(this.playerPos.x + vx * dt, b.minX, b.maxX);
-      this.playerPos.z = clamp(this.playerPos.z + vz * dt, b.minZ, b.maxZ);
-      this.collideSolid(this.playerPos);
-      this.collideIce(this.playerPos);
+      this.moveSolid(this.playerPos, vx * dt, vz * dt, b);
     }
     const support = Math.max(
       this.host.supportHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z), 0.15);
@@ -7856,6 +7965,7 @@ export class Match {
         landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
         reload: this.reloadLeft > 0 ? 0.5 : -1,
         recoil: this.recoil,
+        weaponReach: this.slots[this.activeSlot] ? WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].foregrip.z - WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].grip.z : 0.28,
       });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
@@ -7874,7 +7984,8 @@ export class Match {
     ).add(shoulder);
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
-    this.host.camera.position.lerp(camPos, Math.min(1, dt * 18));
+    const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
+    this.host.camera.position.lerp(clearCam, Math.min(1, dt * 18));
     const lookTarget = this.playerPos.clone()
       .add(new THREE.Vector3(0, headH - 0.12 + bob * 0.55, 0)).add(shoulder);
     this.host.camera.lookAt(lookTarget);

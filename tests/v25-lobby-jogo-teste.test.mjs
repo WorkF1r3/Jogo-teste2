@@ -57,8 +57,8 @@ test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="40"/);
-  assert.match(manifest, /35\.0-movimentacao-animacao/);
+  assert.match(manifest, /android:versionCode="41"/);
+  assert.match(manifest, /36\.0-personagem-hud-colisao/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v35\.0 · Movimentação e Animação/);
+  assert.match(main, /v36\.0 · Personagem Limpo, HUD e Colisão/);
 });

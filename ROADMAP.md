@@ -318,3 +318,26 @@ testes. Não testado no Ace 2 Pro.
   preservada. Sem meshes novas (FPS/draw calls protegidos).
 - APK v35.0-movimentacao-animacao, versionCode 40, mesmo
   package/assinatura, 233/233 testes. Não testado no Ace 2 Pro.
+
+## Feito na v36 (personagem limpo, HUD do print, colisão e exploração)
+- “Bolha” era peça elipsoide (esfera achatada) em roupa/capacete/
+  mochila + mochila sempre no lobby e capacete/mochila na maioria
+  dos bots. Roupa refeita com cilindros/caixas, capacete militar
+  baixo com viseira reta só quando pega loot, mochila em caixas,
+  lobby limpo sem mochila, bots com equipamento esparso.
+- HUD partida/editor no formato do print (original): minimapa
+  quadrado, ícones redondos ao lado, equipe numerada embaixo,
+  VIVOS/ABATES + grade munição/3 armas/4 itens à direita, fogo
+  grande translúcido com bala original, HP fino no centro.
+- Arma ancorada no osso da mão direita (sem flutuar/atrasar),
+  mão esquerda calibrada no apoio por comprimento da arma,
+  feminina/masculino/bots, todas as armas incl. Mini Uzi.
+- Colisão varrida em subpassos (não atravessa canto/parede em
+  velocidade), apoio na altura do asfalto (perna não entra na
+  estrada), câmera encurta antes de parede/teto/laje (sem preto
+  dentro de casa), escada de casa sobe/desce testada.
+- Mira converge p/ centro da tela; atropelamento dá dano por
+  velocidade/massa; Explorar Bermuda sem bots/zona com veículos/
+  helicóptero/parque; mato mais denso e asfalto com relevo.
+- APK v36.0-personagem-hud-colisao, versionCode 41, mesmo
+  package/assinatura, 243 testes. Não testado no Ace 2 Pro.

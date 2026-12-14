@@ -106,11 +106,11 @@ test('FPS protegido: meshes e triângulos controlados, LOD do detalhe', async ()
 test('identidade atual v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="40"/);
-  assert.match(manifest, /android:versionName="35\.0-movimentacao-animacao"/);
+  assert.match(manifest, /android:versionCode="41"/);
+  assert.match(manifest, /android:versionName="36\.0-personagem-hud-colisao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v35\.0 · Movimentação e Animação/);
-  assert.match(read('package.json'), /35\.0\.0-movimentacao-animacao/);
+  assert.match(read('src/main.ts'), /v36\.0 · Personagem Limpo, HUD e Colisão/);
+  assert.match(read('package.json'), /36\.0\.0-personagem-hud-colisao/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

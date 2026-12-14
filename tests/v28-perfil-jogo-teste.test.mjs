@@ -92,11 +92,11 @@ test('landscape sem corte e identidade v34', () => {
   assert.match(css, /@media \(max-height:400px\)[\s\S]*\.pf-card \{ width:372px/);
   assert.match(css, /@media \(max-width:900px\) \{ \.pf-stage \{ display:none/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="40"/);
-  assert.match(manifest, /android:versionName="35\.0-movimentacao-animacao"/);
+  assert.match(manifest, /android:versionCode="41"/);
+  assert.match(manifest, /android:versionName="36\.0-personagem-hud-colisao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v35\.0 · Movimentação e Animação/);
-  assert.match(read('package.json'), /35\.0\.0-movimentacao-animacao/);
+  assert.match(main, /v36\.0 · Personagem Limpo, HUD e Colisão/);
+  assert.match(read('package.json'), /36\.0\.0-personagem-hud-colisao/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

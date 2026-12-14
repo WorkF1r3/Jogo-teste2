@@ -1,6 +1,7 @@
 // Herói do lobby/partida: modelo humano adulto novo
 // (feminina Aurora / masculino Atlas, CC0), roupa padrão atual
-// (sem skin), capacete nível 1/2/3 e mochila realista.
+// (sem skin): top/camiseta branca, shorts bege, capacete nível 1/2/3
+// e mochila realista.
 // Nenhum personagem quadrado,
 // chibi ou procedural visível — enquanto o modelo carrega, o
 // grupo fica vazio (nunca aparece boneco feio de reserva).
@@ -29,6 +30,7 @@ export interface Hero {
   setCharacter(id: CharacterId): void;
   update(t: number, moving: number, aiming?: number, swimming?: boolean, opts?: PoseOptions): void;
   playAction(action: KayKitAction): boolean;
+  handAnchor(side: 'L' | 'R'): import('three').Vector3 | null;
 }
 
 export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Hero {
@@ -36,7 +38,7 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
   group.name = 'heroi-humano';
   let jacket = jacketIndex;
   let character: CharacterId = charId;
-  let backpack: BackpackDef = backpackById('padrao');
+  let backpack: BackpackDef | null = null; // v36: lobby limpo, sem mochila
   let helmetLevel = 0;
   const figures = new Map<Gender, HumanFigure>();
   let active: HumanFigure | null = null;
@@ -64,6 +66,7 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
   return {
     group,
     get character() { return character; },
+    handAnchor(side: 'L' | 'R') { return active ? active.handAnchor(side) : null; },
     playAction(name: KayKitAction): boolean {
       return active ? active.playAction(name) : false;
     },
@@ -74,7 +77,7 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'vex'): Her
       if (active) active.setHelmet(level);
     },
     setBackpackById(id: string): void {
-      backpack = backpackById(id);
+      backpack = id === 'nenhuma' ? null : backpackById(id);
       if (active) active.setBackpack(backpack);
     },
     setCharacter(id: CharacterId): void {

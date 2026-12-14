@@ -136,4 +136,6 @@ export interface PoseOptions {
   underwater?: boolean;
   swimSpeed?: number;
   seated?: boolean;
+  /** distância punho->apoio da arma (m), p/ mão esquerda alcançar */
+  weaponReach?: number;
 }

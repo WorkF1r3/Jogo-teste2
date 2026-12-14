@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "35.0.0-movimentacao-animacao",
+  "version": "36.0.0-personagem-hud-colisao",
   "type": "module",
   "scripts": {
     "dev": "vite",

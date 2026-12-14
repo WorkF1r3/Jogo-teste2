@@ -85,12 +85,12 @@ test('varredura v34: só Ilha Bermuda gera mundo são (POIs, estruturas, veícul
 
 test('textos v34 (versão, notícia, convite online)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /v35\.0 · Movimentação e Animação/);
+  assert.match(main, /v36\.0 · Personagem Limpo, HUD e Colisão/);
   assert.doesNotMatch(main, /Parte 13 · BR online|Parte 10 no ar|\(Parte 13\)/);
   const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /versionCode="40"/);
-  assert.match(manifest, /35\.0-movimentacao-animacao/);
+  assert.match(manifest, /versionCode="41"/);
+  assert.match(manifest, /36\.0-personagem-hud-colisao/);
   assert.match(manifest, /sensorLandscape/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 16: polimento final/);

@@ -566,7 +566,7 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       tCtx.stroke();
     }
   }
-  const terrainGrassAlbedo = finalizeTexture(grassCanvas, true, maxAniso, 64, 64);
+  const terrainGrassAlbedo = finalizeTexture(grassCanvas, true, maxAniso, 96, 96);
   const terrainDetailBump = finalizeTexture(terrCanvas, false, maxAniso, 64, 64);
   all.push(terrainGrassAlbedo, terrainDetailBump);
 
