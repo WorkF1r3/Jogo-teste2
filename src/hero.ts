@@ -31,6 +31,7 @@ export interface Hero {
   setWardrobe(wardrobe: WardrobeState): void;
   setBackpackById(id: string): void;
   setHelmet(level: number): void;
+  setVest(level: number): void;
   setCharacter(id: CharacterId): void;
   update(t: number, moving: number, aiming?: number, swimming?: boolean, opts?: PoseOptions): void;
   playAction(action: KayKitAction): boolean;
@@ -46,6 +47,7 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): He
   let outfitEquipped = true; // roupa principal; base apropriada sempre
   let wardrobe: WardrobeState = { ...DEFAULT_WARDROBE };
   let helmetLevel = 0;
+  let vestLevel = 0;
   const figures = new Map<Gender, HumanFigure>();
   let active: HumanFigure | null = null;
 
@@ -59,11 +61,12 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): He
       active.setWardrobe(wardrobe);
       active.setBackpack(backpack);
       active.setHelmet(helmetLevel);
+      active.setVest(vestLevel);
     }
   };
   for (const gender of ['f', 'm'] as Gender[]) {
     loadHumanTemplate(gender).then((template) => {
-      const fig = createHumanFigure(template, gender, { backpack, helmetLevel, outfitEquipped, wardrobe });
+      const fig = createHumanFigure(template, gender, { backpack, helmetLevel, vestLevel, outfitEquipped, wardrobe });
       fig.group.visible = false;
       figures.set(gender, fig);
       group.add(fig.group);
@@ -87,6 +90,10 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): He
     setHelmet(level: number): void {
       helmetLevel = level;
       if (active) active.setHelmet(level);
+    },
+    setVest(level: number): void {
+      vestLevel = level;
+      if (active) active.setVest(level);
     },
     setWardrobe(next: WardrobeState): void {
       wardrobe = next;

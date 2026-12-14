@@ -27,12 +27,12 @@ async function figure(gender, opts = {}) {
 
 test('personagem limpo: sem bolha no corpo, capacete só com loot', async () => {
   const src = read('src/characters.ts');
-  const outfit = src.slice(src.indexOf('function outfitPieces'), src.indexOf('function helmetPieces'));
+  const outfit = src.slice(src.indexOf('function outfitPieces'), src.indexOf('function hatPieces'));
   const helmet = src.slice(src.indexOf('function helmetPieces'), src.indexOf('function backpackPieces'));
   const backpack = src.slice(src.indexOf('function backpackPieces'), src.indexOf('const garmentMaterial'));
   // v38: elipsoide só em tênis/bolso/ombro da manga — nunca bolha no corpo
   const ellLines = outfit.split('\n').filter((l) => /ell\(/.test(l)
-    && !/head:cabelo|tenis|bolso|manga|bone, ell/.test(l));
+    && !/head:cabelo|tenis|bolso|manga|bone, ell|chapeu|colete|botão|pompom/.test(l));
   assert.deepEqual(ellLines, [], 'roupa sem bolha no corpo (coque é cabelo)');
   assert.doesNotMatch(backpack, /ell\(/, 'mochila sem bolha');
   assert.match(helmet, /if \(level < 1\) return \[\]/, 'sem loot = cabeça limpa');
@@ -197,7 +197,7 @@ test('Explorar Bermuda: sem bots, sem zona, veículos livres', () => {
 test('identidade v36 instala por cima da v35 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="43"/);
+  assert.match(manifest, /android:versionCode="44"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v38\.0 · Roupas Realistas e Calça/);
+  assert.match(read('src/main.ts'), /v39\.0 · Chapéu, Capacete e Colete/);
 });

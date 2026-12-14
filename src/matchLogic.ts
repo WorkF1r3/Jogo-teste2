@@ -109,7 +109,7 @@ export function rollWeapon(rng: () => number, luck = 0): WeaponId {
 }
 
 export type LootKind = 'weapon' | 'ammo' | 'medkit' | 'vest' | 'coins' | 'crate' | 'grenade' | 'wall' | 'scope2' | 'scope4' | 'scope8'
-  | 'helmet1' | 'helmet2' | 'helmet3';
+  | 'helmet1' | 'helmet2' | 'helmet3' | 'vest1' | 'vest2' | 'vest3';
 /** Capacete loot nível 1/2/3: reduz o dano de headshot. */
 export function helmetLevelOfKind(kind: LootKind): number {
   return kind === 'helmet3' ? 3 : kind === 'helmet2' ? 2 : kind === 'helmet1' ? 1 : 0;
@@ -117,12 +117,25 @@ export function helmetLevelOfKind(kind: LootKind): number {
 export function helmetHeadshotReduction(level: number): number {
   return level >= 3 ? 0.55 : level === 2 ? 0.4 : level === 1 ? 0.25 : 0;
 }
+/** Colete loot nível 1/2/3: escudo + redução de dano no corpo. */
+export function vestLevelOfKind(kind: LootKind): number {
+  return kind === 'vest3' ? 3 : kind === 'vest2' ? 2
+    : kind === 'vest1' || kind === 'vest' ? 1 : 0;
+}
+export function vestShieldOfLevel(level: number): number {
+  return level >= 3 ? 100 : level === 2 ? 75 : level === 1 ? 50 : 0;
+}
+export function vestDamageReduction(level: number): number {
+  return level >= 3 ? 0.28 : level === 2 ? 0.18 : level === 1 ? 0.1 : 0;
+}
 export function rollLootKind(rng: () => number): LootKind {
   const r = rng();
   if (r < 0.34) return 'weapon';
   if (r < 0.52) return 'ammo';
   if (r < 0.64) return 'medkit';
-  if (r < 0.72) return 'vest';
+  if (r < 0.685) return 'vest1';
+  if (r < 0.71) return 'vest2';
+  if (r < 0.72) return 'vest3';
   if (r < 0.78) return 'helmet1';
   if (r < 0.825) return 'helmet2';
   if (r < 0.85) return 'helmet3';

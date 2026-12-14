@@ -1,6 +1,19 @@
-# Ilha Bermuda — Android (v38: Roupas Realistas e Calça)
+# Ilha Bermuda — Android (v39: Chapéu, Capacete e Colete)
 
-**v38 (atual):** roupas refeitas em tecido arredondado seguindo o
+**v39 (atual):** **chapéu grátis** no guarda-roupa (boné, bucket,
+chapéu de aba e gorro, 8 cores, salvo e online; some sob o capacete),
+**capacete loot nv1/2/3** refeito arredondado seguindo o crânio
+(casco, saia, aba curva, nervura, trilhos, orelha/nuca/bochecha,
+viseira reta levantada no nv3, fita no queixo) e **colete loot
+nv1/2/3** novo rente ao torso (corpo curvo peito/cintura, placas
+segmentadas frente/costas, alças de ombro, faixa lateral, bolsos,
+gola/ombreiras no nv3): 50/75/100 de escudo e dano no corpo
+10%/18%/28% menor, no loot, caixa especial, CS/zumbi e online;
+bots variam chapéu/capacete/colete. 260 testes automatizados.
+Não testado no Ace 2 Pro do Erick.
+
+
+**v38:** roupas refeitas em tecido arredondado seguindo o
 corpo (perfil por anéis ombro/peito/cintura/quadril, dobra radial e
 sombreamento por vértice) — camisa/top com gola/decote, mangas,
 costuras, barra e dobras; **calça longa** nova no guarda-roupa

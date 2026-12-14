@@ -91,7 +91,7 @@ test('guarda-roupa: base sempre vestida, principal equipável, cores grátis', a
     assert.ok(verts(base) >= verts(equipped) - 10, `${g} equipar volta`);
   }
   assert.deepEqual(WARDROBE_CATEGORIES.map((c) => c.id),
-    ['shirt', 'shorts', 'shoes', 'eyes', 'skin', 'hair']);
+    ['shirt', 'shorts', 'shoes', 'eyes', 'skin', 'hair', 'hatColor']);
   for (const cat of WARDROBE_CATEGORIES) {
     assert.ok(WARDROBE_COLORS[cat.id].length >= 6, `${cat.id} tem cores grátis`);
   }
@@ -143,7 +143,7 @@ test('identidade v37 instala por cima da v36 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
   assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 42);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v3[78]\.0/);
+  assert.match(read('src/main.ts'), /v39\.0/);
 });
 
 test('minimapa: maior, foto de cima real, zoom local, cone e tiro inimigo', () => {

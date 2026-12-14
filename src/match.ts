@@ -34,6 +34,7 @@ import {
   lookSensitivityForMode, sensitivityModeFor, isDeepWater, swimStep,
   SWIM_SPEED, SWIM_SPRINT_SPEED, OXYGEN_MAX,
   damageAtDistance, helmetHeadshotReduction, helmetLevelOfKind, makeRng, resultPlacement, rollLootKind, rollWeapon,
+  vestDamageReduction, vestLevelOfKind, vestShieldOfLevel,
   STARTING_WEAPON_ID, startingWeaponSlot,
   type LootKind, type MatchResult, type Vec3Like, type WeaponDef, type WeaponId,
 } from './matchLogic.ts';
@@ -116,6 +117,7 @@ export interface MatchSnapshot {
   hp: number;
   shield: number;
   helmetLevel: number; // capacete equipado 0..3
+  vestLevel: number; // colete equipado 0..3 (v39)
   medkits: number;
   coins: number;
   slots: Array<{ icon: string; name: string; ammo: number; reserve: number; attachments: AttachmentId[]; skin: string; skinName: string } | null>;
@@ -228,7 +230,7 @@ export interface Bot {
   figure?: HumanFigure; // v24: modelo humano novo (sem quadrado)
   animSpeed?: number; animTurnRate?: number; stanceBlend?: StanceBlend;
   velX?: number; velZ?: number; landImpact?: number; netStance?: Stance;
-  gender?: Gender; outfitId?: string; backpackId?: string; helmetLevel?: number;
+  gender?: Gender; outfitId?: string; backpackId?: string; helmetLevel?: number; vestLevel?: number;
   nameSprite: THREE.Sprite | null;
   jumpAt: number;
   landTime: number;
@@ -321,6 +323,7 @@ export interface HumanState {
   pulseLeft: number;
   csVest: boolean;
   helmetLevel: number;
+  vestLevel: number;
   csReady: boolean;
   prepReady?: boolean;
   csRoundsWon: number;
@@ -345,7 +348,7 @@ export interface NetEntity {
   x: number; y: number; z: number; yaw: number; pitch: number;
   hp: number; maxHp: number; shield: number;
   alive: boolean; downed: boolean;
-  weapon: string | null; weaponSkin: string; helmet?: number;
+  weapon: string | null; weaponSkin: string; helmet?: number; vest?: number;
   zombieKind: string | null; scale: number; stance: Stance;
   state?: 'plane' | 'falling' | 'chute' | 'ground'; // Parte 13: BR online
 }
@@ -409,6 +412,7 @@ export class Match {
   hp = 200;
   shield = 0;
   helmetLevel = 0; // capacete loot equipado (0 sem, 1/2/3)
+  vestLevel = 0; // colete loot equipado (0 sem, 1/2/3)
   medkits = 0;
   grenades = 0;
   wallItems = WALL_START;
@@ -674,6 +678,7 @@ export class Match {
     host.hero.group.rotation.set(0, 0, 0);
     host.hero.group.scale.set(1, 1, 1);
     host.hero.setHelmet(0);
+    host.hero.setVest(0);
     host.hero.group.visible = this.gameMode === 'br';
     this.playerWeapon.position.set(-0.2, 1.34, 0.25); // punho na mão direita (x<0)
     this.playerGroup.add(this.playerWeapon);
@@ -756,6 +761,7 @@ export class Match {
     const gender: Gender = colorIdx % 2 === 0 ? 'f' : 'm';
     const backpack = Math.abs(colorIdx) % 3 === 0 ? BACKPACKS[Math.abs(colorIdx * 3 + 1) % BACKPACKS.length] : null;
     const helmetLevel = [0, 0, 0, 1, 0, 2, 0, 3][Math.abs(colorIdx) % 8]; // só alguns pegaram loot
+    const vestLevel = [0, 1, 0, 2, 0, 1, 3, 0][Math.abs(colorIdx) % 8];
     group.userData.gender = gender;
     group.userData.outfitId = 'principal';
     // bots variam cores/pele/cabelo p/ não ficar todo mundo igual
@@ -768,9 +774,12 @@ export class Match {
       eyes: pick('eyes', 11), skin: pick('skin', 13), hair: pick('hair', 17),
       hairStyle: ['preso', 'solto', 'curto', 'espetado'][Math.abs(colorIdx) % 4],
       bottom: Math.abs(colorIdx) % 2 === 0 ? 'calca' : 'shorts',
+      hat: ['nenhum', 'bone', 'nenhum', 'bucket', 'aba', 'nenhum', 'gorro', 'bone'][Math.abs(colorIdx) % 8],
+      hatColor: pick('hatColor', 19),
     };
     group.userData.backpackId = backpack?.id ?? 'nenhuma';
     group.userData.helmetLevel = helmetLevel;
+    group.userData.vestLevel = vestLevel;
     const dummy = (): THREE.Mesh => new THREE.Mesh() as THREE.Mesh;
     const weaponMesh = new THREE.Group();
     weaponMesh.position.set(-0.2, 1.34, 0.25); // punho na mão direita do bot (x<0)
@@ -790,6 +799,7 @@ export class Match {
     const outfitId = bot.outfitId ?? bot.group.userData.outfitId ?? 'principal';
     const backpackId = bot.backpackId ?? bot.group.userData.backpackId ?? 'padrao';
     const helmetLevel = bot.helmetLevel ?? bot.group.userData.helmetLevel ?? 0;
+    const vestLevel = bot.vestLevel ?? bot.group.userData.vestLevel ?? 0;
     const template = this.humanTemplates.get(gender);
     if (!template) return;
     const decoded = decodeWardrobe(outfitId);
@@ -800,6 +810,7 @@ export class Match {
         ? decoded.wardrobe : (bot.group.userData.wardrobe ?? decoded.wardrobe),
       backpack: backpackId === 'nenhuma' ? null : backpackById(backpackId),
       helmetLevel: bot.zombie ? 0 : helmetLevel,
+      vestLevel: bot.zombie ? 0 : vestLevel,
       lod: true,
       zombieKind: bot.zombie ?? null,
     });
@@ -809,6 +820,7 @@ export class Match {
     bot.outfitId = outfitId;
     bot.backpackId = backpackId;
     bot.helmetLevel = helmetLevel;
+    bot.vestLevel = vestLevel;
     bot.group.add(fig.group);
   }
 
@@ -1124,6 +1136,7 @@ export class Match {
         ammo: 0xd97706, medkit: 0xf8fafc, vest: 0x2563eb, coins: 0xfacc15,
         grenade: 0x365314, wall: 0x7dd3fc, scope2: 0x155e75, scope4: 0x0e7490, scope8: 0x164e63,
         helmet1: 0x6b7c5e, helmet2: 0x4b5d3a, helmet3: 0x2f353b,
+        vest1: 0x5b6b4a, vest2: 0x44513a, vest3: 0x2e3438,
       };
       g.add(boxMesh(0.52, 0.36, 0.52, mat(colors[kind] ?? 0x94a3b8, 0.55), 0, 0.24, 0));
       if (kind === 'medkit') {
@@ -1154,6 +1167,17 @@ export class Match {
         dome.castShadow = true;
         g.add(dome);
         g.add(boxMesh(0.42, 0.07, 0.2, mat(0x111827, 0.6), 0, 0.46, 0.3)); // aba
+      }
+      if (kind.startsWith('vest')) {
+        const lv = vestLevelOfKind(kind);
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.34, 0.4, 0.62, 18, 1, false, -0.9, 1.8),
+          mat(colors[kind] ?? 0x44513a, 0.6));
+        body.scale.z = 0.72; body.position.y = 0.52; body.castShadow = true;
+        g.add(body);
+        g.add(boxMesh(0.5, 0.16, 0.1, mat(0x1f2937, 0.6), 0, 0.34, 0.26));
+        if (lv >= 2) g.add(boxMesh(0.2, 0.22, 0.1, mat(colors[kind], 0.55), -0.16, 0.42, 0.3));
+        if (lv >= 3) g.add(boxMesh(0.2, 0.22, 0.1, mat(colors[kind], 0.55), 0.16, 0.42, 0.3));
       }
       if (kind === 'coins') {
         const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 18), mat(0xfacc15, 0.3));
@@ -1191,7 +1215,7 @@ export class Match {
         if (getTerrainHeight(x, z) < 0.4) continue;
         const kind = rollLootKind(this.rng);
         this.addLoot(kind, x, z, kind === 'weapon' ? rollWeapon(this.rng) : undefined,
-          kind === 'coins' ? 30 + Math.floor(this.rng() * 70) : kind === 'vest' ? (this.rng() > 0.6 ? 100 : 50) : 0);
+          kind === 'coins' ? 30 + Math.floor(this.rng() * 70) : 0);
       }
       // garante arma perto de cada local de pouso
       this.addLoot('weapon', poi.x + (this.rng() - 0.5) * 14, poi.z + (this.rng() - 0.5) * 14,
@@ -1201,6 +1225,8 @@ export class Match {
       this.addLoot('wall', poi.x + (this.rng() - 0.5) * 20, poi.z + (this.rng() - 0.5) * 20);
       this.addLoot(this.rng() > 0.75 ? 'helmet2' : 'helmet1',
         poi.x + (this.rng() - 0.5) * 18, poi.z + (this.rng() - 0.5) * 18);
+      this.addLoot(this.rng() > 0.7 ? 'vest2' : 'vest1',
+        poi.x + (this.rng() - 0.5) * 18, poi.z + (this.rng() - 0.5) * 18);
     }
     for (let i = 0; i < 70; i++) {
       const x = -380 + this.rng() * 900; // loot espalhado até a ponta do parque
@@ -1208,7 +1234,7 @@ export class Match {
       if (getTerrainHeight(x, z) < 1) continue;
       const kind = rollLootKind(this.rng);
       this.addLoot(kind, x, z, kind === 'weapon' ? rollWeapon(this.rng) : undefined,
-        kind === 'coins' ? 25 + Math.floor(this.rng() * 60) : kind === 'vest' ? 50 : 0);
+        kind === 'coins' ? 25 + Math.floor(this.rng() * 60) : 0);
     }
   }
 
@@ -2366,6 +2392,7 @@ export class Match {
   /** Aplica dano num bot. Retorna true se morreu. */
   damageBot(bot: Bot, damage: number, byPlayer: boolean, headshot = false, killerName?: string, attacker?: Bot): boolean {
     if (headshot && !bot.zombie) damage *= 1 - helmetHeadshotReduction(bot.helmetLevel ?? 0);
+    else if (!bot.zombie) damage *= 1 - vestDamageReduction(bot.vestLevel ?? 0);
     if (!bot.alive) return false;
     if (this.gameMode === 'training' && bot.training) {
       // alvo do treino: pontua, cai e renasce — sem feed nem abate de partida
@@ -2528,6 +2555,7 @@ export class Match {
   /** Aplica dano no jogador (bots, zona, queda). */
   damagePlayer(damage: number, sourceName = 'Zona', fromPos?: THREE.Vector3, attacker?: Bot, headshot = false): void {
     if (headshot) damage *= 1 - helmetHeadshotReduction(this.helmetLevel);
+    else if (sourceName !== 'Zona' && sourceName !== 'Queda') damage *= 1 - vestDamageReduction(this.vestLevel);
     if (this.phase === 'ended') return;
     if (this.gameMode === 'zombies' && this.playerDowned) return;
     if (this.hp <= 0) return;
@@ -3910,7 +3938,9 @@ export class Match {
       case 'weapon': return item.weapon ? `${WEAPONS[item.weapon].icon} ${WEAPONS[item.weapon].name}` : 'Arma';
       case 'ammo': return '🧰 Munição';
       case 'medkit': return '🩹 Kit médico';
-      case 'vest': return `🦺 Colete ${item.amount >= 100 ? 'reforçado' : 'leve'}`;
+      case 'vest': case 'vest1': return '🦺 Colete Nível 1';
+      case 'vest2': return '🦺 Colete Nível 2';
+      case 'vest3': return '🦺 Colete Nível 3';
       case 'helmet1': return '🪖 Capacete Nível 1';
       case 'helmet2': return '🪖 Capacete Nível 2';
       case 'helmet3': return '🪖 Capacete Nível 3';
@@ -3969,10 +3999,23 @@ export class Match {
         this.medkits = Math.min(6, this.medkits + 1);
         this.toast(`Kit médico guardado (${this.medkits})`);
         break;
-      case 'vest':
-        this.shield = Math.max(this.shield, item.amount || 50);
-        this.toast(`Colete equipado: ${this.shield} de escudo`);
+      case 'vest': case 'vest1': case 'vest2': case 'vest3': {
+        const level = vestLevelOfKind(item.kind);
+        if (level > this.vestLevel) {
+          if (this.vestLevel > 0) {
+            this.addLoot(`vest${this.vestLevel}` as LootKind, this.playerPos.x + 1, this.playerPos.z + 0.5);
+          }
+          this.vestLevel = level;
+          this.shield = Math.max(this.shield, vestShieldOfLevel(level));
+          this.host.hero.setVest(level);
+          this.toast(`🦺 Colete Nível ${level} equipado! ${this.shield} de escudo, dano no corpo ${Math.round(vestDamageReduction(level) * 100)}% menor`);
+        } else {
+          this.shield = Math.max(this.shield, vestShieldOfLevel(level));
+          this.coinsCollected += 15;
+          this.toast(`Colete Nível ${level} virou escudo/moedas (o seu é Nível ${this.vestLevel})`);
+        }
         break;
+      }
       case 'helmet1': case 'helmet2': case 'helmet3': {
         const level = helmetLevelOfKind(item.kind);
         if (level > this.helmetLevel) {
@@ -4023,9 +4066,10 @@ export class Match {
         this.wallItems = Math.min(WALL_MAX_CARRIED, this.wallItems + 1);
         this.shield = Math.max(this.shield, item.airdrop ? 100 : 50);
         if (item.airdrop && this.helmetLevel < 3) { this.helmetLevel = 3; this.host.hero.setHelmet(3); }
+        if (item.airdrop && this.vestLevel < 3) { this.vestLevel = 3; this.host.hero.setVest(3); }
         this.coinsCollected += item.amount;
         this.toast(item.airdrop
-          ? 'Caixa especial: Sniper Falcão + colete reforçado + capacete Nível 3!'
+          ? 'Caixa especial: Sniper Falcão + colete Nível 3 + capacete Nível 3!'
           : 'Caixa aberta: arma, kit e moedas!');
         break;
     }
@@ -4210,6 +4254,7 @@ export class Match {
       this.wallItems = WALL_START;
       this.wallRechargeT = 0;
       this.csVest = false;
+      this.vestLevel = 0; this.host.hero.setVest(0);
     } else {
       for (const slot of this.slots) {
         if (slot) {
@@ -4253,6 +4298,10 @@ export class Match {
       bot.alive = true;
       bot.hp = 200;
       bot.shield = bot.human ? (bot.human.csVest ? 100 : bot.human.character.startShield) : bot.csShield;
+      if (!bot.human && this.gameMode === 'cs') {
+        bot.vestLevel = bot.csShield >= 100 ? 2 : bot.csShield >= 50 ? 1 : 0;
+        bot.figure?.setVest(bot.vestLevel);
+      }
       bot.state = 'ground';
       bot.combatBot = null;
       bot.combatPlayer = false;
@@ -4330,6 +4379,7 @@ export class Match {
       if (this.csVest && this.shield >= 100) { this.toast('Colete já equipado.'); return false; }
       this.csVest = true;
       this.shield = 100;
+      this.vestLevel = 2; this.host.hero.setVest(2);
     } else if (id === 'medkit') {
       if (this.medkits >= 3) { this.toast('Máximo de 3 kits.'); return false; }
       this.medkits += 1;
@@ -5292,8 +5342,9 @@ export class Match {
       if (this.medkits >= 4) { this.toast('Máximo de 4 kits.'); return false; }
       this.medkits += 1;
     } else if (id === 'vest') {
-      if (this.shield >= 100) { this.toast('Colete já cheio.'); return false; }
+      if (this.shield >= 100 && this.vestLevel >= 2) { this.toast('Colete já cheio.'); return false; }
       this.shield = 100;
+      this.vestLevel = Math.max(this.vestLevel, 2); this.host.hero.setVest(this.vestLevel);
     } else if (id === 'grenade') {
       if (this.grenades >= 4) { this.toast('Máximo de 4 granadas.'); return false; }
       this.grenades += 1;
@@ -5733,7 +5784,7 @@ export class Match {
         : this.gameMode === 'zombies' ? 4 : TOTAL_PLAYERS,
       kills: this.kills,
       hp: Math.max(0, Math.round(this.hp)),
-      shield: Math.max(0, Math.round(this.shield)), helmetLevel: this.helmetLevel,
+      shield: Math.max(0, Math.round(this.shield)), helmetLevel: this.helmetLevel, vestLevel: this.vestLevel,
       medkits: this.medkits,
       coins: this.coinsCollected,
       slots: this.slots.map((s) => (s
@@ -5898,7 +5949,7 @@ export class Match {
       vy: 0, grounded: true, jumpQueued: false,
       fireCd: 0, reloadLeft: 0, healLeft: 0, grenadeCd: 0, wallCd: 0,
       abilityCd: 0, pulseLeft: 0,
-      csVest: false, helmetLevel: 0, csReady: false, csRoundsWon: 0,
+      csVest: false, helmetLevel: 0, vestLevel: 0, csReady: false, csRoundsWon: 0,
       zPoints: ZOMBIE_START_POINTS, pointsEarned: 0,
       kills: 0, revives: 0, downs: 0,
       reviveProgress: 0, repairAcc: 0, wallRechargeT: 0, coinsCollected: 0, driving: null,
@@ -6280,10 +6331,21 @@ export class Match {
         human.medkits = Math.min(6, human.medkits + 1);
         toast(`Kit médico guardado (${human.medkits})`);
         break;
-      case 'vest':
-        bot.shield = Math.max(bot.shield, best.amount || 50);
-        toast(`Colete equipado: ${Math.round(bot.shield)} de escudo`);
+      case 'vest': case 'vest1': case 'vest2': case 'vest3': {
+        const level = vestLevelOfKind(best.kind);
+        if (level > human.vestLevel) {
+          human.vestLevel = level;
+          bot.vestLevel = level;
+          bot.figure?.setVest(level);
+          bot.shield = Math.max(bot.shield, vestShieldOfLevel(level));
+          toast(`🦺 Colete Nível ${level} equipado!`);
+        } else {
+          bot.shield = Math.max(bot.shield, vestShieldOfLevel(level));
+          human.coinsCollected += 15;
+          toast(`Colete Nível ${level} virou escudo/moedas`);
+        }
         break;
+      }
       case 'helmet1': case 'helmet2': case 'helmet3': {
         const level = helmetLevelOfKind(best.kind);
         if (level > human.helmetLevel) {
@@ -6333,6 +6395,7 @@ export class Match {
         bot.walls = human.wallItems;
         bot.shield = Math.max(bot.shield, best.airdrop ? 100 : 50);
         if (best.airdrop && human.helmetLevel < 3) { human.helmetLevel = 3; bot.helmetLevel = 3; bot.figure?.setHelmet(3); }
+        if (best.airdrop && human.vestLevel < 3) { human.vestLevel = 3; bot.vestLevel = 3; bot.figure?.setVest(3); }
         human.coinsCollected += best.amount;
         toast(best.airdrop ? 'Caixa especial: arma + colete + kit!' : 'Caixa aberta: arma, kit e moedas!');
         break;
@@ -6478,6 +6541,7 @@ export class Match {
       human.csVest = true;
       bot.shield = 100;
       bot.csShield = 100;
+      human.vestLevel = 2; bot.vestLevel = 2; bot.figure?.setVest(2);
     } else if (id === 'medkit') {
       if (human.medkits >= 3) { toast('Máximo de 3 kits.'); return; }
       human.medkits += 1;
@@ -6587,8 +6651,10 @@ export class Match {
       if (human.medkits >= 4) { toast('Máximo de 4 kits.'); return false; }
       human.medkits += 1;
     } else if (id === 'vest') {
-      if (bot.shield >= 100) { toast('Colete já cheio.'); return false; }
+      if (bot.shield >= 100 && human.vestLevel >= 2) { toast('Colete já cheio.'); return false; }
       bot.shield = 100;
+      human.vestLevel = Math.max(human.vestLevel, 2);
+      bot.vestLevel = human.vestLevel; bot.figure?.setVest(bot.vestLevel);
     } else if (id === 'grenade') {
       if (human.grenades >= 4) { toast('Máximo de 4 granadas.'); return false; }
       human.grenades += 1;
@@ -7094,6 +7160,7 @@ export class Match {
         : this.phase === 'falling' ? 'falling'
           : this.phase === 'chute' ? 'chute' : 'ground'));
     entities[0].helmet = this.helmetLevel;
+    entities[0].vest = this.vestLevel;
     entities[0].outfit = this.mainOutfitEquipped ? 'principal' : 'base';
     for (const bot of this.bots) {
       if (bot.zombie && !bot.alive) continue; // pool de infectados mortos
@@ -7112,6 +7179,7 @@ export class Match {
       entity.outfit = bot.human?.outfit ?? bot.outfitId ?? 'principal';
       entity.backpack = bot.human?.backpack ?? bot.backpackId ?? 'padrao';
       entity.helmet = bot.human?.helmetLevel ?? bot.helmetLevel ?? 0;
+      entity.vest = bot.human?.vestLevel ?? bot.vestLevel ?? 0;
       if (bot.zombie) entity.maxHp = Math.round(bot.zombieMaxHp ?? bot.hp);
       entities.push(entity);
     }
@@ -7229,6 +7297,7 @@ export class Match {
       hp: Math.max(0, Math.round(bot.hp)),
       shield: Math.max(0, Math.round(bot.shield)),
       helmetLevel: human.helmetLevel,
+      vestLevel: human.vestLevel,
       medkits: human.medkits,
       grenades: human.grenades,
       walls: human.wallItems,
@@ -7467,6 +7536,10 @@ export class Match {
         bot.helmetLevel = entity.helmet ?? 0;
         bot.figure?.setHelmet(bot.helmetLevel);
       }
+      if ((bot.vestLevel ?? 0) !== (entity.vest ?? 0)) {
+        bot.vestLevel = entity.vest ?? 0;
+        bot.figure?.setVest(bot.vestLevel);
+      }
       if (entity.backpack && bot.backpackId !== entity.backpack) {
         bot.backpackId = entity.backpack;
         bot.figure?.setBackpack(backpackById(entity.backpack));
@@ -7513,6 +7586,8 @@ export class Match {
     this.shield = Number(self.shield ?? this.shield);
     this.helmetLevel = Number(self.helmetLevel ?? this.helmetLevel);
     this.host.hero.setHelmet(this.helmetLevel);
+    this.vestLevel = Number(self.vestLevel ?? this.vestLevel);
+    this.host.hero.setVest(this.vestLevel);
     this.medkits = Number(self.medkits ?? this.medkits);
     this.grenades = Number(self.grenades ?? this.grenades);
     this.wallItems = Number(self.walls ?? this.wallItems);
@@ -8030,7 +8105,7 @@ export class Match {
       total: this.gameMode === 'cs' ? 8 : this.gameMode === 'br' ? TOTAL_PLAYERS : 4,
       kills: this.kills,
       hp: Math.max(0, Math.round(this.hp)),
-      shield: Math.max(0, Math.round(this.shield)), helmetLevel: this.helmetLevel,
+      shield: Math.max(0, Math.round(this.shield)), helmetLevel: this.helmetLevel, vestLevel: this.vestLevel,
       medkits: this.medkits,
       coins: Number(self.coins ?? 0),
       slots: this.slots.map((s) => (s

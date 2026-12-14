@@ -145,6 +145,10 @@ export const WARDROBE_COLORS: Record<string, WardrobeColor[]> = {
     wc('loiro','Loiro',0xd9a441), wc('ruivo','Ruivo',0xa63d14),
     wc('azul','Azul',0x2563eb), wc('verde','Verde',0x16a34a),
     wc('rosa','Rosa',0xec4899), wc('branco','Branco',0xe5e7eb)],
+  hatColor: [wc('preto','Preto',0x1f2937), wc('verde','Verde militar',0x4d5b3a),
+    wc('azul','Azul',0x2563eb), wc('vermelho','Vermelho',0xdc2626),
+    wc('bege','Bege',0xc9b18c), wc('amarelo','Amarelo',0xfacc15),
+    wc('branco','Branco',0xf8fafc), wc('marrom','Marrom',0x6b4226)],
 };
 export const WARDROBE_CATEGORIES = [
   { id: 'shirt', name: 'Camisa / Top', icon: '👕' },
@@ -153,6 +157,7 @@ export const WARDROBE_CATEGORIES = [
   { id: 'eyes', name: 'Cor dos olhos', icon: '👁️' },
   { id: 'skin', name: 'Tom de pele', icon: '🧑' },
   { id: 'hair', name: 'Cor do cabelo', icon: '💇' },
+  { id: 'hatColor', name: 'Cor do chapéu', icon: '🧢' },
 ] as const;
 export type WardrobeCategory = typeof WARDROBE_CATEGORIES[number]['id'];
 export const HAIR_STYLES = [
@@ -162,19 +167,27 @@ export const HAIR_STYLES = [
   { id: 'espetado', name: 'Espetado', icon: '⚡' },
 ] as const;
 /** Parte de baixo da roupa principal: bermuda curta ou calça longa. */
+export const HAT_STYLES = [
+  { id: 'nenhum', name: 'Sem chapéu', icon: '🚫' },
+  { id: 'bone', name: 'Boné', icon: '🧢' },
+  { id: 'bucket', name: 'Bucket', icon: '🪣' },
+  { id: 'aba', name: 'Chapéu de aba', icon: '👒' },
+  { id: 'gorro', name: 'Gorro', icon: '🧶' },
+] as const;
 export const BOTTOM_STYLES = [
   { id: 'shorts', name: 'Bermuda / Shorts', icon: '🩳' },
   { id: 'calca', name: 'Calça longa', icon: '👖' },
 ] as const;
 export interface WardrobeState {
   shirt: string; shorts: string; shoes: string;
-  eyes: string; skin: string; hair: string; hairStyle: string;
+  eyes: string; skin: string; hair: string; hairStyle: string; hatColor: string;
   bottom: string; // 'shorts' | 'calca' (v38)
+  hat: string; // estilo do chapéu grátis (v39)
 }
 export const DEFAULT_WARDROBE: WardrobeState = {
   shirt: 'branco', shorts: 'bege', shoes: 'preto',
-  eyes: 'castanho', skin: 'natural', hair: 'castanho', hairStyle: 'preso',
-  bottom: 'shorts',
+  eyes: 'castanho', skin: 'natural', hair: 'castanho', hairStyle: 'preso', hatColor: 'preto',
+  bottom: 'shorts', hat: 'nenhum',
 };
 export function sanitizeWardrobe(raw: unknown): WardrobeState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<WardrobeState>;
@@ -182,11 +195,13 @@ export function sanitizeWardrobe(raw: unknown): WardrobeState {
     WARDROBE_COLORS[cat].some((c) => c.id === r[cat]) ? String(r[cat]) : DEFAULT_WARDROBE[cat];
   return {
     shirt: pick('shirt'), shorts: pick('shorts'), shoes: pick('shoes'),
-    eyes: pick('eyes'), skin: pick('skin'), hair: pick('hair'),
+    eyes: pick('eyes'), skin: pick('skin'), hair: pick('hair'), hatColor: pick('hatColor'),
     hairStyle: HAIR_STYLES.some((h) => h.id === r.hairStyle)
       ? String(r.hairStyle) : DEFAULT_WARDROBE.hairStyle,
     bottom: BOTTOM_STYLES.some((b) => b.id === r.bottom)
       ? String(r.bottom) : DEFAULT_WARDROBE.bottom,
+    hat: HAT_STYLES.some((h) => h.id === r.hat)
+      ? String(r.hat) : DEFAULT_WARDROBE.hat,
   };
 }
 export function wardrobeHex(cat: WardrobeCategory, id: string): number {
@@ -196,7 +211,7 @@ export function wardrobeHex(cat: WardrobeCategory, id: string): number {
 /** Codifica p/ online: principal|base + cores (sem skin fantasia). */
 export function encodeWardrobe(equipped: boolean, w: WardrobeState): string {
   return [equipped ? 'principal' : 'base', w.shirt, w.shorts, w.shoes,
-    w.eyes, w.skin, w.hair, w.hairStyle, w.bottom].join(':');
+    w.eyes, w.skin, w.hair, w.hairStyle, w.bottom, w.hat, w.hatColor].join(':');
 }
 export function decodeWardrobe(code: string | undefined):
   { equipped: boolean; wardrobe: WardrobeState } {
@@ -206,6 +221,7 @@ export function decodeWardrobe(code: string | undefined):
     wardrobe: sanitizeWardrobe({
       shirt: parts[1], shorts: parts[2], shoes: parts[3], eyes: parts[4],
       skin: parts[5], hair: parts[6], hairStyle: parts[7], bottom: parts[8],
+      hat: parts[9], hatColor: parts[10],
     }),
   };
 }

@@ -146,10 +146,10 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelMiniUzi/, 'modelo próprio da Mini Uzi inicial');
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="43"/);
-  assert.match(manifest, /38\.0-roupas-realistas-calca/);
+  assert.match(manifest, /android:versionCode="44"/);
+  assert.match(manifest, /39\.0-chapeu-capacete-colete/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v38\.0 · Roupas Realistas e Calça/);
+  assert.match(read('src/main.ts'), /v39\.0 · Chapéu, Capacete e Colete/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {

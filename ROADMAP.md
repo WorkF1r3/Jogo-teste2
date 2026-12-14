@@ -373,3 +373,21 @@ testes. Não testado no Ace 2 Pro.
   base sempre vestida, bots variam bermuda/calça, LOD leve.
 - APK v38, versionCode 43, mesmo package/assinatura, 254 testes.
   Não testado no Ace 2 Pro.
+
+## Feito na v39 (chapéu, capacete e colete arredondados)
+- Chapéu grátis no guarda-roupa: boné (copa com painéis/costuras,
+  aba curva, botão, faixa com fivela), bucket (aba caída), chapéu
+  de aba larga ondulada com faixa/laço e gorro canelado com pompom;
+  8 cores, salvo, online, bots variam; capacete substitui o chapéu.
+- Capacete loot nv1/2/3 refeito seguindo o crânio: casco em calota,
+  saia rente descendo atrás/laterais, aba frontal curva, nervura,
+  respiros, trilho lateral, orelha (nv2+), nuca curva, bochecha e
+  viseira reta levantada (nv3), fita no queixo com fivela.
+- Colete loot nv1/2/3 novo rente ao torso: corpo curvo seguindo
+  peito/cintura/ombros, placas segmentadas frente/costas, fitas,
+  alças de ombro acolchoadas com fivela, faixa lateral; nv2 com
+  abdômen, bolsos com tampa e zíper; nv3 com gola, ombreiras e aba
+  inferior. Escudo 50/75/100, dano no corpo -10%/-18%/-28%; loot,
+  caixa especial (nv3), compra CS/zumbi (nv2), bots e online.
+- APK v39, versionCode 44, mesmo package/assinatura, 260 testes.
+  Não testado no Ace 2 Pro.

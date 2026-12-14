@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "38.0.0-roupas-realistas-calca",
+  "version": "39.0.0-chapeu-capacete-colete",
   "type": "module",
   "scripts": {
     "dev": "vite",

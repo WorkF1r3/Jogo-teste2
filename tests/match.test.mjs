@@ -147,10 +147,11 @@ test('loot: pegar arma, munição, kit, colete e moedas', () => {
   match.heal();
   run(match, 3.2);
   assert.ok(match.hp > 165, `kit curou (hp=${Math.round(match.hp)})`);
-  const vest = match.loot.find((l) => l.kind === 'vest' && !l.taken);
+  const vest = match.loot.find((l) => l.kind.startsWith('vest') && !l.taken);
   match.playerPos.copy(vest.pos);
   match.pickup();
   assert.ok(match.shield >= 50);
+  assert.ok(match.vestLevel >= 1, 'colete nível equipado');
 });
 
 test('mira que gruda: erra com 0% e acerta com 100% no mesmo ângulo', () => {

@@ -35,7 +35,7 @@ import {
   leagueForPoints, seasonDaysLeft,
   claimEvent, cosmeticPrice, doubleCoinsActive, ensureEventPeriods,
   ensurePassPeriods, eventActive, eventClaimId, eventDeadlineLabel, eventDefs,
-  backpackById, BOTTOM_STYLES, encodeWardrobe, HAIR_STYLES, loginDayAvailable, sanitizeWardrobe, spinWheel, WARDROBE_CATEGORIES, WARDROBE_COLORS,
+  backpackById, BOTTOM_STYLES, encodeWardrobe, HAIR_STYLES, HAT_STYLES, loginDayAvailable, sanitizeWardrobe, spinWheel, WARDROBE_CATEGORIES, WARDROBE_COLORS,
   wheelAvailable, deleteSkinPack, downloadSkinPack, downloadedSkinKb,
   isSkinDownloaded, skinPackCatalog, totalSkinKb,
   loadOrCreateProfile, loadSettings, DEFAULT_SETTINGS,
@@ -44,7 +44,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v38.0 · Roupas Realistas e Calça';
+const VERSION = 'v39.0 · Chapéu, Capacete e Colete';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -1678,6 +1678,12 @@ function openCharacters(): void {
         <button class="btn ${sanitizeWardrobe(p.wardrobe).bottom === b.id ? 'primary' : ''}"
           data-wardrobe-bottom="${b.id}">${b.icon} ${esc(b.name)}${sanitizeWardrobe(p.wardrobe).bottom === b.id ? ' ✓' : ''}</button>`).join('')}
       </div></div></div>
+    <div class="list-row"><div style="flex:1;min-width:0"><b>🧢 Chapéu grátis</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      ${HAT_STYLES.map((h) => `
+        <button class="btn ${sanitizeWardrobe(p.wardrobe).hat === h.id ? 'primary' : ''}"
+          data-wardrobe-hat="${h.id}">${h.icon} ${esc(h.name)}${sanitizeWardrobe(p.wardrobe).hat === h.id ? ' ✓' : ''}</button>`).join('')}
+      </div></div></div>
     ${CHARACTERS.map((c) => {
       const owned = p.unlockedCharacters.includes(c.id);
       const active = p.character === c.id;
@@ -1716,6 +1722,12 @@ function openCharacters(): void {
     p.wardrobe.bottom = (el as HTMLElement).dataset.wardrobeBottom ?? 'shorts';
     saveProfile(p); applyOutfit(); closeModal(); openCharacters();
     toast(p.wardrobe.bottom === 'calca' ? '👖 Calça longa equipada — grátis!' : '🩳 Bermuda equipada — grátis!');
+  }));
+  back.querySelectorAll('[data-wardrobe-hat]').forEach((el) => el.addEventListener('click', () => {
+    p.wardrobe = sanitizeWardrobe(p.wardrobe);
+    p.wardrobe.hat = (el as HTMLElement).dataset.wardrobeHat ?? 'nenhum';
+    saveProfile(p); applyOutfit(); closeModal(); openCharacters();
+    toast(p.wardrobe.hat === 'nenhum' ? '🧢 Sem chapéu' : '🧢 Chapéu equipado — grátis!');
   }));
   back.querySelectorAll('[data-character]').forEach((el) =>
     el.addEventListener('click', () => {
@@ -1992,6 +2004,8 @@ function openVault(): void {
     <h3 style="margin:16px 0 2px;font-size:14px;letter-spacing:.08em">🪖 CAPACETE DE LOOT</h3>
     <div class="list-row"><div><b>Capacete Nível 1 / 2 / 3</b>
       <p>Encaixa na cabeça feminina/masculina e reduz o dano de headshot em 25% / 40% / 55%. É loot da partida, não item da loja.</p></div><span>🪖</span></div>
+    <div class="list-row"><div><b>🦺 Colete de loot Nível 1 / 2 / 3</b>
+      <p>Rente ao torso, com placas, alças e bolsos: 50 / 75 / 100 de escudo e dano no corpo 10% / 18% / 28% menor. Loot da partida e da caixa especial.</p></div><span>🦺</span></div>
     <div class="list-row"><div><b>👕 Guarda-roupa — roupa principal</b>
       <p>${p.mainOutfitEquipped !== false ? 'Equipada' : 'Desequipada (base apropriada vestida)'}: top/camiseta branca, shorts bege, cinto preto e tênis preto.</p></div>
       <button class="btn primary" data-testid="wardrobe-toggle">${p.mainOutfitEquipped !== false ? 'Desequipar' : 'Equipar'}</button></div>
@@ -4052,7 +4066,7 @@ function updateMatchHud(s: MatchSnapshot): void {
     oxygenFill.style.background = s.oxygen > 35 ? '#38bdf8' : '#ef4444';
   }
   setText('wall-timer', s.wallRechargeLeft > 0 ? `🧊 +1 em ${s.wallRechargeLeft}s` : '🧊 cheio');
-  setText('helmet-chip', s.helmetLevel > 0 ? `🪖 Capacete Nv.${s.helmetLevel}` : '🪖 Sem capacete');
+  setText('helmet-chip', `${s.helmetLevel > 0 ? `🪖 Capacete Nv.${s.helmetLevel}` : '🪖 Sem capacete'} · ${s.vestLevel > 0 ? `🦺 Colete Nv.${s.vestLevel}` : '🦺 Sem colete'}`);
   setText('scope-chip', s.scopeLabel);
   const scopeOverlay = hud.querySelector('[data-testid="scope-overlay"]') as HTMLDivElement | null;
   if (scopeOverlay) {

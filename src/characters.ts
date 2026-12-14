@@ -61,6 +61,7 @@ export interface HumanFigureOptions {
   zombieKind?: string | null;
   tint?: number;
   helmetLevel?: number; // 0 sem capacete, 1/2/3 loot equipado
+  vestLevel?: number; // 0 sem colete, 1/2/3 loot equipado (v39)
 }
 export interface HumanFigure {
   group: THREE.Group;
@@ -73,6 +74,7 @@ export interface HumanFigure {
   setWardrobe(wardrobe: WardrobeState): void;
   setBackpack(backpack: BackpackDef | null): void;
   setHelmet(level: number): void;
+  setVest(level: number): void;
   meshCount(): number;
   /** posição local da mão (espaço do grupo) após a pose */
   handAnchor(side: 'L' | 'R'): THREE.Vector3 | null;
@@ -494,41 +496,269 @@ function outfitPieces(
   return pieces;
 }
 
+
+/** Chapéu grátis do guarda-roupa (v39): boné, bucket, aba ou gorro
+ *  arredondados seguindo o crânio e o cabelo — copa em calota com
+ *  painéis/costuras, aba curva, faixa e botão. Some sob o capacete. */
+function hatPieces(wardrobe: WardrobeState, lod: boolean): Piece[] {
+  const style = wardrobe.hat;
+  if (!style || style === 'nenhum') return [];
+  const color = wardrobeHex('hatColor', wardrobe.hatColor);
+  const dark = shade(color, 0.72);
+  const light = shade(color, 1.16);
+  const seg = lod ? 18 : 30;
+  const pieces: Piece[] = [];
+  const add = (geo: THREE.BufferGeometry, c: number, shadeFn?: Piece['shadeFn']): void => {
+    pieces.push({ bone: 'head:chapeu', geo, color: c, shadeFn });
+  };
+  const dome = (r: number, y: number, phi: number): THREE.BufferGeometry =>
+    xform(new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, phi),
+      0, y, -0.008, 0, 0, 0, 0.94, 0.92, 1.04);
+  if (style === 'bone') {
+    add(dome(0.117, 0.128, Math.PI * 0.52), color, fabricShade(0.97));
+    // aba curva para a frente (calota achatada inclinada)
+    add(xform(new THREE.SphereGeometry(0.115, 20, 8, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.34, Math.PI * 0.2),
+      0, 0.122, 0.028, 0.32, 0, 0, 0.92, 0.55, 1.45), dark, fabricShade(0.94));
+    add(ell(0.016, 0, 0.24, -0.008, 1, 0.55, 1), dark); // botão
+    for (let i = 0; i < 6; i++) { // costuras dos painéis da copa
+      const a = (i / 6) * Math.PI * 2;
+      add(xform(new THREE.TorusGeometry(0.112, 0.0028, 5, 18, Math.PI * 0.48),
+        0, 0.128, -0.008, 0, a, 0, 0.94, 0.92, 1.04), dark);
+    }
+    add(clothTube([ // faixa traseira ajustável
+      { y: 0.128, rx: 0.108, rz: 0.118, cz: -0.008, wr: 0.05 },
+      { y: 0.1, rx: 0.11, rz: 0.12, cz: -0.008, wr: 0.05 },
+    ], seg, 0.003), dark);
+    add(box(0.05, 0.02, 0.01, 0, 0.112, -0.128), 0x9ca3af); // fivela
+  } else if (style === 'bucket') {
+    add(clothTube([ // copa levemente cônica arredondada
+      { y: 0.235, rx: 0.088, rz: 0.096, cz: -0.008, wr: 0.1 },
+      { y: 0.19, rx: 0.104, rz: 0.114, cz: -0.008, wr: 0.2 },
+      { y: 0.145, rx: 0.112, rz: 0.122, cz: -0.008, wr: 0.25 },
+    ], seg), color, fabricShade());
+    add(ell(0.09, 0, 0.232, -0.008, 0.98, 0.28, 1.07), light, fabricShade());
+    add(clothTube([ // faixa
+      { y: 0.168, rx: 0.111, rz: 0.121, cz: -0.008, wr: 0.05 },
+      { y: 0.142, rx: 0.114, rz: 0.124, cz: -0.008, wr: 0.05 },
+    ], seg, 0.003), dark);
+    add(clothTube([ // aba caída em volta toda
+      { y: 0.142, rx: 0.114, rz: 0.124, cz: -0.008, wr: 0.3 },
+      { y: 0.108, rx: 0.152, rz: 0.162, cz: -0.008, wr: 0.5 },
+      { y: 0.088, rx: 0.166, rz: 0.176, cz: -0.008, wr: 0.6 },
+    ], seg), color, fabricShade(0.95));
+    add(clothRim(0.166, 0.176, 0.088, 0.005, -0.008), dark);
+  } else if (style === 'aba') {
+    add(clothTube([ // copa alta arredondada com vinco
+      { y: 0.252, rx: 0.082, rz: 0.09, cz: -0.01, wr: 0.08 },
+      { y: 0.21, rx: 0.1, rz: 0.109, cz: -0.01, wr: 0.18 },
+      { y: 0.152, rx: 0.109, rz: 0.118, cz: -0.01, wr: 0.22 },
+    ], seg), color, fabricShade());
+    add(ell(0.084, 0, 0.25, -0.01, 0.98, 0.3, 1.07), light, fabricShade());
+    add(box(0.012, 0.012, 0.13, 0, 0.268, -0.01), dark); // vinco do topo
+    add(clothTube([ // faixa com laço lateral
+      { y: 0.182, rx: 0.106, rz: 0.116, cz: -0.01, wr: 0.04 },
+      { y: 0.15, rx: 0.111, rz: 0.121, cz: -0.01, wr: 0.04 },
+    ], seg, 0.003), dark);
+    add(ell(0.026, -0.112, 0.166, -0.01, 0.45, 0.8, 1.15), dark);
+    add(clothTube([ // aba larga levemente ondulada
+      { y: 0.15, rx: 0.111, rz: 0.121, cz: -0.01, wr: 0.25 },
+      { y: 0.132, rx: 0.17, rz: 0.18, cz: -0.01, wr: 0.7 },
+      { y: 0.122, rx: 0.205, rz: 0.215, cz: -0.01, wr: 0.9,
+        yOff: (th) => Math.sin(th * 3) * 0.008 },
+    ], seg), color, fabricShade(0.96));
+    add(clothRim(0.205, 0.215, 0.122, 0.005, -0.01,
+      (th) => Math.sin(th * 3) * 0.008), dark);
+  } else { // gorro de lã canelado
+    add(dome(0.118, 0.122, Math.PI * 0.56), color, fabricShade(0.96));
+    add(clothTube([ // barra dobrada canelada
+      { y: 0.148, rx: 0.112, rz: 0.122, cz: -0.008, wr: 0.9 },
+      { y: 0.104, rx: 0.115, rz: 0.125, cz: -0.008, wr: 0.9 },
+    ], seg, 0.03), dark, fabricShade(0.92));
+    add(ell(0.034, 0, 0.248, -0.01, 1, 0.9, 1), light); // pompom
+  }
+  return pieces;
+}
+
+/** Colete de verdade rente ao torso (v39): corpo curvo seguindo
+ *  peito/cintura/ombros, placas dianteira/traseira segmentadas,
+ *  alças de ombro, faixa lateral, bolsos e fitas. Nv1 leve,
+ *  nv2 com abdômen e bolsos, nv3 pesado com gola e ombreiras. */
+function vestPieces(level: number, gender: Gender, lod: boolean): Piece[] {
+  if (level < 1) return [];
+  const lv = Math.min(3, Math.floor(level));
+  const f = gender === 'f';
+  const seg = lod ? 18 : 30;
+  const base = lv === 1 ? 0x5b6b4a : lv === 2 ? 0x44513a : 0x2e3438;
+  const dark = shade(base, 0.68);
+  const light = shade(base, 1.32);
+  const pieces: Piece[] = [];
+  const add = (bone: string, geo: THREE.BufferGeometry, c: number,
+    shadeFn?: Piece['shadeFn']): void => {
+    pieces.push({ bone, geo, color: c, shadeFn });
+  };
+  // corpo do colete: tubo curvo um pouco maior que a camisa
+  const chestRings: ClothRing[] = f
+    ? [
+      { y: -0.19, rx: 0.168, rz: 0.138, cz: 0.012, wr: 0.2 },
+      { y: -0.1, rx: 0.182, rz: 0.152, cz: 0.018, wr: 0.3 },
+      { y: -0.02, rx: 0.19, rz: 0.16, cz: 0.022, wr: 0.25 },
+      { y: 0.06, rx: 0.188, rz: 0.156, cz: 0.018, wr: 0.2 },
+      { y: 0.125, rx: 0.17, rz: 0.134, cz: 0.01, wr: 0.12 },
+      { y: 0.16, rx: 0.146, rz: 0.116, cz: 0.004, wr: 0.05,
+        yOff: (th) => -0.045 * Math.max(0, Math.sin(th)) ** 1.5 },
+    ]
+    : [
+      { y: -0.2, rx: 0.2, rz: 0.154, cz: -0.004, wr: 0.35 },
+      { y: -0.1, rx: 0.212, rz: 0.161, cz: -0.006, wr: 0.3 },
+      { y: 0.0, rx: 0.218, rz: 0.165, cz: -0.008, wr: 0.22 },
+      { y: 0.08, rx: 0.214, rz: 0.159, cz: -0.008, wr: 0.18 },
+      { y: 0.145, rx: 0.194, rz: 0.144, cz: -0.006, wr: 0.1 },
+      { y: 0.18, rx: 0.154, rz: 0.122, cz: -0.004, wr: 0.05,
+        yOff: (th) => -0.026 * Math.max(0, Math.sin(th)) ** 1.5 },
+    ];
+  add('chest:colete', clothTube(chestRings, seg, 0.006), base, fabricShade(0.95));
+  if (lv >= 2) { // faixa do abdômen até a cintura
+    add('spine:colete', clothTube([
+      { y: -0.19, rx: f ? 0.176 : 0.206, rz: f ? 0.146 : 0.152, cz: -0.004, wr: 0.3 },
+      { y: -0.06, rx: f ? 0.184 : 0.214, rz: f ? 0.152 : 0.158, cz: -0.006, wr: 0.35 },
+      { y: 0.08, rx: f ? 0.192 : 0.22, rz: f ? 0.158 : 0.164, cz: -0.006, wr: 0.25 },
+      { y: 0.18, rx: f ? 0.194 : 0.222, rz: f ? 0.16 : 0.166, cz: -0.006, wr: 0.15 },
+    ], seg, 0.006), base, fabricShade(0.94));
+  }
+  // placas curvas segmentadas frente/costas seguindo a elipse do torso
+  const plateRows = lv === 1 ? [0.02] : lv === 2 ? [0.05, -0.09] : [0.07, -0.05, -0.16];
+  for (const front of [1, -1] as const) {
+    for (const y of plateRows) {
+      for (let i = -2; i <= 2; i++) {
+        const a = i * 0.42;
+        const rx = (f ? 0.19 : 0.218) + 0.006;
+        const rz = (f ? 0.162 : 0.167) + 0.006;
+        add('chest:colete',
+          xform(new THREE.BoxGeometry(0.068, 0.09, 0.018),
+            Math.sin(a) * rx, y, front * Math.cos(a) * rz + (f ? 0.016 : -0.006),
+            front > 0 ? -0.04 : 0.04, front > 0 ? a : Math.PI - a, 0),
+          i % 2 === 0 ? light : base, fabricShade(0.97));
+      }
+    }
+    // fitas horizontais sobre as placas
+    for (const y of plateRows) {
+      for (let i = -2; i <= 2; i++) {
+        const a = i * 0.42;
+        const rx = (f ? 0.196 : 0.224);
+        const rz = (f ? 0.168 : 0.173);
+        add('chest:colete',
+          xform(new THREE.BoxGeometry(0.07, 0.018, 0.012),
+            Math.sin(a) * rx, y + 0.028, front * Math.cos(a) * rz + (f ? 0.016 : -0.006),
+            0, front > 0 ? a : Math.PI - a, 0), dark);
+      }
+    }
+  }
+  // alças de ombro acolchoadas seguindo a curva do ombro
+  for (const s of [-1, 1] as const) {
+    for (let i = 0; i < 5; i++) {
+      const k = i / 4;
+      const z = 0.1 - k * 0.2;
+      const y = (f ? 0.138 : 0.168) + Math.sin(k * Math.PI) * 0.045;
+      add('chest:colete', box(0.07, 0.026, 0.055, (f ? 0.105 : 0.122) * s, y, z,
+        (k - 0.5) * 1.35, 0.05 * s), dark, fabricShade(0.94));
+    }
+    add('chest:colete', box(0.05, 0.04, 0.018, (f ? 0.105 : 0.122) * s,
+      f ? 0.1 : 0.13, 0.118, -0.25), 0x9ca3af); // fivela da alça
+    // faixa lateral de ajuste com fivela
+    add('chest:colete', box(0.016, 0.07, 0.16, (f ? 0.19 : 0.22) * s, -0.12, 0), dark);
+    add('chest:colete', box(0.02, 0.045, 0.06, (f ? 0.198 : 0.228) * s, -0.12, 0.03), 0x9ca3af);
+    if (lv >= 3) { // ombreira arredondada
+      add('chest:colete', ell(0.068, (f ? 0.158 : 0.176) * s, f ? 0.145 : 0.175, 0,
+        1, 0.55, 1.25), base, fabricShade(0.96));
+    }
+  }
+  if (lv >= 2) { // bolsos dianteiros com tampa e fecho
+    for (const s of [-1, 1] as const) {
+      const x = (f ? 0.082 : 0.095) * s;
+      const z = f ? 0.162 : 0.166;
+      add('spine:colete', box(0.11, 0.13, 0.045, x, -0.1, z, -0.05, 0.18 * s), light, fabricShade());
+      add('spine:colete', box(0.115, 0.04, 0.05, x, -0.028, z + 0.002, -0.12, 0.18 * s), dark);
+      add('spine:colete', box(0.03, 0.035, 0.014, x, -0.062, z + 0.028), 0x9ca3af);
+    }
+    add('spine:colete', box(0.035, 0.24, 0.016, 0, -0.08, f ? 0.158 : 0.162), dark); // zíper central
+  }
+  if (lv >= 3) { // gola protetora + aba inferior
+    add('chest:colete', clothTube([
+      { y: 0.155, rx: f ? 0.128 : 0.142, rz: f ? 0.104 : 0.114, cz: -0.002, wr: 0.06 },
+      { y: 0.205, rx: f ? 0.118 : 0.132, rz: f ? 0.096 : 0.106, cz: -0.002, wr: 0.06,
+        yOff: (th) => -0.035 * Math.max(0, Math.sin(th)) ** 1.5 },
+    ], seg, 0.004), dark, fabricShade(0.93));
+    add('hips:colete', box(0.15, 0.13, 0.03, 0, 0.02, f ? 0.145 : 0.152, 0.18), base, fabricShade());
+  }
+  return pieces;
+}
+
 /**
  * Capacete de verdade encaixado na cabeça (feminina/masculino):
  * casco arredondado seguindo o crânio, aba, proteção lateral/traseira
  * conforme o nível e fita no queixo. Nv1 leve, nv2 militar, nv3 pesado
  * com viseira e proteção de bochecha. Sem fantasia.
  */
-function helmetPieces(level: number): Piece[] {
+function helmetPieces(level: number, lod = false): Piece[] {
   if (level < 1) return []; // sem loot = cabeça limpa, cabelo natural
   const lv = Math.min(3, Math.floor(level));
   const shell = lv === 1 ? 0x6b7c5e : lv === 2 ? 0x4b5d3a : 0x2f353b;
   const trim = lv === 3 ? 0x111827 : 0x39442e;
+  const seg = lod ? 18 : 30;
   const pieces: Piece[] = [];
-  const add = (geo: THREE.BufferGeometry, color: number): void => {
-    pieces.push({ bone: 'head', geo, color });
+  const add = (geo: THREE.BufferGeometry, color: number,
+    shadeFn?: Piece['shadeFn']): void => {
+    pieces.push({ bone: 'head:capacete', geo, color, shadeFn });
   };
-  const r = lv === 3 ? 0.138 : lv === 2 ? 0.134 : 0.13;
-  add(xform(new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.46),
-    0, 0.128, -0.004, 0, 0, 0, 0.92, 0.96, 1.04), shell);
-  add(cyl(r * 0.94, r * 0.98, 0.055, 0, 0.132, -0.004, 0, 0, 1.1), shell);
-  add(torus(r * 0.96, 0.011, 0, 0.106, -0.004, Math.PI / 2, 0.94, 1.08), trim);
-  add(box(0.15, 0.014, 0.055, 0, 0.118, 0.145, 0.1), shell);
+  const r = lv === 3 ? 0.136 : lv === 2 ? 0.132 : 0.128;
+  // casco em calota seguindo o crânio (mais longo atrás, testa baixa)
+  add(xform(new THREE.SphereGeometry(r, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    0, 0.124, -0.01, 0.05, 0, 0, 0.93, 0.95, 1.06), shell, fabricShade(0.98));
+  // saia do casco rente à cabeça, descendo atrás e nas laterais
+  add(clothTube([
+    { y: 0.15, rx: r * 0.94, rz: r * 1.05, cz: -0.01, wr: 0.04 },
+    { y: 0.105, rx: r * 0.96, rz: r * 1.08, cz: -0.012, wr: 0.04,
+      yOff: (th) => -0.028 * Math.max(0, -Math.sin(th)) - 0.012 * Math.abs(Math.cos(th)) },
+  ], seg, 0.003), shell, fabricShade(0.96));
+  add(clothRim(r * 0.96, r * 1.08, 0.105, 0.009, -0.012,
+    (th) => -0.028 * Math.max(0, -Math.sin(th)) - 0.012 * Math.abs(Math.cos(th))), trim);
+  // aba frontal curva curta
+  add(xform(new THREE.SphereGeometry(r * 0.98, 20, 8, -Math.PI * 0.4, Math.PI * 0.8, Math.PI * 0.36, Math.PI * 0.16),
+    0, 0.118, 0.012, 0.3, 0, 0, 0.94, 0.5, 1.35), shell, fabricShade(0.95));
+  // nervura central + respiros laterais
+  add(box(0.028, 0.016, 0.17, 0, 0.124 + r * 0.93, -0.012, 0.05), trim);
   for (const s of [-1, 1] as const) {
-    add(cap(0.009, 0.11, 0.098 * s, 0.015, 0.025, 0.12, 0.1 * s), DARK);
-    if (lv >= 2) add(box(0.018, 0.085, 0.11, 0.122 * s, 0.075, -0.01), shell);
-    if (lv >= 3) add(box(0.016, 0.07, 0.075, 0.112 * s, 0.005, 0.045), trim);
+    for (let i = 0; i < 3; i++) {
+      add(box(0.01, 0.008, 0.032, (r * 0.9) * s, 0.19 - i * 0.022, 0.045 - i * 0.045, 0, 0.2 * s), trim);
+    }
+    // trilho lateral + proteção de orelha arredondada
+    add(box(0.016, 0.026, 0.13, (r * 0.97) * s, 0.132, -0.01), trim);
+    if (lv >= 2) {
+      add(ell(0.052, (r * 0.94) * s, 0.062, -0.008, 0.32, 1.05, 1.15), shell, fabricShade(0.96));
+    }
+    if (lv >= 3) { // proteção de bochecha curva
+      add(ell(0.05, (r * 0.88) * s, -0.005, 0.042, 0.3, 1.0, 0.95), trim, fabricShade(0.95));
+    }
+    // fita do queixo com fivela
+    add(cap(0.008, 0.1, 0.092 * s, 0.012, 0.028, 0.14, 0.12 * s), DARK);
+    add(box(0.02, 0.026, 0.012, 0.1 * s, 0.062, 0.032), 0x9ca3af);
   }
-  add(box(0.07, 0.018, 0.03, 0, -0.045, 0.075), DARK);
-  if (lv >= 2) {
-    add(box(0.16, 0.09, 0.018, 0, 0.055, -0.132), shell);
-    add(box(0.045, 0.02, 0.07, 0, 0.252, 0.01), trim);
+  add(box(0.072, 0.016, 0.034, 0, -0.042, 0.072, 0.15), DARK); // queixeira
+  if (lv >= 2) { // proteção de nuca curva + suporte frontal
+    add(clothTube([
+      { y: 0.1, rx: r * 0.9, rz: r * 1.02, cz: -0.016, wr: 0.03 },
+      { y: 0.035, rx: r * 0.86, rz: r * 0.98, cz: -0.02, wr: 0.03,
+        yOff: (th) => 0.075 * Math.max(0, Math.sin(th)) },
+    ], seg, 0.003), shell, fabricShade(0.94));
+    add(box(0.05, 0.035, 0.03, 0, 0.185, r * 1.02, -0.15), trim);
   }
   if (lv >= 3) {
-    // viseira RETA e fina levantada (não bolha no rosto)
-    add(box(0.17, 0.055, 0.012, 0, 0.165, 0.128, -0.22), 0x0b1220);
-    add(box(0.19, 0.018, 0.03, 0, 0.198, 0.112, -0.22), trim);
+    // viseira RETA e fina levantada (não bolha no rosto) + dobradiças
+    add(box(0.16, 0.04, 0.01, 0, 0.19, 0.118, -0.3), 0x0b1220);
+    add(box(0.18, 0.016, 0.026, 0, 0.218, 0.102, -0.3), trim);
+    for (const s of [-1, 1] as const) {
+      add(cyl(0.014, 0.014, 0.02, 0.098 * s, 0.158, 0.1, 0, Math.PI / 2), trim);
+    }
   }
   return pieces;
 }
@@ -659,6 +889,7 @@ export function createHumanFigure(
   let wardrobe: WardrobeState = opts.wardrobe ?? DEFAULT_WARDROBE;
   let backpack = opts.backpack ?? null;
   let helmetLevel = opts.helmetLevel ?? 0;
+  let vestLevel = opts.vestLevel ?? 0;
   const lod = Boolean(opts.lod);
   let garmentMeshes: THREE.Mesh[] = [];
   let action: { name: KayKitAction; start: number; until: number } | null = null;
@@ -695,7 +926,9 @@ export function createHumanFigure(
     const pieces = [
       ...outfitPieces(gender, outfit, lod, outfitEquipped, wardrobe),
       ...backpackPieces(backpack),
-      ...helmetPieces(helmetLevel),
+      ...(helmetLevel > 0 ? [] : hatPieces(wardrobe, lod)),
+      ...helmetPieces(helmetLevel, lod),
+      ...vestPieces(opts.zombieKind ? 0 : vestLevel, gender, lod),
     ];
     if (opts.zombieKind) {
       const eyeColor = opts.zombieKind === 'chefao' ? 0xff2222 : 0xd9f99d;
@@ -1009,6 +1242,7 @@ export function createHumanFigure(
     setWardrobe(next: WardrobeState): void { wardrobe = next; rebuildGarments(); },
     setBackpack(next: BackpackDef | null): void { backpack = next; rebuildGarments(); },
     setHelmet(level: number): void { helmetLevel = level; rebuildGarments(); },
+    setVest(level: number): void { vestLevel = level; rebuildGarments(); },
     handAnchor(side: 'L' | 'R'): THREE.Vector3 | null {
       const hand = bones.get(side === 'R' ? 'handR' : 'handL');
       if (!hand) return null;
