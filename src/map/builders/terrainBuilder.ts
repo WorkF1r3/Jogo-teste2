@@ -6,7 +6,7 @@ import {
   WORLD_HALF_SIZE,
   getBaseTerrainHeight,
   getRoadInfo,
-  getRoadRoundabouts,
+  getRoadJunctions,
   getRoadSurfaceHeight,
   getTerrainHeight,
   getTerrainNormal,
@@ -435,7 +435,8 @@ export function buildTerrainAndOcean(
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // 2. v48: ESTRADAS NIVELADAS + ROTATÓRIAS + FAIXAS DE PEDESTRE.
+  // 2. v50: ESTRADAS NIVELADAS, CRUZAMENTOS DE ASFALTO CONTÍNUO
+  // (rotatórias removidas a pedido do Erick) + FAIXAS DE PEDESTRE.
   // Visual e apoio físico leem o MESMO campo de altura (terrain.ts):
   // nada de placa de asfalto sobreposta cortando o personagem no meio,
   // como nos prints do Erick perto de Peak/Mercado.
@@ -463,7 +464,6 @@ export function buildTerrainAndOcean(
   });
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, roughness: 0.92 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, roughness: 0.85 });
-  const islandGrassMat = new THREE.MeshStandardMaterial({ color: 0x4d8a3d, roughness: 0.95 });
   const paintWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf2f0e6, roughness: 0.72,
     polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
@@ -472,16 +472,12 @@ export function buildTerrainAndOcean(
     color: 0xeab32e, roughness: 0.72,
     polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
   });
-  const signBlueMat = new THREE.MeshStandardMaterial({ color: 0x1457a8, roughness: 0.45, metalness: 0.25 });
-  const signRedMat = new THREE.MeshStandardMaterial({ color: 0xb3271e, roughness: 0.5, metalness: 0.2 });
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b434b, roughness: 0.48, metalness: 0.7 });
-  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xe8b93c, roughness: 0.8 });
 
   const roadGroup = new THREE.Group();
-  roadGroup.name = 'AsphaltRoadsRoundabouts';
+  roadGroup.name = 'AsphaltRoadsJunctions';
   const nodeMap = new Map(ROAD_NODES.map((n) => [n.id, n]));
-  const roundabouts = getRoadRoundabouts();
-  const roundaboutById = new Map(roundabouts.map((r) => [r.id, r]));
+  const junctions = getRoadJunctions();
+  const junctionById = new Map(junctions.map((j) => [j.id, j]));
   const nodeDegrees = new Map<string, number>();
   for (const seg of ROAD_SEGMENTS) {
     if (seg.from) nodeDegrees.set(seg.from, (nodeDegrees.get(seg.from) ?? 0) + 1);
@@ -523,25 +519,6 @@ export function buildTerrainAndOcean(
     }
   };
 
-  // Placa de preferência (triângulo) na entrada da rotatória.
-  const addYieldSign = (x: number, z: number, yaw: number): void => {
-    const baseY = getTerrainHeight(x, z);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.3, 7), poleMat);
-    pole.position.set(x, baseY + 1.15, z);
-    roadGroup.add(pole);
-    const tri = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 3), signRedMat);
-    tri.rotation.order = 'YXZ';
-    tri.rotation.y = yaw;
-    tri.rotation.x = Math.PI / 2;
-    tri.rotation.z = Math.PI;
-    tri.position.set(x, baseY + 2.35, z);
-    roadGroup.add(tri);
-    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.075, 3), paintWhiteMat);
-    inner.rotation.copy(tri.rotation);
-    inner.position.copy(tri.position);
-    roadGroup.add(inner);
-  };
-
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt || seg.isBridge) continue; // ponte desenha o próprio tabuleiro
     const rawDx = seg.x2 - seg.x1;
@@ -552,14 +529,14 @@ export function buildTerrainAndOcean(
     const dirZ = rawDz / rawLen;
     const perpX = -dirZ;
     const perpZ = dirX;
-    const fromRound = seg.from ? roundaboutById.get(seg.from) : undefined;
-    const toRound = seg.to ? roundaboutById.get(seg.to) : undefined;
+    const fromJunction = seg.from ? junctionById.get(seg.from) : undefined;
+    const toJunction = seg.to ? junctionById.get(seg.to) : undefined;
     const fromNode = seg.from ? nodeMap.get(seg.from) : undefined;
     const toNode = seg.to ? nodeMap.get(seg.to) : undefined;
-    const trimStart = fromRound ? fromRound.outerRadius - 0.35
-      : fromNode && (nodeDegrees.get(fromNode.id) ?? 0) >= 2 ? (fromNode.padRadius ?? 6.2) * 0.5 : 0;
-    const trimEnd = toRound ? toRound.outerRadius - 0.35
-      : toNode && (nodeDegrees.get(toNode.id) ?? 0) >= 2 ? (toNode.padRadius ?? 6.2) * 0.5 : 0;
+    // A rua entra até dentro do disco do cruzamento: a sobreposição fica
+    // escondida sob o disco (renderOrder maior) e a curva fica contínua.
+    const trimStart = fromJunction ? fromJunction.radius * 0.42 : 0;
+    const trimEnd = toJunction ? toJunction.radius * 0.42 : 0;
     if (rawLen - trimStart - trimEnd < 2.0) continue;
     const sx1 = seg.x1 + dirX * trimStart;
     const sz1 = seg.z1 + dirZ * trimStart;
@@ -640,136 +617,76 @@ export function buildTerrainAndOcean(
       }
     }
 
-    // Faixas de pedestre nas bocas de cruzamento/rotatória (cidade).
-    if (fromRound) {
-      const d = fromRound.outerRadius + 2.6;
-      addCrosswalk(seg.x1 + dirX * d, seg.z1 + dirZ * d, dirX, dirZ, hw);
-      addYieldSign(seg.x1 + dirX * (fromRound.outerRadius + 0.7) + perpX * (hw + 0.9),
-        seg.z1 + dirZ * (fromRound.outerRadius + 0.7) + perpZ * (hw + 0.9),
-        Math.atan2(-dirX, -dirZ));
-    } else if (fromNode && (nodeDegrees.get(fromNode.id) ?? 0) >= 2) {
-      const d = (fromNode.padRadius ?? 6.2) * 0.62 + 2.2;
+    // Faixas de pedestre nas bocas dos cruzamentos (cidade): zebra logo
+    // fora do disco de asfalto, onde a rua encontra o cruzamento.
+    if (fromJunction && fromJunction.degree >= 3) {
+      const d = fromJunction.radius + 2.4;
       addCrosswalk(seg.x1 + dirX * d, seg.z1 + dirZ * d, dirX, dirZ, hw);
     }
-    if (toRound) {
-      const d = toRound.outerRadius + 2.6;
-      addCrosswalk(seg.x2 - dirX * d, seg.z2 - dirZ * d, dirX, dirZ, hw);
-      addYieldSign(seg.x2 - dirX * (toRound.outerRadius + 0.7) - perpX * (hw + 0.9),
-        seg.z2 - dirZ * (toRound.outerRadius + 0.7) - perpZ * (hw + 0.9),
-        Math.atan2(dirX, dirZ));
-    } else if (toNode && (nodeDegrees.get(toNode.id) ?? 0) >= 2) {
-      const d = (toNode.padRadius ?? 6.2) * 0.62 + 2.2;
+    if (toJunction && toJunction.degree >= 3) {
+      const d = toJunction.radius + 2.4;
       addCrosswalk(seg.x2 - dirX * d, seg.z2 - dirZ * d, dirX, dirZ, hw);
     }
   }
 
-  // Rotatórias: anel de asfalto plano na altura única do nó, ilha
-  // central com meio-fio/grama/flores, faixa circular tracejada e
-  // placa azul de rotatória no centro.
-  for (const roundabout of roundabouts) {
-    const radial = 44;
-    const ringPos: number[] = [];
-    const ringUv: number[] = [];
-    const ringIdx: number[] = [];
-    const inner = roundabout.islandRadius + 0.12;
+  // Cruzamentos de asfalto contínuo (v50, sem rotatória): disco em
+  // anéis concêntricos lendo o campo único de altura — a borda curva
+  // suave entre as bocas das ruas, sem ilha, sem placa, sem degrau.
+  // A última faixa é a saia que desce até a grama nivelada.
+  for (const junction of junctions) {
+    if (junction.elevation < WATER_LEVEL + 0.6) continue;
+    const radial = 56;
+    const ringFrac = [0, 0.34, 0.62, 0.84, 1, 1.14];
+    const pos: number[] = []; const uv: number[] = []; const idx: number[] = [];
     for (let i = 0; i <= radial; i++) {
       const a = (i / radial) * Math.PI * 2;
       const cos = Math.cos(a); const sin = Math.sin(a);
-      for (const radius of [inner, (inner + roundabout.outerRadius) / 2, roundabout.outerRadius + 1.4]) {
-        const x = roundabout.x + cos * radius;
-        const z = roundabout.z + sin * radius;
-        ringPos.push(x, surfaceY(x, z), z);
-        ringUv.push((cos * radius) / 9 + 0.5, (sin * radius) / 9 + 0.5);
+      for (const frac of ringFrac) {
+        const radius = junction.radius * frac;
+        const x = junction.x + cos * radius;
+        const z = junction.z + sin * radius;
+        const y = frac <= 1 ? surfaceY(x, z) : getTerrainHeight(x, z) + 0.035;
+        pos.push(x, y, z);
+        uv.push(x / 9, z / 9);
       }
       if (i < radial) {
-        const i0 = i * 3;
-        for (let k = 0; k < 2; k++) {
-          ringIdx.push(i0 + k, i0 + k + 1, i0 + k + 3, i0 + k + 1, i0 + k + 4, i0 + k + 3);
+        const i0 = i * ringFrac.length;
+        for (let k = 0; k < ringFrac.length - 1; k++) {
+          idx.push(i0 + k, i0 + k + 1, i0 + k + ringFrac.length,
+            i0 + k + 1, i0 + k + ringFrac.length + 1, i0 + k + ringFrac.length);
         }
       }
     }
-    const ringGeo = new THREE.BufferGeometry();
-    ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(ringPos, 3));
-    ringGeo.setAttribute('uv', new THREE.Float32BufferAttribute(ringUv, 2));
-    ringGeo.setIndex(ringIdx);
-    ringGeo.computeVertexNormals();
-    const ring = new THREE.Mesh(ringGeo, roadPadMat);
-    ring.receiveShadow = true;
-    ring.renderOrder = 2;
-    roadGroup.add(ring);
-
-    // ilha central: meio-fio de concreto + grama + flores
-    const island = new THREE.Mesh(
-      new THREE.CylinderGeometry(roundabout.islandRadius, roundabout.islandRadius + 0.22, 0.3, 36),
-      curbMat,
-    );
-    island.position.set(roundabout.x, roundabout.elevation + 0.13, roundabout.z);
-    island.receiveShadow = true;
-    roadGroup.add(island);
-    const islandTop = new THREE.Mesh(
-      new THREE.CircleGeometry(roundabout.islandRadius - 0.18, 36), islandGrassMat,
-    );
-    islandTop.rotation.x = -Math.PI / 2;
-    islandTop.position.set(roundabout.x, roundabout.elevation + 0.285, roundabout.z);
-    islandTop.receiveShadow = true;
-    roadGroup.add(islandTop);
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + roundabout.x * 0.01;
-      const r = roundabout.islandRadius * (0.45 + (i % 3) * 0.18);
-      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.16, 7, 5), flowerMat);
-      flower.position.set(roundabout.x + Math.cos(a) * r, roundabout.elevation + 0.42,
-        roundabout.z + Math.sin(a) * r);
-      roadGroup.add(flower);
-    }
-    // faixa circular tracejada da pista da rotatória
-    const laneRadius = (inner + roundabout.outerRadius) / 2;
-    for (let i = 0; i < 28; i++) {
-      if (i % 2 === 1) continue;
-      const a = (i / 28) * Math.PI * 2;
-      const x = roundabout.x + Math.cos(a) * laneRadius;
-      const z = roundabout.z + Math.sin(a) * laneRadius;
-      addBox(paintWhiteMat, 0.18, 0.035, 1.15, x, surfaceY(x, z) + 0.025, z,
-        Math.atan2(-Math.sin(a), Math.cos(a)));
-    }
-    // placa central azul de rotatória
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 2.6, 8), poleMat);
-    pole.position.set(roundabout.x, roundabout.elevation + 1.55, roundabout.z);
-    pole.castShadow = true;
-    roadGroup.add(pole);
-    const sign = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.07, 28), signBlueMat);
-    sign.rotation.x = Math.PI / 2;
-    sign.position.set(roundabout.x, roundabout.elevation + 2.95, roundabout.z);
-    roadGroup.add(sign);
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      addBox(paintWhiteMat, 0.34, 0.13, 0.05,
-        roundabout.x + Math.cos(a) * 0.3, roundabout.elevation + 2.95 + Math.sin(a) * 0.3,
-        roundabout.z + 0.055, 0, 0);
-    }
-  }
-
-  // Cruzamentos simples (curva de 2 ruas): disco plano no campo único,
-  // sem a antiga placa domada por vértice que criava degrau.
-  for (const node of ROAD_NODES) {
-    const degree = nodeDegrees.get(node.id) ?? 0;
-    if (degree !== 2 || roundaboutById.has(node.id)) continue;
-    const hCenter = getTerrainHeight(node.x, node.z);
-    if (hCenter < WATER_LEVEL + 0.6) continue;
-    const radius = (node.padRadius ?? 6.2) * 0.78;
-    const discGeo = new THREE.CircleGeometry(radius, 30);
-    discGeo.rotateX(-Math.PI / 2);
-    const pAttr = discGeo.attributes.position as THREE.BufferAttribute;
-    for (let k = 0; k < pAttr.count; k++) {
-      const vx = node.x + pAttr.getX(k);
-      const vz = node.z + pAttr.getZ(k);
-      pAttr.setY(k, surfaceY(vx, vz));
-    }
+    const discGeo = new THREE.BufferGeometry();
+    discGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    discGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    discGeo.setIndex(idx);
     discGeo.computeVertexNormals();
-    const padMesh = new THREE.Mesh(discGeo, roadPadMat);
-    padMesh.position.set(node.x, 0, node.z);
-    padMesh.receiveShadow = true;
-    padMesh.renderOrder = 2;
-    roadGroup.add(padMesh);
+    const disc = new THREE.Mesh(discGeo, roadPadMat);
+    disc.receiveShadow = true;
+    disc.renderOrder = 2;
+    roadGroup.add(disc);
+    // Meio-fio pintado acompanhando a curva do cruzamento (só onde não
+    // há boca de rua): arco amarelo fino na borda do asfalto.
+    const mouthAngles: number[] = [];
+    for (const seg of ROAD_SEGMENTS) {
+      if (seg.from === junction.id) mouthAngles.push(Math.atan2(seg.z2 - seg.z1, seg.x2 - seg.x1));
+      if (seg.to === junction.id) mouthAngles.push(Math.atan2(seg.z1 - seg.z2, seg.x1 - seg.x2));
+    }
+    const arcSegs = 64;
+    for (let i = 0; i < arcSegs; i++) {
+      const a = (i / arcSegs) * Math.PI * 2;
+      const nearMouth = mouthAngles.some((m) => {
+        let d = Math.abs(a - m) % (Math.PI * 2);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        return d < 0.62;
+      });
+      if (nearMouth) continue;
+      const x = junction.x + Math.cos(a) * (junction.radius - 0.35);
+      const z = junction.z + Math.sin(a) * (junction.radius - 0.35);
+      addBox(paintYellowMat, 0.22, 0.035, (2 * Math.PI * junction.radius) / arcSegs + 0.06,
+        x, surfaceY(x, z) + 0.025, z, Math.atan2(-Math.sin(a), Math.cos(a)));
+    }
   }
 
   mergeStaticGroupMeshes(roadGroup, undefined, 160);

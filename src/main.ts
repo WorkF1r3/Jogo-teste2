@@ -19,7 +19,7 @@ import {
   type MapBounds,
 } from './minimapLogic';
 import {
-  getTerrainHeight, getRoadRoundabouts, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
+  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
 } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
 // jogador abre a tela Online. Se o aparelho não suportar, o jogo offline
@@ -51,7 +51,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v49.0 · Base Aérea Águia do Sul + Caça Pilotável';
+const VERSION = 'v50.0 · Hangar Arredondado + Sem Rotatória';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -4645,14 +4645,11 @@ function drawBigMap(s: MatchSnapshot): void {
         octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX);
         octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
       }
-      // v48: rotatórias no mapa grande (anel + ilha central)
-      for (const roundabout of getRoadRoundabouts()) {
+      // v50: cruzamentos de asfalto contínuo no mapa grande (sem ilha)
+      for (const junction of getRoadJunctions()) {
+        if (junction.degree < 3) continue;
         octx.fillStyle = 'rgba(52,58,66,.98)';
-        octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.outerRadius * scaleX, 0, Math.PI * 2); octx.fill();
-        octx.strokeStyle = 'rgba(250,204,21,.85)'; octx.lineWidth = 1.6;
-        octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.outerRadius * scaleX, 0, Math.PI * 2); octx.stroke();
-        octx.fillStyle = '#5d9c4a';
-        octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.islandRadius * scaleX, 0, Math.PI * 2); octx.fill();
+        octx.beginPath(); octx.arc(px(junction.x), pz(junction.z), junction.radius * scaleX, 0, Math.PI * 2); octx.fill();
       }
       // telhados/estruturas amarelo/areia também no mapa grande (v44):
       // vermelho só para tiro inimigo/dano, nunca na base do mapa
@@ -4804,14 +4801,11 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale);
     octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
   }
-  // v48: rotatórias no minimapa local (anel + ilha central)
-  for (const roundabout of getRoadRoundabouts()) {
+  // v50: cruzamentos de asfalto contínuo no minimapa local (sem ilha)
+  for (const junction of getRoadJunctions()) {
+    if (junction.degree < 3) continue;
     octx.fillStyle = 'rgba(52,58,66,.98)';
-    octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.outerRadius * fit.scale, 0, Math.PI * 2); octx.fill();
-    octx.strokeStyle = 'rgba(250,204,21,.85)'; octx.lineWidth = 1.4;
-    octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.outerRadius * fit.scale, 0, Math.PI * 2); octx.stroke();
-    octx.fillStyle = '#5d9c4a';
-    octx.beginPath(); octx.arc(px(roundabout.x), pz(roundabout.z), roundabout.islandRadius * fit.scale, 0, Math.PI * 2); octx.fill();
+    octx.beginPath(); octx.arc(px(junction.x), pz(junction.z), junction.radius * fit.scale, 0, Math.PI * 2); octx.fill();
   }
   // telhados das construções (vista de cima de verdade)
   for (const st of STRUCTURES) {

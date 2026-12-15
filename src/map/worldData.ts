@@ -18,7 +18,6 @@ import {
   getSurfaceType,
   getTerrainHeight,
   getRoadInfo,
-  getRoadRoundabouts,
   getRoadSurfaceHeight,
 } from './terrain.ts';
 import type {
@@ -1079,22 +1078,7 @@ export function buildWorldColliders(
     }
   }
 
-  // v48: ilha central das rotatórias sólida p/ carro; a pé dá p/ subir
-  // (maxY = topo da ilha, apoio em sampleSupportHeight).
-  for (const roundabout of getRoadRoundabouts()) {
-    cylinders.push({
-      x: roundabout.x, z: roundabout.z,
-      radius: Math.max(0.6, roundabout.islandRadius - 0.08),
-      minY: roundabout.elevation - 0.6,
-      maxY: roundabout.elevation + 0.3,
-      tag: `rotatoria-${roundabout.id}`,
-    });
-    cylinders.push({
-      x: roundabout.x, z: roundabout.z, radius: 0.2,
-      minY: roundabout.elevation, maxY: roundabout.elevation + 3.1,
-      tag: `rotatoria-placa-${roundabout.id}`,
-    });
-  }
+  // v50: cruzamentos sem ilha de rotatória — centro livre p/ carro e a pé.
 
   // v30: colisores do parque (só Bermuda)
   if (ACTIVE_MAP_ID === 'bermuda') { addParkColliders(walls, cylinders, slabs, ramps); addAirportColliders(walls, cylinders, slabs); }
@@ -1827,15 +1811,6 @@ export function sampleSupportHeight(
     const roadY = getRoadSurfaceHeight(x, z) ?? bestY + 0.12 * road.edgeBlend;
     if (roadY <= currentY + maxStepUp && roadY > bestY) {
       bestY = roadY; bestSurface = road.isDirt ? 'sand' : 'road'; bestLabel = 'Estrada';
-    }
-  }
-  for (const roundabout of getRoadRoundabouts()) {
-    if (Math.hypot(x - roundabout.x, z - roundabout.z) <= roundabout.islandRadius) {
-      const islandY = roundabout.elevation + 0.3;
-      if (islandY <= currentY + maxStepUp && islandY > bestY) {
-        bestY = islandY; bestSurface = 'grass'; bestLabel = 'Rotatória'; onStructure = true;
-      }
-      break;
     }
   }
   const bridgeY = getBridgeDeckHeightAt(x, z);

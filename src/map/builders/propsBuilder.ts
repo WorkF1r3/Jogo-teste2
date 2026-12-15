@@ -13,7 +13,7 @@ import {
   WATER_LEVEL,
   distToSegmentSq,
   getRoadInfo,
-  getRoadRoundabouts,
+  getRoadJunctions,
   getTerrainHeight,
   getTerrainNormal,
 } from '../terrain';
@@ -208,9 +208,9 @@ export function buildEnvironmentProps(
       const padR = (node.padRadius ?? 6.2) + (allowRoadShoulder ? 1.5 : 5.2);
       if (Math.hypot(x - node.x, z - node.z) < padR) return false;
     }
-    // v48: nada nasce dentro da rotatória/faixa de pedestre
-    for (const roundabout of getRoadRoundabouts()) {
-      if (Math.hypot(x - roundabout.x, z - roundabout.z) < roundabout.outerRadius + 4.5) return false;
+    // v50: nada nasce dentro do cruzamento/faixa de pedestre
+    for (const junction of getRoadJunctions()) {
+      if (junction.degree >= 3 && Math.hypot(x - junction.x, z - junction.z) < junction.radius + 4.5) return false;
     }
     for (const b of RENAN_BRIDGES) {
       const dSq = distToSegmentSq(x, z, b.x1, b.z1, b.x2, b.z2);

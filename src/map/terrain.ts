@@ -460,6 +460,10 @@ export function distToSegmentSq(
   return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
 }
 
+export interface RoadJunction {
+  id: string; x: number; z: number; radius: number; elevation: number; degree: number;
+}
+/** @deprecated v50: rotatórias removidas a pedido do Erick. */
 export interface RoadRoundabout {
   id: string;
   x: number;
@@ -479,7 +483,7 @@ interface RoadProfile {
 }
 interface RoadProfileCache {
   profiles: RoadProfile[];
-  roundabouts: RoadRoundabout[];
+  junctions: RoadJunction[];
   nodeElevation: Map<string, number>;
 }
 
@@ -498,7 +502,7 @@ function buildRoadProfiles(): RoadProfileCache {
   const nodeElevation = new Map<string, number>();
   for (const node of ROAD_NODES) {
     // Altura única do cruzamento: média do terreno cru ao redor do nó.
-    // É esta altura que a rotatória, as bocas das ruas, o asfalto visual
+    // É esta altura que o cruzamento, as bocas das ruas, o asfalto visual
     // e o apoio físico compartilham — sem placa sobreposta em outro nível.
     let sum = 0; let weight = 0;
     for (let ring = 0; ring <= 2; ring++) {
@@ -515,17 +519,18 @@ function buildRoadProfiles(): RoadProfileCache {
     nodeElevation.set(node.id, weight > 0 ? sum / weight : getBaseTerrainHeight(node.x, node.z));
   }
 
-  const roundabouts: RoadRoundabout[] = [];
+  // v50: cruzamentos de asfalto contínuo (sem ilha de rotatória).
+  // O nó só guarda raio/altura única p/ nivelar as bocas das ruas.
+  const junctions: RoadJunction[] = [];
   for (const node of ROAD_NODES) {
     const degree = degrees.get(node.id) ?? 0;
-    if (degree < 3) continue;
+    if (degree < 2) continue;
     const maxHalf = Math.max(...ROAD_SEGMENTS
       .filter((seg) => seg.from === node.id || seg.to === node.id)
       .map((seg) => seg.halfWidth));
-    const outerRadius = Math.min(10.4, Math.max(8.4, maxHalf + 4.9));
-    roundabouts.push({
-      id: node.id, x: node.x, z: node.z, outerRadius,
-      islandRadius: Math.max(3.1, outerRadius - 5.7),
+    junctions.push({
+      id: node.id, x: node.x, z: node.z,
+      radius: degree >= 3 ? Math.min(10.6, Math.max(8.6, maxHalf + 5.1)) : Math.max(6.4, maxHalf + 2.6),
       elevation: nodeElevation.get(node.id) ?? getBaseTerrainHeight(node.x, node.z),
       degree,
     });
@@ -570,7 +575,7 @@ function buildRoadProfiles(): RoadProfileCache {
       });
     }
     // Pontas presas à altura única do nó: todas as ruas chegam no mesmo
-    // nível ao cruzamento/rotatória.
+    // nível ao cruzamento.
     const startY = seg.from ? nodeElevation.get(seg.from) : undefined;
     const endY = seg.to ? nodeElevation.get(seg.to) : undefined;
     heights = heights.map((h, i) => {
@@ -587,13 +592,15 @@ function buildRoadProfiles(): RoadProfileCache {
       minZ: Math.min(seg.z1, seg.z2) - pad, maxZ: Math.max(seg.z1, seg.z2) + pad,
     });
   }
-  roadProfileCache = { profiles, roundabouts, nodeElevation };
+  roadProfileCache = { profiles, junctions, nodeElevation };
   return roadProfileCache;
 }
 
-export function getRoadRoundabouts(): RoadRoundabout[] {
-  return buildRoadProfiles().roundabouts;
+export function getRoadJunctions(): RoadJunction[] {
+  return buildRoadProfiles().junctions;
 }
+/** v50: sem rotatórias — lista vazia p/ colisão/minimapa antigos. */
+export function getRoadRoundabouts(): RoadRoundabout[] { return []; }
 export function getRoadNodeElevation(id: string): number | null {
   return buildRoadProfiles().nodeElevation.get(id) ?? null;
 }
@@ -615,7 +622,7 @@ function profileHeightAt(profile: RoadProfile, distance: number): number {
  * própria placa com média local e o apoio escolhia só o trecho mais perto:
  * nos cruzamentos/curvas uma placa ficava sobre a outra e cortava o
  * personagem no meio. Agora visual, terreno nivelado e apoio leem o
- * mesmo campo contínuo, com rotatória de altura única nos cruzamentos.
+ * mesmo campo contínuo, com cruzamento de altura única.
  */
 export function getRoadGradeInfo(x: number, z: number): { height: number; weight: number; onRoad: boolean } | null {
   const cache = buildRoadProfiles();
@@ -639,19 +646,20 @@ export function getRoadGradeInfo(x: number, z: number): { height: number; weight
     maxWeight = Math.max(maxWeight, w);
     if (lateral <= seg.halfWidth) onRoad = true;
   }
-  for (const roundabout of cache.roundabouts) {
-    const dist = Math.hypot(x - roundabout.x, z - roundabout.z);
-    const shoulder = roundabout.outerRadius + 12;
+  for (const junction of cache.junctions) {
+    const dist = Math.hypot(x - junction.x, z - junction.z);
+    const shoulder = junction.radius + 12;
     if (dist > shoulder) continue;
-    const w = dist <= roundabout.outerRadius
-      ? 1 : 1 - smoothstep(roundabout.outerRadius, shoulder, dist);
+    const w = dist <= junction.radius
+      ? 1 : 1 - smoothstep(junction.radius, shoulder, dist);
     if (w <= 0) continue;
-    // Peso reforçado: dentro da rotatória manda a altura única dela.
+    // Peso reforçado: no cruzamento manda a altura única do nó, então
+    // todas as bocas de rua chegam niveladas ao asfalto contínuo.
     const strong = w * 2.4;
-    weighted += roundabout.elevation * strong * strong;
+    weighted += junction.elevation * strong * strong;
     weightSum += strong * strong;
     maxWeight = Math.max(maxWeight, w);
-    if (dist <= roundabout.outerRadius) onRoad = true;
+    if (dist <= junction.radius) onRoad = true;
   }
   if (weightSum <= 0 || maxWeight <= 0) return null;
   return { height: weighted / weightSum, weight: maxWeight, onRoad };

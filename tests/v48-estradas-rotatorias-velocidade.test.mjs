@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   ROAD_SEGMENTS, getBaseTerrainHeight, getBridgeDeckHeightAt,
-  getRoadRoundabouts, getRoadSurfaceHeight, getTerrainHeight,
+  getRoadJunctions, getRoadRoundabouts, getRoadSurfaceHeight, getTerrainHeight,
 } from '../src/map/terrain.ts';
 import {
   SPRINT_SPEED, SWIM_SPRINT_SPEED, WALK_SPEED, createVehicleStates,
@@ -17,25 +17,24 @@ import { groundMoveSpeed, normalizeMoveInput } from '../src/movement.ts';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v48 rotatórias em todos os cruzamentos de 3+ ruas, incl. Peak/Bima', () => {
-  const roundabouts = getRoadRoundabouts();
-  assert.ok(roundabouts.length >= 24, `${roundabouts.length} rotatórias`);
+test('v50 sem rotatórias: cruzamentos de asfalto contínuo 3+ ruas', () => {
+  assert.equal(getRoadRoundabouts().length, 0, 'nenhuma rotatória');
+  const junctions = getRoadJunctions().filter((j) => j.degree >= 3);
+  assert.ok(junctions.length >= 24, `${junctions.length} cruzamentos`);
   for (const id of ['peak', 'bimaCross', 'bimaNorth', 'capeTownSouth', 'bridgeNorth']) {
-    const r = roundabouts.find((x) => x.id === id);
-    assert.ok(r, `rotatória ${id}`);
-    assert.ok(r.degree >= 3 && r.outerRadius >= 8.4 && r.islandRadius >= 3.1);
-    assert.ok(r.outerRadius - r.islandRadius >= 5.2, `${id}: pista larga p/ carro contornar`);
+    const j = junctions.find((x) => x.id === id);
+    assert.ok(j, `cruzamento ${id}`);
+    assert.ok(j.radius >= 8.6, `${id}: disco largo p/ curva suave`);
   }
-  // Nenhuma ilha de rotatória embaixo de rampa de ponte (laje sobre pista).
-  for (const r of roundabouts) {
+  for (const j of junctions) {
     for (let a = 0; a < Math.PI * 2; a += 0.2) {
-      for (let rad = r.islandRadius + 0.4; rad < r.outerRadius; rad += 0.5) {
-        const x = r.x + Math.cos(a) * rad;
-        const z = r.z + Math.sin(a) * rad;
+      for (let rad = 0.5; rad < j.radius; rad += 0.5) {
+        const x = j.x + Math.cos(a) * rad;
+        const z = j.z + Math.sin(a) * rad;
         const deck = getBridgeDeckHeightAt(x, z);
         if (deck !== null) {
           assert.ok(Math.abs(deck - getRoadSurfaceHeight(x, z)) <= 0.05,
-            `${r.id}: tabuleiro de ponte sobre a rotatória`);
+            `${j.id}: tabuleiro de ponte sobre o cruzamento`);
         }
       }
     }
@@ -63,14 +62,14 @@ test('v48 asfalto visual = terreno nivelado: sem laje flutuante nem degrau', () 
   assert.ok(maxStep <= 0.24, `maior variação ${maxStep.toFixed(3)}m em 1m (rampa, não degrau)`);
 });
 
-test('v48 apoio físico = asfalto visual nas rotatórias e transição grama suave', () => {
+test('v50 apoio físico = asfalto visual nos cruzamentos e transição grama suave', () => {
   const bp = generateWorldBlueprint();
   let maxSupportDiff = 0;
   let maxRoundJump = 0;
-  for (const r of getRoadRoundabouts()) {
+  for (const r of getRoadJunctions().filter((j) => j.degree >= 3)) {
     for (let a = 0; a < Math.PI * 2; a += Math.PI / 24) {
       let prev = null;
-      for (let rad = r.islandRadius + 0.4; rad <= r.outerRadius; rad += 0.5) {
+      for (let rad = 0.5; rad <= r.radius; rad += 0.5) {
         const x = r.x + Math.cos(a) * rad;
         const z = r.z + Math.sin(a) * rad;
         const surf = getRoadSurfaceHeight(x, z);
@@ -80,13 +79,11 @@ test('v48 apoio físico = asfalto visual nas rotatórias e transição grama sua
         prev = surf;
       }
     }
-    // ilha central: pé sobe no meio-fio/grama, sem afundar
-    const island = sampleSupportHeight(r.x + r.islandRadius * 0.6, r.elevation + 0.1, r.z, bp.colliders, 1.45);
-    assert.ok(Math.abs(island.y - (r.elevation + 0.3)) < 0.02, `${r.id}: apoio na ilha`);
-    assert.ok(bp.colliders.cylinders.some((c) => c.tag === `rotatoria-${r.id}`), `${r.id}: colisão da ilha`);
+    // centro do cruzamento livre: sem ilha/colisão de rotatória
+    assert.ok(!bp.colliders.cylinders.some((c) => c.tag === `rotatoria-${r.id}`), `${r.id}: sem ilha`);
   }
   assert.ok(maxSupportDiff <= 0.12, `apoio difere do visual no máx. ${maxSupportDiff.toFixed(3)}m`);
-  assert.ok(maxRoundJump <= 0.02, `sem degrau dentro da rotatória (${maxRoundJump.toFixed(4)}m/0,5m)`);
+  assert.ok(maxRoundJump <= 0.02, `sem degrau dentro do cruzamento (${maxRoundJump.toFixed(4)}m/0,5m)`);
 
   // Atravessando a borda grama->asfalto: nenhuma parede de laje.
   let maxTrans = 0;
@@ -109,7 +106,7 @@ test('v48 apoio físico = asfalto visual nas rotatórias e transição grama sua
   assert.ok(maxTrans <= 0.2, `borda grama/asfalto suave (${maxTrans.toFixed(3)}m/0,5m)`);
 });
 
-test('v48 carro contorna a rotatória sem bater na ilha nem afundar', () => {
+test('v50 carro atravessa o cruzamento sem ilha nem afundar', () => {
   const bp = generateWorldBlueprint();
   for (const kind of ['pickup', 'moto', 'sports']) {
     const [v] = createVehicleStates([
@@ -127,27 +124,25 @@ test('v48 carro contorna a rotatória sem bater na ilha nem afundar', () => {
       stepGroundVehicle(v, 0.75, steer, false, false, 1 / 30, bp.colliders);
       minIsland = Math.min(minIsland, Math.hypot(v.x - 48, v.z + 24));
     }
-    assert.ok(v.z > 4, `${kind} saiu da rotatória (z=${v.z.toFixed(1)})`);
-    assert.ok(minIsland > 5.6, `${kind} contornou a ilha (dist. mín. ${minIsland.toFixed(1)}m)`);
+    assert.ok(v.z > 4, `${kind} saiu do cruzamento (z=${v.z.toFixed(1)})`);
+    assert.ok(minIsland < 7.5, `${kind} passou pelo centro livre (dist. mín. ${minIsland.toFixed(1)}m)`);
     assert.equal(v.sunkInWater, false);
     assert.ok(Math.abs(v.y - 5.64) < 0.15, `${kind} no nível do asfalto (y=${v.y.toFixed(2)})`);
   }
 });
 
-test('v48 visual: zebra, retenção, placas, ilha e pontezinha de relevo', () => {
+test('v50 visual: zebra, retenção, cruzamento contínuo e pontezinha de relevo', () => {
   const builder = read('src/map/builders/terrainBuilder.ts');
   assert.match(builder, /addCrosswalk/, 'faixa de pedestre nas bocas');
   assert.match(builder, /linhas de retenção/, 'linha de retenção dos dois lados');
-  assert.match(builder, /addYieldSign/, 'placa de preferência');
-  assert.match(builder, /ilha central: meio-fio de concreto \+ grama \+ flores/);
-  assert.match(builder, /faixa circular tracejada da pista da rotatória/);
-  assert.match(builder, /placa central azul de rotatória/);
+  assert.match(builder, /Cruzamentos de asfalto contínuo \(v50, sem rotatória\)/);
+  assert.doesNotMatch(builder, /ilha central: meio-fio/);
+  assert.doesNotMatch(builder, /placa central azul/);
   assert.match(builder, /Pontezinha\/muro de relevo/, 'contenção onde a pista passa alta');
   assert.match(builder, /pilar da pontezinha de relevo/);
   assert.match(builder, /getBaseTerrainHeight\(ex, ez\)/, 'relevo medido no terreno cru');
   const main = read('src/main.ts');
-  assert.match(main, /rotatórias no mapa grande/);
-  assert.match(main, /rotatórias no minimapa local/);
+  assert.match(main, /cruzamentos de asfalto contínuo no minimapa local/, 'minimapa sem ilha');
   // Existe trecho real em que a contenção é necessária (não é só código morto).
   let relief = 0;
   for (const seg of ROAD_SEGMENTS) {
@@ -205,10 +200,10 @@ test('v48 veículos: velocidade/aceleração/freio/curva controlados', () => {
 
 test('identidade v48: versionCode 53, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="54"/);
-  assert.match(manifest, /49\.0-base-aerea-aguia-do-sul-caca/);
+  assert.match(manifest, /android:versionCode="55"/);
+  assert.match(manifest, /50\.0-hangar-arredondado-sem-rotatoria/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /49\.0\.0-base-aerea-aguia-do-sul-caca/);
-  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
+  assert.match(read('package.json'), /50\.0\.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
 });

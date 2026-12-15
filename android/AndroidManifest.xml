@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.erick.ilhbermuda.parte1"
-    android:versionCode="54"
-    android:versionName="49.0-base-aerea-aguia-do-sul-caca">
+    android:versionCode="55"
+    android:versionName="50.0-hangar-arredondado-sem-rotatoria">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

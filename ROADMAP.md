@@ -6,6 +6,13 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v50 (hangar arredondado + sem rotatória)
+- Rotatórias removidas: cruzamento de asfalto contínuo, curvas suaves,
+  centro livre, faixa de pedestre mantida, apoio nivelado.
+- Hangares em arco contínuo (casca única, nervuras, claraboias, porta
+  corrediça, luz interna) e aviões detalhados (fuselagem torneada, asas
+  extrudadas, trem com rodas) — caça pilotável, cargueiro e hélice.
+
 ## Feito na v34 (limpeza + HUD)
 - Removidas TODAS as skins (personagem/arma/veículo) e mochilas fantasia;
   roupa padrão feminina/masculina, capacete loot nv1/2/3 encaixado,

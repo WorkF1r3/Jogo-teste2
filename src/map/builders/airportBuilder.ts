@@ -46,102 +46,234 @@ function beam(p: Parent, a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THR
   p.add(m);
 }
 
-/** Caça furtivo ORIGINAL (inspirado no formato geral, sem copiar modelo):
- *  fuselagem facetada, asas trapezoidais, caudas inclinadas, canopy dourado.
- *  Usado pilotável na pista e decorativo dentro do hangar. Frente = +Z. */
+/** Asa/superfície plana extrudada de um polígono [x,z] (frente = +Z). */
+function flatWing(p: Parent, points: [number, number][], thickness: number,
+  mat: THREE.Material, y: number): THREE.Mesh {
+  const shape = new THREE.Shape();
+  points.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, z); else shape.lineTo(x, z); });
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.09, bevelSegments: 1 });
+  geo.rotateX(Math.PI / 2); // shape Y -> Z, extrusão -> -Y
+  const m = new THREE.Mesh(geo, mat);
+  m.position.y = y + thickness / 2;
+  m.castShadow = true; m.receiveShadow = true; p.add(m); return m;
+}
+/** Deriva vertical extrudada de um polígono [z,y], espessura em X. */
+function verticalFin(p: Parent, points: [number, number][], thickness: number,
+  mat: THREE.Material, x: number, cantZ = 0): THREE.Mesh {
+  const shape = new THREE.Shape();
+  points.forEach(([z, y], i) => { if (i === 0) shape.moveTo(z, y); else shape.lineTo(z, y); });
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.05, bevelSegments: 1 });
+  geo.rotateY(Math.PI / 2); // shape X -> -Z... compensa espelhando abaixo
+  geo.scale(1, 1, -1);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.x = x - thickness / 2;
+  m.rotation.z = cantZ;
+  m.castShadow = true; m.receiveShadow = true; p.add(m); return m;
+}
+/** Fuselagem torneada (lathe) de perfil [raio,z], achatada em Y. */
+function latheBody(p: Parent, profile: [number, number][], mat: THREE.Material,
+  y: number, flattenY = 0.82, seg = 20): THREE.Mesh {
+  const pts = profile.map(([r, z]) => new THREE.Vector2(Math.max(0.02, r), z));
+  const geo = new THREE.LatheGeometry(pts, seg);
+  geo.rotateX(Math.PI / 2); // eixo Y do lathe -> Z (frente +Z se perfil crescente)
+  geo.scale(1, flattenY, 1);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.y = y; m.castShadow = true; m.receiveShadow = true; p.add(m); return m;
+}
+function wheel(p: Parent, x: number, y: number, z: number, r: number, w: number,
+  tire: THREE.Material, hub: THREE.Material): void {
+  const t = new THREE.Mesh(new THREE.TorusGeometry(r * 0.72, r * 0.3, 9, 18), tire);
+  t.rotation.y = Math.PI / 2; t.position.set(x, y, z); t.castShadow = true; p.add(t);
+  cyl(p, r * 0.42, r * 0.42, w, hub, x, y, z, 12, 0, Math.PI / 2);
+}
+function navLight(p: Parent, x: number, y: number, z: number, color: number): void {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), GLOW(color));
+  m.position.set(x, y, z); p.add(m);
+}
+
+/** Caça furtivo ORIGINAL v50 (inspirado no formato geral, sem copiar
+ *  modelo): fuselagem torneada achatada, asas trapezoidais extrudadas,
+ *  derivas inclinadas, canopy dourado com moldura, entradas de ar,
+ *  bocais com pétalas, trem de pouso com rodas. Frente = +Z. */
 export function buildFighterJetMesh(bodyColor = 0x59636e): THREE.Group {
   const g = new THREE.Group();
   g.name = 'CacaFurtivoOriginal';
-  const body = M(bodyColor, 0.38, 0.55);
-  const dark = M(0x23282e, 0.5, 0.5);
+  const body = M(bodyColor, 0.34, 0.6);
+  const bodyLight = M(new THREE.Color(bodyColor).offsetHSL(0, 0, 0.09).getHex(), 0.36, 0.58);
+  const dark = M(0x1e2329, 0.48, 0.55);
+  const tire = M(0x14171b, 0.9, 0.05);
+  const hub = M(0xb9c0c7, 0.35, 0.7);
   const canopy = new THREE.MeshStandardMaterial({
-    color: 0xd9a441, roughness: 0.08, metalness: 0.85,
-    emissive: 0x5c3a05, emissiveIntensity: 0.35,
+    color: 0xd9a441, roughness: 0.06, metalness: 0.9,
+    emissive: 0x5c3a05, emissiveIntensity: 0.4,
   });
-  // fuselagem central facetada (caixas inclinadas) + nariz pontudo
-  box(g, 2.5, 1.15, 9.5, body, 0, 1.35, -0.6);
-  box(g, 1.7, 0.85, 4.6, body, 0, 1.25, 4.6, 0, 0, 0.06);
-  cone(g, 0.62, 4.4, body, 0, 1.18, 8.6, 8, Math.PI / 2);
-  box(g, 3.1, 0.9, 3.6, body, 0, 1.3, -5.4);
-  // canopy em bolha alongada
-  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), canopy);
-  can.scale.set(0.72, 0.52, 1.85); can.position.set(0, 2.02, 3.4); can.castShadow = true; g.add(can);
-  box(g, 0.9, 0.5, 1.6, dark, 0, 1.78, 1.5);
-  // asas trapezoidais enflechadas + pontas
-  for (const s of [-1, 1]) {
-    box(g, 6.4, 0.22, 3.4, body, s * 4.1, 1.18, -1.7, s * 0.5, s * -0.045);
-    box(g, 2.6, 0.18, 1.7, body, s * 6.9, 1.32, -3.4, s * 0.55, s * -0.05);
-    // entradas de ar laterais + míssil decorativo sob a asa
-    box(g, 1.15, 0.95, 3.2, dark, s * 1.75, 1.05, 0.4, s * 0.1);
-    cyl(g, 0.17, 0.17, 3.1, M(0xd8dde2, 0.4, 0.5), s * 4.4, 0.78, -0.9, 8, Math.PI / 2);
-    cone(g, 0.17, 0.7, M(0xd8dde2, 0.4, 0.5), s * 4.4, 0.78, 1.0, 8, Math.PI / 2);
-    // caudas verticais inclinadas + estabilizadores
-    box(g, 0.2, 2.5, 2.5, body, s * 1.55, 2.55, -5.6, 0, s * -0.42, -0.18);
-    box(g, 3.1, 0.18, 1.7, body, s * 2.6, 1.35, -6.2, s * 0.42, s * -0.08);
-    // saídas dos motores com brilho
-    cyl(g, 0.52, 0.62, 0.8, dark, s * 0.78, 1.3, -7.35, 10, Math.PI / 2);
-    cyl(g, 0.4, 0.4, 0.16, GLOW(0x38bdf8), s * 0.78, 1.3, -7.78, 10, Math.PI / 2);
-    // trem de pouso principal
-    cyl(g, 0.09, 0.09, 0.95, dark, s * 1.35, 0.48, -1.4, 6);
-    cyl(g, 0.42, 0.42, 0.3, dark, s * 1.35, 0.42, -1.4, 12, 0, Math.PI / 2);
+  // fuselagem torneada: nariz fino -> dorso largo -> cauda
+  latheBody(g, [
+    [0.03, -7.6], [0.95, -7.4], [1.32, -5.6], [1.42, -2.6], [1.34, 0.6],
+    [1.16, 3.2], [0.88, 5.4], [0.48, 7.3], [0.12, 8.5], [0.02, 8.9],
+  ], body, 1.5, 0.7, 22);
+  // chines (linhas furtivas do nariz) + espinha dorsal
+  flatWing(g, [[-1.55, 1.2], [0, 6.4], [1.55, 1.2], [1.1, -0.6], [-1.1, -0.6]], 0.34, bodyLight, 1.62);
+  box(g, 0.72, 0.42, 6.8, bodyLight, 0, 2.28, -2.2, 0, 0, 0.03);
+  cyl(g, 0.035, 0.035, 1.3, dark, 0, 1.45, 9.4, 6, Math.PI / 2); // tubo pitot
+  // canopy em bolha com moldura e assento visível
+  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), canopy);
+  can.scale.set(0.62, 0.42, 1.45); can.position.set(0, 2.14, 3.7); can.castShadow = true; g.add(can);
+  box(g, 0.5, 0.62, 0.8, dark, 0, 2.0, 2.45, 0, 0, -0.25);
+  for (const dz of [2.5, 3.7, 4.85]) {
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.055, 6, 16, Math.PI), dark);
+    frame.position.set(0, 2.16, dz); frame.scale.y = 0.78; g.add(frame);
   }
-  cyl(g, 0.08, 0.08, 0.9, dark, 0, 0.45, 5.6, 6);
-  cyl(g, 0.34, 0.34, 0.24, dark, 0, 0.34, 5.6, 12, 0, Math.PI / 2);
-  // faixa e número decorativos originais
-  box(g, 2.54, 0.24, 0.7, M(0xfacc15, 0.45, 0.3), 0, 1.62, -3.2);
+  // asas trapezoidais extrudadas + flaperons + pontas
+  flatWing(g, [
+    [-1.25, 0.9], [-7.5, -2.7], [-7.5, -4.3], [-1.45, -5.5],
+    [1.45, -5.5], [7.5, -4.3], [7.5, -2.7], [1.25, 0.9],
+  ], 0.2, body, 1.34);
+  for (const s of [-1, 1]) {
+    flatWing(g, [[s * 2.2, -5.35], [s * 7.3, -4.35], [s * 7.3, -5.05], [s * 2.2, -6.05]], 0.14, bodyLight, 1.3);
+    // entrada de ar com boca escura e lábio
+    box(g, 1.05, 0.92, 3.4, body, s * 1.72, 1.18, 0.55, s * 0.07);
+    box(g, 0.92, 0.74, 0.18, M(0x0b0e12, 0.85, 0.2), s * 1.82, 1.2, 2.28, s * 0.07);
+    // míssil sob a asa com aletas
+    cyl(g, 0.16, 0.16, 3.2, M(0xd8dde2, 0.38, 0.5), s * 4.5, 0.92, -1.1, 10, Math.PI / 2);
+    cone(g, 0.16, 0.75, M(0xd8dde2, 0.38, 0.5), s * 4.5, 0.92, 0.85, 10, Math.PI / 2);
+    for (let f = 0; f < 4; f++) {
+      const fin = box(g, 0.05, 0.52, 0.6, dark, s * 4.5, 0.92, -2.45);
+      fin.rotation.z = (f / 4) * Math.PI * 2;
+    }
+    box(g, 0.16, 0.34, 1.1, dark, s * 4.5, 1.22, -1.2);
+    // derivas verticais inclinadas extrudadas + lemes
+    verticalFin(g, [[-3.9, 1.7], [-5.1, 4.35], [-6.15, 4.35], [-6.9, 1.7]], 0.2, body, s * 1.62, s * -0.36);
+    verticalFin(g, [[-5.15, 3.55], [-5.55, 4.35], [-6.15, 4.35], [-6.35, 3.55]], 0.26, M(0xfacc15, 0.45, 0.3), s * 1.62, s * -0.36);
+    // estabilizadores horizontais
+    flatWing(g, [[s * 1.3, -4.9], [s * 4.5, -6.3], [s * 4.5, -7.4], [s * 1.3, -7.5]], 0.16, body, 1.5);
+    // bocal do motor: anel, pétalas e brilho interno
+    cyl(g, 0.58, 0.5, 0.95, dark, s * 0.8, 1.48, -7.55, 14, Math.PI / 2);
+    for (let f = 0; f < 8; f++) {
+      const a = (f / 8) * Math.PI * 2;
+      box(g, 0.3, 0.08, 0.7, M(0x39414b, 0.4, 0.7),
+        s * 0.8 + Math.cos(a) * 0.5, 1.48 + Math.sin(a) * 0.5, -7.95, 0, a, 0.14);
+    }
+    cyl(g, 0.38, 0.38, 0.14, GLOW(0x38bdf8), s * 0.8, 1.48, -7.98, 14, Math.PI / 2);
+    // trem principal com amortecedor, porta e roda de verdade
+    cyl(g, 0.1, 0.12, 1.0, hub, s * 1.5, 0.62, -1.5, 8, 0, s * 0.18);
+    box(g, 0.08, 0.95, 1.5, bodyLight, s * 1.78, 0.78, -1.5);
+    wheel(g, s * 1.62, 0.46, -1.5, 0.46, 0.3, tire, hub);
+    navLight(g, s * 7.5, 1.42, -3.5, s < 0 ? 0xef4444 : 0x22c55e);
+  }
+  cyl(g, 0.09, 0.11, 0.95, hub, 0, 0.55, 5.9, 8, 0.16);
+  wheel(g, 0, 0.36, 6.05, 0.36, 0.22, tire, hub);
+  box(g, 0.7, 0.08, 1.7, bodyLight, 0, 1.05, 5.7);
+  // linhas de painel + faixa dorsal + cocares originais nas asas
+  for (const dz of [-4.4, -1.2, 1.8]) box(g, 2.5, 0.05, 0.09, dark, 0, 2.34, dz);
+  box(g, 0.5, 0.1, 3.4, M(0xfacc15, 0.45, 0.3), 0, 2.52, -3.4);
+  for (const s of [-1, 1]) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.62, 20), M(0x1d4ed8, 0.5, 0.3));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(s * 5.6, 1.47, -3.55); g.add(disc);
+    const star = new THREE.Mesh(new THREE.CircleGeometry(0.3, 5), M(0xfacc15, 0.5, 0.3));
+    star.rotation.x = -Math.PI / 2; star.position.set(s * 5.6, 1.49, -3.55); g.add(star);
+  }
   return g;
 }
 
-/** Avião cargueiro grande decorativo (hangar/pátio). Frente = +Z. */
+/** Avião cargueiro grande decorativo v50. Frente = +Z. */
 function buildCargoPlane(scale = 1, color = 0x5d6b58): THREE.Group {
   const g = new THREE.Group(); g.name = 'AviaoCargueiroDecorativo';
-  const body = M(color, 0.5, 0.4); const dark = M(0x23282e, 0.55, 0.4);
-  const glass = M(0x183c52, 0.12, 0.6);
-  cyl(g, 2.5, 2.5, 24, body, 0, 3.6, 0, 14, Math.PI / 2);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(2.5, 14, 10), body);
-  nose.scale.set(1, 1, 1.25); nose.position.set(0, 3.6, 12); nose.castShadow = true; g.add(nose);
-  box(g, 3.4, 1.1, 0.3, glass, 0, 4.9, 13.6, 0, 0, -0.35);
-  box(g, 4.4, 2.2, 5.5, body, 0, 5.2, -11.5, 0, 0, 0.32); // cauda levantada
-  box(g, 0.45, 6.4, 4.6, body, 0, 8.2, -13.4, 0, 0, -0.22);
-  box(g, 11, 0.4, 3.2, body, 0, 7.6, -13.8);
-  box(g, 30, 0.55, 4.6, body, 0, 6.15, 1.2); // asa alta enorme
-  for (const s of [-1, 1]) for (const off of [5.2, 10.6]) {
-    cyl(g, 1.05, 1.15, 4.4, dark, s * off, 5.15, 2.4, 12, Math.PI / 2);
-    cyl(g, 0.82, 0.82, 0.25, M(0x11151a, 0.4, 0.6), s * off, 5.15, 4.65, 12, Math.PI / 2);
-  }
+  const body = M(color, 0.44, 0.45); const dark = M(0x23282e, 0.55, 0.4);
+  const tire = M(0x14171b, 0.9, 0.05); const hub = M(0xb9c0c7, 0.35, 0.7);
+  const glass = M(0x183c52, 0.1, 0.65);
+  latheBody(g, [
+    [0.4, -14.5], [1.9, -13.6], [2.55, -10.5], [2.65, -4], [2.65, 6],
+    [2.45, 10.5], [1.85, 13.2], [0.9, 14.8], [0.15, 15.4],
+  ], body, 3.9, 0.96, 24);
+  // cabine de vidro curva + janelinhas laterais
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(2.1, 18, 12), glass);
+  cockpit.scale.set(0.92, 0.62, 1.05); cockpit.position.set(0, 5.15, 12.2); g.add(cockpit);
   for (const s of [-1, 1]) {
-    box(g, 1.1, 1.7, 6.5, body, s * 2.65, 1.55, -0.5);
-    for (const dz of [-2.2, 0, 2.2]) cyl(g, 0.55, 0.55, 0.4, dark, s * 2.65, 0.55, dz - 0.5, 12, 0, Math.PI / 2);
+    for (let i = 0; i < 9; i++) box(g, 0.14, 0.55, 0.72, glass, s * 2.62, 4.75, 7.5 - i * 1.85);
+    box(g, 0.16, 2.3, 1.25, dark, s * 2.6, 3.5, 9.6); // porta
+    box(g, 0.14, 0.62, 17, M(0xfacc15, 0.5, 0.3), s * 2.64, 3.55, -0.5); // faixa
   }
-  cyl(g, 0.5, 0.5, 0.35, dark, 0, 0.5, 9.5, 12, 0, Math.PI / 2);
-  box(g, 5.04, 0.7, 1.1, M(0xfacc15, 0.5, 0.3), 0, 4.5, -6);
+  // asa alta trapezoidal extrudada + flaps
+  flatWing(g, [[-16.5, -0.6], [-3, 3.4], [3, 3.4], [16.5, -0.6], [16.5, -2.5], [3, -2.2], [-3, -2.2], [-16.5, -2.5]], 0.42, body, 6.55);
+  box(g, 5.6, 1.15, 6.4, body, 0, 6.9, 0.4); // carenagem central
+  for (const s of [-1, 1]) for (const off of [5.4, 11]) {
+    // nacelle torneada + anel de entrada + fan + spinner
+    const nac = new THREE.Group(); nac.position.set(s * off, 5.35, 1.9); g.add(nac);
+    latheBody(nac, [[0.55, -2.6], [1.02, -1.8], [1.12, 0.4], [1.02, 2.0], [0.9, 2.5]], dark, 0, 1, 18);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.16, 8, 20), hub);
+    ring.position.z = 2.5; nac.add(ring);
+    cyl(nac, 0.86, 0.86, 0.18, M(0x0b0e12, 0.7, 0.4), 0, 0, 2.42, 18, Math.PI / 2);
+    for (let f = 0; f < 9; f++) {
+      const blade = box(nac, 0.16, 1.5, 0.08, hub, 0, 0, 2.52);
+      blade.rotation.z = (f / 9) * Math.PI * 2;
+    }
+    cone(nac, 0.34, 0.9, hub, 0, 0, 2.75, 12, Math.PI / 2);
+    box(g, 0.5, 1.15, 2.6, body, s * off, 6.25, 0.9); // pilone
+  }
+  // cauda: deriva extrudada, estabilizador em T e rampa traseira
+  verticalFin(g, [[-10.2, 5.6], [-12.4, 11.6], [-14.3, 11.6], [-14.8, 5.4]], 0.5, body, 0);
+  box(g, 0.56, 2.2, 1.7, M(0xfacc15, 0.5, 0.3), 0, 10.2, -13.5);
+  flatWing(g, [[-6.2, -14.9], [-0.8, -13.2], [0.8, -13.2], [6.2, -14.9], [6.2, -16.1], [-6.2, -16.1]], 0.34, body, 11.55);
+  box(g, 4.3, 0.5, 5.6, dark, 0, 2.15, -12.6, 0, 0, 0.38); // rampa de carga
+  // trem de pouso: bogies laterais com 3 rodas + nariz duplo
+  for (const s of [-1, 1]) {
+    box(g, 1.25, 1.9, 7.2, body, s * 2.85, 1.75, -0.5);
+    for (const dz of [-2.9, -0.5, 1.9]) wheel(g, s * 3.15, 0.62, dz, 0.62, 0.42, tire, hub);
+    navLight(g, s * 16.5, 6.6, -1.5, s < 0 ? 0xef4444 : 0x22c55e);
+  }
+  cyl(g, 0.14, 0.16, 1.5, hub, 0, 1.25, 11.4, 8, 0.12);
+  wheel(g, -0.34, 0.5, 11.55, 0.5, 0.3, tire, hub);
+  wheel(g, 0.34, 0.5, 11.55, 0.5, 0.3, tire, hub);
+  cyl(g, 0.05, 0.09, 1.6, dark, 0, 7.3, 7.8, 6, -0.35); // antena
   g.scale.setScalar(scale);
   return g;
 }
 
-/** Avião a hélice / treinador decorativo. Frente = +Z. */
+/** Avião a hélice / treinador decorativo v50. Frente = +Z. */
 function buildPropPlane(scale = 1, color = 0xb8c0c8, accent = 0xb91c1c): THREE.Group {
   const g = new THREE.Group(); g.name = 'AviaoHeliceDecorativo';
-  const body = M(color, 0.42, 0.45); const dark = M(0x23282e, 0.55, 0.4);
-  const glass = M(0x2b5d7d, 0.1, 0.6);
-  cyl(g, 1.05, 0.72, 10.5, body, 0, 1.85, 0, 12, Math.PI / 2);
-  cone(g, 0.55, 1.5, M(accent, 0.4, 0.4), 0, 1.85, 5.9, 10, Math.PI / 2);
-  // hélice de 3 pás
+  const body = M(color, 0.38, 0.5); const dark = M(0x23282e, 0.55, 0.4);
+  const tire = M(0x14171b, 0.9, 0.05); const hub = M(0xb9c0c7, 0.35, 0.7);
+  const glass = M(0x2b5d7d, 0.08, 0.65);
+  const accentMat = M(accent, 0.42, 0.4);
+  latheBody(g, [
+    [0.12, -5.6], [0.52, -4.6], [0.88, -2.4], [1.05, 0.4], [1.08, 2.8],
+    [0.98, 4.6], [0.72, 5.7], [0.3, 6.25],
+  ], body, 1.95, 0.92, 20);
+  cyl(g, 0.98, 1.04, 1.15, accentMat, 0, 1.95, 5.15, 18, Math.PI / 2); // capô
+  cone(g, 0.42, 1.25, accentMat, 0, 1.95, 6.55, 14, Math.PI / 2); // spinner
   for (let i = 0; i < 3; i++) {
-    const blade = box(g, 0.34, 3.7, 0.12, dark, 0, 1.85, 5.55);
-    blade.rotation.z = (i / 3) * Math.PI * 2;
+    const blade = flatWing(g, [[-0.17, 0], [0.2, 0.35], [0.13, 2.05], [-0.13, 2.05]], 0.09, dark, 0);
+    blade.position.set(0, 1.95, 6.05);
+    blade.rotation.x = Math.PI / 2;
+    blade.rotation.y = (i / 3) * Math.PI * 2;
+    box(g, 0.3, 0.5, 0.1, M(0xfacc15, 0.5, 0.3),
+      Math.sin((i / 3) * Math.PI * 2) * 1.85, 1.95 + Math.cos((i / 3) * Math.PI * 2) * 1.85, 6.08,
+      0, (i / 3) * Math.PI * 2);
   }
-  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), glass);
-  can.scale.set(0.78, 0.62, 1.7); can.position.set(0, 2.65, 1.1); g.add(can);
-  box(g, 13.5, 0.28, 2.2, body, 0, 1.55, 0.7);
-  box(g, 13.5, 0.3, 0.55, M(accent, 0.45, 0.35), 0, 1.58, -0.28);
-  box(g, 0.28, 2.6, 1.9, M(accent, 0.45, 0.35), 0, 3.0, -4.9, 0, 0, -0.16);
-  box(g, 4.6, 0.24, 1.5, body, 0, 2.15, -5.0);
+  const can = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 11), glass);
+  can.scale.set(0.74, 0.6, 1.85); can.position.set(0, 2.78, 0.9); can.castShadow = true; g.add(can);
+  for (const dz of [-0.55, 0.9, 2.3]) {
+    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 6, 16, Math.PI), dark);
+    frame.position.set(0, 2.72, dz); frame.scale.y = 0.85; g.add(frame);
+  }
+  flatWing(g, [[-7.1, 0.1], [-1.1, 1.65], [1.1, 1.65], [7.1, 0.1], [7.1, -1.05], [1.1, -0.75], [-1.1, -0.75], [-7.1, -1.05]], 0.2, body, 1.62);
   for (const s of [-1, 1]) {
-    cyl(g, 0.08, 0.08, 1.1, dark, s * 1.25, 0.62, 1.7, 6, 0, s * 0.25);
-    cyl(g, 0.46, 0.46, 0.3, dark, s * 1.42, 0.46, 1.7, 12, 0, Math.PI / 2);
+    box(g, 4.6, 0.1, 0.5, accentMat, s * 4.4, 1.78, -0.72, s * -0.06);
+    cyl(g, 0.09, 0.11, 1.25, hub, s * 1.45, 0.72, 1.55, 8, 0, s * 0.22);
+    box(g, 0.55, 1.15, 1.7, accentMat, s * 1.62, 0.72, 1.55); // carenagem da roda
+    wheel(g, s * 1.62, 0.48, 1.55, 0.48, 0.3, tire, hub);
+    navLight(g, s * 7.1, 1.72, -0.4, s < 0 ? 0xef4444 : 0x22c55e);
+    box(g, 0.14, 0.4, 5.4, accentMat, s * 1.02, 2.05, -1.4); // faixa lateral
   }
-  cyl(g, 0.3, 0.3, 0.22, dark, 0, 0.3, -4.7, 10, 0, Math.PI / 2);
+  verticalFin(g, [[-3.9, 2.3], [-4.9, 4.35], [-5.75, 4.35], [-5.9, 2.2]], 0.24, accentMat, 0);
+  flatWing(g, [[-2.7, -5.15], [-0.5, -4.35], [0.5, -4.35], [2.7, -5.15], [2.7, -6.0], [-2.7, -6.0]], 0.16, body, 2.42);
+  cyl(g, 0.07, 0.09, 0.75, hub, 0, 0.62, -5.1, 6, -0.3);
+  wheel(g, 0, 0.3, -5.25, 0.3, 0.2, tire, hub);
+  cyl(g, 0.09, 0.09, 0.9, dark, 0.72, 1.35, 4.9, 8, Math.PI / 2 - 0.25); // escapamento
   g.scale.setScalar(scale);
   return g;
 }
@@ -204,7 +336,6 @@ export function buildMilitaryAirport(): AirportVisuals {
   const dark = M(0x23282e, 0.6, 0.4);
   const olive = M(0x55624a, 0.72, 0.25);
   const hangarWall = M(0x8b95a1, 0.58, 0.45);
-  const hangarRoof = M(0x66727e, 0.48, 0.55);
   const glass = new THREE.MeshStandardMaterial({
     color: 0x9fd4f2, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.55,
   });
@@ -238,39 +369,138 @@ export function buildMilitaryAirport(): AirportVisuals {
   box(detail, 0.8, 0.06, 6.4, white, 24.2, 0.2, -104);
   box(detail, 4.4, 0.06, 0.8, white, 22, 0.2, -104);
 
-  // ---- três hangares ENORMES abertos, com avião decorativo dentro ----
+  // ---- três hangares ENORMES em arco contínuo, avião decorativo dentro ----
+  // v50: casca cilíndrica única (meio-cano achatado) em vez das 9 placas
+  // espaçadas que pareciam monte de telhado solto; nervuras acompanham o
+  // arco, claraboias, porta corrediça, luz interna e piso marcado.
   const hangarPlanes: THREE.Group[] = [];
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0x7e8b99, roughness: 0.42, metalness: 0.62, side: THREE.DoubleSide,
+  });
+  const shellInnerMat = new THREE.MeshStandardMaterial({
+    color: 0x59636e, roughness: 0.62, metalness: 0.4, side: THREE.DoubleSide,
+  });
   L.hangars.forEach((h, idx) => {
     const hg = new THREE.Group(); hg.position.set(h.x, 0, h.z); statik.add(hg);
     const hw = h.w / 2; const hd = h.d / 2;
-    // piso interno + paredes laterais/fundo (frente aberta p/ entrar e loot)
+    const wallH = h.h * 0.34; // pé-direito reto antes do arco
+    const archH = h.h - wallH;
+    // piso interno de concreto com juntas e faixa guia amarela
     box(hg, h.w, 0.16, h.d, concrete, 0, 0.08, 0);
-    box(hg, 0.7, h.h * 0.62, h.d, hangarWall, hw, h.h * 0.31, 0);
-    box(hg, h.w, h.h * 0.62, 0.7, hangarWall, 0, h.h * 0.31, -hd);
-    box(hg, h.w, h.h * 0.62, 0.7, hangarWall, 0, h.h * 0.31, hd);
-    // pilares da boca + viga superior
-    for (const s of [-1, 1]) box(hg, 1.4, h.h * 0.72, 1.4, steel, -hw, h.h * 0.36, s * (hd - 0.7));
-    box(hg, 1.2, 2.2, h.d, steel, -hw, h.h * 0.72, 0);
-    // telhado em arco segmentado (placas seguindo a curva)
-    const segs = 9;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI; const a1 = ((i + 1) / segs) * Math.PI;
-      const am = (a0 + a1) / 2;
-      const rx = Math.cos(am) * hw; const ry = h.h * 0.58 + Math.sin(am) * h.h * 0.42;
-      const chord = Math.hypot(Math.cos(a1) - Math.cos(a0), (Math.sin(a1) - Math.sin(a0)) * 0.72) * hw + 0.5;
-      box(hg, chord, 0.42, h.d + 1.6, hangarRoof, rx, ry, 0, 0, am - Math.PI / 2);
+    for (let i = -2; i <= 2; i++) box(detail, h.w - 2, 0.04, 0.22, dark, h.x, 0.18, h.z + i * hd * 0.42);
+    box(detail, h.w - 4, 0.045, 0.55, yellow, h.x, 0.19, h.z);
+    box(detail, 0.55, 0.045, h.d - 4, yellow, h.x - hw + 3.2, 0.19, h.z);
+    // paredes retas: fundo leste + laterais norte/sul (boca oeste aberta)
+    box(hg, 0.7, wallH, h.d, hangarWall, hw, wallH / 2, 0);
+    box(hg, h.w, wallH, 0.7, hangarWall, 0, wallH / 2, -hd);
+    box(hg, h.w, wallH, 0.7, hangarWall, 0, wallH / 2, hd);
+    // corrugação vertical das paredes + janelas altas com moldura
+    for (let i = -5; i <= 5; i++) {
+      box(detail, 0.32, wallH, 0.32, steel, h.x + hw + 0.42, wallH / 2, h.z + i * hd * 0.17);
+      box(detail, 0.32, wallH, 0.32, steel, h.x + i * hw * 0.17, wallH / 2, h.z - hd - 0.42);
+      box(detail, 0.32, wallH, 0.32, steel, h.x + i * hw * 0.17, wallH / 2, h.z + hd + 0.42);
     }
-    // nervuras e janelas altas nas laterais
-    for (let i = -2; i <= 2; i++) box(hg, 0.5, h.h * 0.6, 0.5, steel, hw + 0.45, h.h * 0.3, i * hd * 0.38);
-    for (let i = -1; i <= 1; i++) box(hg, 0.18, 2.2, 6.5, glass, hw + 0.42, h.h * 0.48, i * 12);
-    // porta corrediça aberta encostada + placa do hangar
-    box(hg, 0.45, h.h * 0.58, hd * 0.92, olive, -hw - 0.8, h.h * 0.29, hd * 0.52);
+    for (let i = -1; i <= 1; i++) {
+      box(detail, 0.2, 2.0, 6.2, glass, h.x + hw + 0.45, wallH * 0.68, h.z + i * 12);
+      box(detail, 6.2, 2.0, 0.2, glass, h.x + i * 14, wallH * 0.68, h.z - hd - 0.45);
+      box(detail, 6.2, 2.0, 0.2, glass, h.x + i * 14, wallH * 0.68, h.z + hd + 0.45);
+    }
+    // casca em arco CONTÍNUA: meio-cilindro achatado, fora e dentro
+    const shellGeo = new THREE.CylinderGeometry(hw, hw, h.d + 1.8, 36, 1, true, Math.PI / 2, Math.PI);
+    shellGeo.rotateX(Math.PI / 2);
+    const shell = new THREE.Mesh(shellGeo, shellMat);
+    shell.scale.y = archH / hw;
+    shell.position.y = wallH;
+    shell.castShadow = true; shell.receiveShadow = true;
+    hg.add(shell);
+    const innerGeo = new THREE.CylinderGeometry(hw - 0.45, hw - 0.45, h.d + 1.2, 36, 1, true, Math.PI / 2, Math.PI);
+    innerGeo.rotateX(Math.PI / 2);
+    const inner = new THREE.Mesh(innerGeo, shellInnerMat);
+    inner.scale.y = archH / hw;
+    inner.position.y = wallH;
+    inner.receiveShadow = true;
+    hg.add(inner);
+    // fechamento semicircular das pontas (norte/sul) sobre as paredes
+    for (const s of [-1, 1]) {
+      const capShape = new THREE.Shape();
+      capShape.absarc(0, 0, hw, 0, Math.PI, false);
+      capShape.closePath();
+      const cap = new THREE.Mesh(new THREE.ShapeGeometry(capShape, 28),
+        new THREE.MeshStandardMaterial({ color: 0x8b95a1, roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide }));
+      cap.scale.y = archH / hw;
+      cap.position.set(0, wallH, s * hd);
+      cap.castShadow = true; cap.receiveShadow = true;
+      hg.add(cap);
+      // respiro circular + venezianas na ponta
+      cyl(detail, 1.5, 1.5, 0.35, dark, h.x, wallH + archH * 0.62, h.z + s * (hd + 0.25), 18, Math.PI / 2);
+      for (let v = -1; v <= 1; v++) {
+        box(detail, 2.6, 0.28, 0.16, steel, h.x, wallH + archH * 0.62 + v * 0.75, h.z + s * (hd + 0.48));
+      }
+    }
+    // nervuras estruturais acompanhando o arco + terças longitudinais
+    for (let i = -3; i <= 3; i++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(hw - 0.55, 0.24, 7, 30, Math.PI), steel);
+      rib.scale.y = archH / hw;
+      rib.position.set(0, wallH, i * hd * 0.3);
+      rib.castShadow = true;
+      hg.add(rib);
+    }
+    for (const deg of [28, 55, 90, 125, 152]) {
+      const a = (deg * Math.PI) / 180;
+      const px = Math.cos(a) * (hw + 0.06);
+      const py = wallH + Math.sin(a) * archH + 0.04;
+      const seam = cyl(hg, 0.13, 0.13, h.d + 1.9, steel, px, py, 0, 6, Math.PI / 2);
+      seam.castShadow = false;
+    }
+    // claraboias translúcidas ao longo do arco
+    for (const deg of [62, 118]) {
+      const a = (deg * Math.PI) / 180;
+      const px = Math.cos(a) * (hw + 0.1);
+      const py = wallH + Math.sin(a) * archH + 0.08;
+      const sky = box(hg, 4.6, 0.16, h.d - 6,
+        new THREE.MeshStandardMaterial({
+          color: 0xbfe3f7, roughness: 0.15, metalness: 0.2,
+          transparent: true, opacity: 0.6, emissive: 0x8fc7e8, emissiveIntensity: 0.35,
+        }), px, py, 0, 0, a - Math.PI / 2);
+      sky.castShadow = false;
+    }
+    // boca oeste: pilares, viga-trilho da porta e placa
+    for (const s of [-1, 1]) {
+      box(hg, 1.5, wallH + 1.2, 1.5, steel, -hw, (wallH + 1.2) / 2, s * (hd - 0.75));
+      box(detail, 2.1, 0.8, 2.1, concrete, h.x - hw, 0.4, h.z + s * (hd - 0.75));
+    }
+    box(hg, 1.1, 1.5, h.d, steel, -hw, wallH + 0.75, 0);
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(17, 4.2),
       new THREE.MeshBasicMaterial({ map: signTexture([`HANGAR ${idx + 1}`, 'BASE AÉREA ÁGUIA DO SUL']) }),
     );
-    sign.position.set(-hw - 0.75, h.h * 0.82, 0); sign.rotation.y = -Math.PI / 2; detail.add(sign);
-    sign.position.x += h.x; sign.position.z += h.z;
+    sign.position.set(-hw - 0.62, wallH + 0.75, 0); sign.rotation.y = -Math.PI / 2; hg.add(sign);
+    // porta corrediça aberta: painéis estacionados na ponta sul da boca
+    for (let i = 0; i < 4; i++) {
+      const pz = hd - 2.6 - i * 1.15;
+      box(hg, 0.4, wallH + 0.4, 5.4, olive, -hw - 1.1 - i * 0.55, (wallH + 0.4) / 2, pz);
+      for (let r = -2; r <= 2; r++) {
+        box(detail, 0.16, wallH, 0.3, steel, h.x - hw - 1.35 - i * 0.55, wallH / 2, h.z + pz + r * 1.05);
+      }
+      box(detail, 0.18, 1.5, 4.6, glass, h.x - hw - 1.36 - i * 0.55, wallH * 0.72, h.z + pz);
+    }
+    // luz interna: fileiras de luminárias sob o arco + poças de luz no piso
+    for (const deg of [58, 90, 122]) {
+      const a = (deg * Math.PI) / 180;
+      const px = Math.cos(a) * (hw - 1.6);
+      const py = wallH + Math.sin(a) * (archH - 1.1);
+      box(detail, 0.55, 0.3, h.d - 8, dark, h.x + px, py, h.z);
+      box(detail, 0.4, 0.16, h.d - 8.4, GLOW(0xfff2c4), h.x + px, py - 0.22, h.z);
+    }
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(h.w - 12, h.d - 10),
+      new THREE.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.1, depthWrite: false }));
+    pool.rotation.x = -Math.PI / 2; pool.position.set(h.x, 0.22, h.z); detail.add(pool);
+    // calha e descidas de água nas pontas
+    for (const s of [-1, 1]) {
+      cyl(detail, 0.28, 0.28, h.d, steel, h.x + s * (hw + 0.5), wallH - 0.2, h.z, 8, Math.PI / 2);
+      cyl(detail, 0.16, 0.16, wallH, steel, h.x + s * (hw + 0.5), wallH / 2, h.z - hd + 1, 6);
+      cyl(detail, 0.16, 0.16, wallH, steel, h.x + s * (hw + 0.5), wallH / 2, h.z + hd - 1, 6);
+    }
     // avião decorativo DENTRO de cada hangar (tipos/tamanhos diferentes)
     let plane: THREE.Group;
     if (idx === 0) plane = buildCargoPlane(0.92, 0x5d6b58);
@@ -280,10 +510,23 @@ export function buildMilitaryAirport(): AirportVisuals {
     plane.rotation.y = -Math.PI / 2; // nariz p/ a boca do hangar (oeste)
     if (idx === 1) plane.scale.setScalar(1.35);
     statik.add(plane); hangarPlanes.push(plane);
-    // caixas, barris e escada de manutenção dentro
+    // caixas, barris, cones, andaime e escada de manutenção dentro
     for (let i = 0; i < 5; i++) {
       box(detail, 2.2, 1.6, 2.2, M(0x8a6d3b, 0.85, 0.05), h.x + hw - 4 - (i % 2) * 2.6, 0.95, h.z - hd + 5 + i * 3.4, i * 0.35);
       cyl(detail, 0.75, 0.75, 1.9, olive, h.x + hw - 3, 1.1, h.z + hd - 4 - i * 2.1, 10);
+    }
+    for (let i = 0; i < 4; i++) {
+      cone(detail, 0.55, 1.15, M(0xf97316, 0.7, 0.02), h.x - hw + 4.5, 0.72, h.z - hd + 6 + i * (h.d - 12) / 3, 12);
+      box(detail, 1.15, 0.32, 1.15, M(0xf8fafc, 0.7, 0.02), h.x - hw + 4.5, 0.72, h.z - hd + 6 + i * (h.d - 12) / 3);
+    }
+    const scaffoldX = h.x + hw - 7; const scaffoldZ = h.z + hd - 8;
+    for (const [ox, oz] of [[-2.4, -1.1], [2.4, -1.1], [-2.4, 1.1], [2.4, 1.1]] as const) {
+      cyl(detail, 0.09, 0.09, 5.4, steel, scaffoldX + ox, 2.7, scaffoldZ + oz, 6);
+    }
+    box(detail, 5.6, 0.3, 2.9, M(0x8a6d3b, 0.85, 0.05), scaffoldX, 5.45, scaffoldZ);
+    box(detail, 5.6, 0.3, 2.9, M(0x8a6d3b, 0.85, 0.05), scaffoldX, 2.9, scaffoldZ);
+    for (let i = 0; i < 6; i++) {
+      box(detail, 1.7, 0.14, 0.5, steel, scaffoldX - 3.4 + i * 0.55, 0.6 + i * 0.85, scaffoldZ);
     }
   });
 

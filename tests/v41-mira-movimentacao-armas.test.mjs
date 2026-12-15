@@ -169,10 +169,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e último slot pistola/Min
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="54"/);
-  assert.match(manifest, /android:versionName="49.0-base-aerea-aguia-do-sul-caca"/);
+  assert.match(manifest, /android:versionCode="55"/);
+  assert.match(manifest, /android:versionName="50.0-hangar-arredondado-sem-rotatoria"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /49.0.0-base-aerea-aguia-do-sul-caca/);
-  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
+  assert.match(read('package.json'), /50.0.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
 });
