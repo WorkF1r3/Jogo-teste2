@@ -12,7 +12,11 @@ import {
   ATTACHMENTS, ATTACHMENT_IDS, CS_SHOP, GAME_MODES, brMapById, resolveBrMap,
   csRewards, type CsResult, type GameModeId, type TrainingResult,
 } from './modesLogic';
-import { POIS } from './map/worldData';
+import { POIS, STRUCTURES } from './map/worldData';
+import {
+  BERMUDA_WHOLE_MAP_BOUNDS, fitWholeMap, terrainTopColor, worldToMinimap,
+  type MapBounds,
+} from './minimapLogic';
 import { getTerrainHeight, ROAD_SEGMENTS } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
 // jogador abre a tela Online. Se o aparelho não suportar, o jogo offline
@@ -44,7 +48,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v42.0 · Mira Suave';
+const VERSION = 'v43.0 · Minimapa Ilha Inteira';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -3581,7 +3585,7 @@ function showMatchHud(): void {
     <div class="match-banner" data-testid="match-banner"></div>
 
     <div class="hud-top-left">
-      <canvas class="minimap" data-testid="minimap" width="360" height="360" title="Toque para abrir o mapa grande"></canvas>
+      <canvas class="minimap" data-testid="minimap" width="720" height="591" title="Ilha Bermuda inteira vista de cima — toque para abrir o mapa grande"></canvas>
       <div class="hud-side-icons">
         <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
         <button class="side-icon" data-testid="hud-sound-btn" aria-label="Som">🔊</button>
@@ -4568,13 +4572,93 @@ function drawBigMap(s: MatchSnapshot): void {
   }
 }
 
+/* v43: imagem de cima do mapa (tipo foto), gerada do terreno real:
+   água/areia/grama/pedra pela altura, estradas reais e telhados das
+   construções. Fica em cache — desenhar por frame é só colar a imagem
+   e os marcadores, sem pesar no FPS nem no celular fraco. */
+const minimapBaseCache = new Map<string, HTMLCanvasElement>();
+function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasElement {
+  const key = `${bounds.minX},${bounds.maxX},${bounds.minZ},${bounds.maxZ}|${W}x${H}|${STRUCTURES.length}`;
+  const hit = minimapBaseCache.get(key);
+  if (hit) return hit;
+  const fit = fitWholeMap(bounds, W, H);
+  const px = (x: number): number => worldToMinimap(bounds, fit, x, bounds.minZ).x;
+  const pz = (z: number): number => worldToMinimap(bounds, fit, bounds.minX, z).y;
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  const octx = off.getContext('2d')!;
+  octx.fillStyle = '#14557f';
+  octx.fillRect(0, 0, W, H);
+  // terreno em células de ~5m numa imagem menor, ampliada suave (foto)
+  const cellM = 5;
+  const cellsX = Math.ceil((bounds.maxX - bounds.minX) / cellM);
+  const cellsZ = Math.ceil((bounds.maxZ - bounds.minZ) / cellM);
+  const small = document.createElement('canvas');
+  small.width = cellsX; small.height = cellsZ;
+  const sctx = small.getContext('2d')!;
+  for (let gz = 0; gz < cellsZ; gz++) {
+    for (let gx = 0; gx < cellsX; gx++) {
+      const wx = bounds.minX + (gx + 0.5) * cellM;
+      const wz = bounds.minZ + (gz + 0.5) * cellM;
+      sctx.fillStyle = terrainTopColor(getTerrainHeight(wx, wz));
+      sctx.fillRect(gx, gz, 1, 1);
+    }
+  }
+  octx.imageSmoothingEnabled = true;
+  octx.drawImage(small, fit.offsetX, fit.offsetY, fit.width, fit.height);
+  // estradas reais do mapa
+  octx.lineCap = 'round';
+  octx.strokeStyle = 'rgba(52,58,66,.92)';
+  for (const road of ROAD_SEGMENTS) {
+    octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale);
+    octx.beginPath();
+    octx.moveTo(px(road.x1), pz(road.z1));
+    octx.lineTo(px(road.x2), pz(road.z2));
+    octx.stroke();
+  }
+  octx.strokeStyle = 'rgba(255,255,255,.4)';
+  octx.lineWidth = 1.4;
+  octx.setLineDash([6, 6]);
+  for (const road of ROAD_SEGMENTS) {
+    octx.beginPath();
+    octx.moveTo(px(road.x1), pz(road.z1));
+    octx.lineTo(px(road.x2), pz(road.z2));
+    octx.stroke();
+  }
+  octx.setLineDash([]);
+  // telhados das construções (vista de cima de verdade)
+  for (const st of STRUCTURES) {
+    if (st.x < bounds.minX || st.x > bounds.maxX || st.z < bounds.minZ || st.z > bounds.maxZ) continue;
+    octx.save();
+    octx.translate(px(st.x), pz(st.z));
+    octx.rotate(-st.rotY);
+    // estruturas enormes (porto/navio/plataforma) em tom de concreto,
+    // senão viram um blocão vermelho na imagem de cima
+    octx.fillStyle = st.width * st.depth > 900 ? 'rgba(100,116,139,.85)'
+      : `#${(st.roofColor >>> 0).toString(16).padStart(6, '0')}`;
+    octx.strokeStyle = 'rgba(0,0,0,.35)';
+    octx.lineWidth = 1;
+    const w = Math.max(3, st.width * fit.scale);
+    const d = Math.max(3, st.depth * fit.scale);
+    octx.fillRect(-w / 2, -d / 2, w, d);
+    octx.strokeRect(-w / 2, -d / 2, w, d);
+    octx.restore();
+  }
+  if (minimapBaseCache.size > 6) minimapBaseCache.clear();
+  minimapBaseCache.set(key, off);
+  return off;
+}
+
 function drawMinimap(s: MatchSnapshot): void {
   const canvas = app.querySelector('[data-testid="minimap"]') as HTMLCanvasElement | null;
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
   const W = canvas.width;
   const H = canvas.height;
-  const bounds = s.gameMode === 'zombies'
+  // v43: no Battle Royale o minimapa mostra a Ilha Bermuda INTEIRA
+  // vista de cima (costa, estradas, locais e parque), sem zoom local.
+  // Nos modos de arena, mostra a arena inteira do mesmo jeito.
+  const bounds: MapBounds = s.gameMode === 'zombies'
     ? { minX: -186, maxX: -110, minZ: 156, maxZ: 196 }
     : s.gameMode === 'cs'
     ? (s.cs?.mapId === 'porto'
@@ -4584,202 +4668,200 @@ function drawMinimap(s: MatchSnapshot): void {
         : { minX: 140, maxX: 270, minZ: 36, maxZ: 188 })
     : s.gameMode === 'training'
       ? { minX: 0, maxX: 100, minZ: 264, maxZ: 380 }
-      // zoom local: ~200m ao redor do jogador (mapa todo só no mapa grande)
-      : { minX: s.player.x - 100, maxX: s.player.x + 100,
-          minZ: s.player.z - 100, maxZ: s.player.z + 100 };
-  const { minX, maxX, minZ, maxZ } = bounds;
-  const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
-  const pz = (z: number): number => ((z - minZ) / (maxZ - minZ)) * H;
-  const scaleX = W / (maxX - minX);
+      : BERMUDA_WHOLE_MAP_BOUNDS;
+  const fit = fitWholeMap(bounds, W, H);
+  const px = (x: number): number => worldToMinimap(bounds, fit, x, bounds.minZ).x;
+  const pz = (z: number): number => worldToMinimap(bounds, fit, bounds.minX, z).y;
+  const scaleX = fit.scale;
+  const inside = (x: number, z: number): boolean =>
+    x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
 
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#155e86';
-  ctx.fillRect(0, 0, W, H);
-  // massa de terra aproximada da Ilha Bermuda
-  ctx.fillStyle = '#3f7d3a';
-  ctx.beginPath();
-  ctx.ellipse(px(10), pz(80), 330 * scaleX, 300 * scaleX, 0.25, 0, Math.PI * 2);
-  ctx.fill();
-  {
-    ctx.fillStyle = '#4c8a44';
-    ctx.beginPath();
-    ctx.ellipse(px(48), pz(330), 95 * scaleX, 80 * scaleX, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // v30: península leste com o Parque Estrela do Sul
-    ctx.beginPath();
-    ctx.ellipse(px(330), pz(346), 190 * scaleX, 82 * scaleX, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.font = '13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('🎡', px(408), pz(346) + 5);
-    ctx.fillStyle = 'rgba(255,255,255,.92)';
-    ctx.font = '700 8px sans-serif';
-    ctx.fillText('PARQUE', px(408), pz(346) + 16);
-  }
-  // locais nomeados
+  ctx.drawImage(minimapBaseImage(bounds, W, H), 0, 0);
+  // locais nomeados (nome curto legível no tamanho do HUD)
+  const shortName = (name: string): string => name
+    .replace('Parque Estrela do Sul', 'PARQUE')
+    .replace('Plataforma de Petróleo', 'PLATAFORMA')
+    .replace('Vilarejo ', '').replace('Vila ', '').replace('Ilha ', '')
+    .replace('Mercado da Ilha', 'MERCADO').replace('Do Farol', 'FAROL').toUpperCase();
+  ctx.textAlign = 'center';
   for (const poi of (s.gameMode === 'br' ? s.brMap.pois : POIS)) {
-    if (poi.x < minX || poi.x > maxX || poi.z < minZ || poi.z > maxZ) continue;
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    if (!inside(poi.x, poi.z)) continue;
+    ctx.fillStyle = 'rgba(255,255,255,.95)';
     ctx.beginPath();
-    ctx.arc(px(poi.x), pz(poi.z), 3.4, 0, Math.PI * 2);
+    ctx.arc(px(poi.x), pz(poi.z), 4.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '700 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(0,0,0,.65)';
-    ctx.lineWidth = 3;
-    const label = (poi as { name?: string }).name ?? '';
-    if (label) { ctx.strokeText(label, px(poi.x), pz(poi.z) - 7); ctx.fillText(label, px(poi.x), pz(poi.z) - 7); }
+    const label = shortName((poi as { name?: string }).name ?? '');
+    if (label && s.gameMode === 'br') {
+      ctx.font = '800 19px sans-serif';
+      ctx.strokeStyle = 'rgba(0,0,0,.8)';
+      ctx.lineWidth = 5;
+      const half = ctx.measureText(label).width / 2;
+      const lx = Math.max(half + 4, Math.min(W - half - 4, px(poi.x)));
+      ctx.strokeText(label, lx, pz(poi.z) - 10);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, lx, pz(poi.z) - 10);
+    }
   }
-  if (408 >= minX && 408 <= maxX && 346 >= minZ && 346 <= maxZ) {
-    ctx.font = '20px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('🎡', px(408), pz(346) + 7);
+  if (s.gameMode === 'br') {
+    ctx.font = '30px sans-serif';
+    ctx.fillText('🎡', px(408), pz(346) + 10);
   }
   // zona atual e próxima (só Battle Royale); arena nos modos novos
   if (s.gameMode !== 'br') {
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(px(minX + 12), pz(minZ + 10), (maxX - minX - 24) * scaleX, (maxZ - minZ - 20) * scaleX);
-  }
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 3;
-  if (s.gameMode === 'br') {
+    ctx.lineWidth = 3;
+    ctx.strokeRect(px(bounds.minX + 6), pz(bounds.minZ + 5),
+      (bounds.maxX - bounds.minX - 12) * scaleX, (bounds.maxZ - bounds.minZ - 10) * scaleX);
+  } else {
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(px(s.zone.x), pz(s.zone.z), s.zone.radius * scaleX, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(px(s.zone.tx), pz(s.zone.tz), s.zone.tradius * scaleX, 0, Math.PI * 2);
     ctx.stroke();
   }
   // tiro inimigo (até 150m): bolinha vermelha por alguns segundos
   for (const shot of s.shots) {
+    if (!inside(shot.x, shot.z)) continue;
     ctx.fillStyle = '#ef4444';
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(px(shot.x), pz(shot.z), 6, 0, Math.PI * 2);
+    ctx.arc(px(shot.x), pz(shot.z), 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
-  // veículos (Parte 3)
-  ctx.font = '11px sans-serif';
+  // veículos: ponto pequeno; helicóptero/barco com ícone
   ctx.textAlign = 'center';
   for (const v of s.vehicles) {
-    if (v.destroyed) continue;
-    ctx.fillText(v.kind === 'helicopter' ? '🚁' : v.kind === 'boat' ? '🚤' : v.kind === 'moto' ? '🏍️' : '🚗', px(v.x), pz(v.z) + 4);
+    if (v.destroyed || !inside(v.x, v.z)) continue;
+    if (v.kind === 'helicopter' || v.kind === 'boat') {
+      ctx.font = '24px sans-serif';
+      ctx.fillText(v.kind === 'helicopter' ? '🚁' : '🚤', px(v.x), pz(v.z) + 8);
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px(v.x), pz(v.z), 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
-  // v32: rota do avião + quem já pulou (paraquedas no minimapa)
+  // rota do avião + quem já pulou (paraquedas no minimapa)
   if (s.plane && (s.phase === 'plane' || s.phase === 'falling' || s.phase === 'chute')) {
     const pl = s.plane;
     ctx.strokeStyle = 'rgba(250,204,21,.85)';
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([9, 7]);
     ctx.beginPath();
     ctx.moveTo(px(pl.x - pl.dirX * 560), pz(pl.z - pl.dirZ * 560));
     ctx.lineTo(px(pl.x + pl.dirX * 560), pz(pl.z + pl.dirZ * 560));
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = '15px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('✈️', px(pl.x), pz(pl.z) + 5);
-    ctx.font = '11px sans-serif';
-    for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 4);
+    ctx.font = '28px sans-serif';
+    ctx.fillText('✈️', px(pl.x), pz(pl.z) + 9);
+    ctx.font = '20px sans-serif';
+    for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 7);
   }
-  // aliados e airdrop
+  // equipe
   for (const ally of s.allies) {
+    if (!inside(ally.x, ally.z)) continue;
     ctx.fillStyle = ally.downed ? '#fb923c' : '#4ade80';
+    ctx.strokeStyle = '#052e12';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(px(ally.x), pz(ally.z), 4.5, 0, Math.PI * 2);
+    ctx.arc(px(ally.x), pz(ally.z), 9, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
   }
-  if (s.airdrop) {
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(px(s.airdrop.x) - 5, pz(s.airdrop.z) - 5, 10, 10);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(px(s.airdrop.x) - 5, pz(s.airdrop.z) - 5, 10, 10);
+  if (s.airdrop && inside(s.airdrop.x, s.airdrop.z)) {
+    ctx.font = '30px sans-serif';
+    ctx.fillText('📦', px(s.airdrop.x), pz(s.airdrop.z) + 10);
   }
   // Noite dos Infectados: barricadas, estações e infectados
   if (s.gameMode === 'zombies' && s.zombie) {
     for (const bar of s.zombie.barricades) {
       const bx = bar.side === 'oeste' ? -162 : -134;
       ctx.strokeStyle = bar.alive ? '#d97706' : '#ef4444';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(px(bx), pz(166));
       ctx.lineTo(px(bx), pz(186));
       ctx.stroke();
     }
-    ctx.font = '13px sans-serif';
+    ctx.font = '26px sans-serif';
     for (const st of s.zombie.stations) {
-      ctx.fillText(st.id === 'armas' ? '🔫' : st.id === 'itens' ? '🩹' : '🎁', px(st.x), pz(st.z) + 4);
+      ctx.fillText(st.id === 'armas' ? '🔫' : st.id === 'itens' ? '🩹' : '🎁', px(st.x), pz(st.z) + 9);
     }
     for (const z of s.zombie.zombies) {
       ctx.fillStyle = z.boss ? '#ef4444' : '#a3e635';
       ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(px(z.x), pz(z.z), z.boss ? 8 : 4.2, 0, Math.PI * 2);
+      ctx.arc(px(z.x), pz(z.z), z.boss ? 13 : 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      if (z.boss) ctx.fillText('👹', px(z.x), pz(z.z) - 9);
+      if (z.boss) ctx.fillText('👹', px(z.x), pz(z.z) - 14);
     }
   }
-  // rivais revelados pelo Pulso Sonda da Iara (Parte 6)
+  // rivais revelados pelo Pulso Sonda da Iara
   for (const r of s.revealed) {
+    if (!inside(r.x, r.z)) continue;
     ctx.fillStyle = '#ef4444';
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(px(r.x), pz(r.z), 5.5, 0, Math.PI * 2);
+    ctx.arc(px(r.x), pz(r.z), 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
   // marca do jogador (mapa grande) + linha até ela
   if (mapMarker) {
-    ctx.strokeStyle = 'rgba(250,204,21,.8)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(250,204,21,.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
     ctx.beginPath();
     ctx.moveTo(px(s.player.x), pz(s.player.z));
     ctx.lineTo(px(mapMarker.x), pz(mapMarker.z));
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.font = '16px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 5);
+    ctx.font = '32px sans-serif';
+    ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 11);
   }
-  // jogador (seta na direção da mira)
+  // jogador (setinha na direção da mira + cone do ângulo de visão)
   const cx = px(s.player.x);
   const cy = pz(s.player.z);
   const fx = -Math.sin(s.player.yaw);
   const fz = -Math.cos(s.player.yaw);
   const ang = Math.atan2(fz, fx);
-  // cone do ângulo de visão + setinha do jogador
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(ang);
-  ctx.fillStyle = 'rgba(250,204,21,.28)';
+  ctx.fillStyle = 'rgba(250,204,21,.30)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.arc(0, 0, 46, -0.62, 0.62);
+  ctx.arc(0, 0, 64, -0.62, 0.62);
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = '#facc15';
   ctx.strokeStyle = '#111827';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(13, 0);
-  ctx.lineTo(-9, -8);
-  ctx.lineTo(-4, 0);
-  ctx.lineTo(-9, 8);
+  ctx.moveTo(20, 0);
+  ctx.lineTo(-14, -12);
+  ctx.lineTo(-6, 0);
+  ctx.lineTo(-14, 12);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.restore();
 }
-
 
 /* FPS + dica de girar o celular */
 setInterval(() => {

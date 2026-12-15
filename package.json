@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "42.0.0-mira-suave",
+  "version": "43.0.0-minimapa-ilha-inteira",
   "type": "module",
   "scripts": {
     "dev": "vite",

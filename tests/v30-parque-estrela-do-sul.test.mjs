@@ -58,8 +58,8 @@ test('parque ligado no jogo: local nomeado, loot, veículos, tirolesa, lançador
   assert.ok(Math.hypot(408 - bermuda.center.x, 346 - bermuda.center.z) < bermuda.zoneRadius,
     'parque dentro da zona inicial');
   const main = read('src/main.ts');
-  assert.match(main, /🎡/, 'parque no minimapa quando perto');
-  assert.match(main, /zoom local: ~200m/, 'minimapa zoom local (v37)');
+  assert.match(main, /🎡/, 'parque no minimapa da ilha inteira');
+  assert.match(main, /BERMUDA_WHOLE_MAP_BOUNDS/, 'minimapa pega a ilha inteira (v43)');
   const match = read('src/match.ts');
   // v34: zona fecha dentro dos bounds do mapa único (Bermuda), parque incluído
   assert.equal(BR_MAPS.length, 1, 'sem seleção de mapa: só Bermuda');
@@ -145,11 +145,11 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="47"/);
-  assert.match(manifest, /android:versionName="42.0-mira-suave"/);
+  assert.match(manifest, /android:versionCode="48"/);
+  assert.match(manifest, /android:versionName="43.0-minimapa-ilha-inteira"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v42\.0 · Mira Suave/);
-  assert.match(read('package.json'), /42.0.0-mira-suave/);
+  assert.match(read('src/main.ts'), /v43\.0 · Minimapa Ilha Inteira/);
+  assert.match(read('package.json'), /43.0.0-minimapa-ilha-inteira/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');

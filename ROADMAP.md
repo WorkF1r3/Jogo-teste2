@@ -440,3 +440,17 @@ testes. Não testado no Ace 2 Pro.
   dispersão/recuo menores e recuperação mais rápida.
 - APK v42, versionCode 47, mesmo package/assinatura, 287 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v43 (minimapa ilha inteira)
+- Minimapa do Battle Royale mostra a Ilha Bermuda TODA vista de cima
+  (imagem tipo foto gerada do terreno real: água/areia/grama/pedra,
+  estradas reais, telhados e locais nomeados, parque na ponta leste),
+  sem zoom local e sem cortar costa/plataforma. Retangular na
+  proporção da ilha (975x800m), maior e legível no HUD/editor.
+- Setinha do jogador com cone do ângulo de visão, equipe, zona
+  atual/próxima, marcações, rota do avião/paraquedas, airdrop e
+  bolinha vermelha de tiro inimigo até 150m continuam. Mapa grande
+  continua abrindo ao tocar, com marcação e zoom.
+- Imagem base em cache (só marcadores por frame), sem pesar no FPS.
+- APK v43, versionCode 48, mesmo package/assinatura, 293 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

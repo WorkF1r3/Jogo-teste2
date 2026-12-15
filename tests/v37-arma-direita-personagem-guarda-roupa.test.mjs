@@ -143,18 +143,18 @@ test('identidade v37 instala por cima da v36 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
   assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 42);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v42\.0/);
+  assert.match(read('src/main.ts'), /v43\.0/);
 });
 
-test('minimapa: maior, foto de cima real, zoom local, cone e tiro inimigo', () => {
+test('minimapa: ilha inteira de cima, cone e tiro inimigo (v43)', () => {
   const main = read('src/main.ts');
-  assert.match(main, /width="360" height="360"/);
-  assert.match(main, /zoom local: ~200m ao redor do jogador/);
+  assert.match(main, /width="720" height="591"/);
+  assert.match(main, /Ilha Bermuda INTEIRA/);
   assert.match(main, /getTerrainHeight\(wx, wz\)/);
   assert.match(main, /ROAD_SEGMENTS/);
   assert.match(main, /cone do ângulo de visão/);
   assert.match(main, /tiro inimigo \(até 150m\): bolinha vermelha/);
-  assert.match(read('src/style.css'), /min\(23vw, 36vh\)/);
+  assert.match(read('src/style.css'), /aspect-ratio: 975 \/ 800/);
   const match = read('src/match.ts');
   assert.match(match, /enemy: bot\.team === 'enemy'/);
   assert.match(match, /<= 150/);

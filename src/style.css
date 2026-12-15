@@ -1345,20 +1345,22 @@ button { font-family: inherit; cursor: pointer; }
    direita, fogo grande translúcido, HP fino embaixo no centro. */
 .match-hud { font-family: "Segoe UI", Roboto, system-ui, sans-serif; }
 .hud-top-left { top: 0; left: 0; gap: 0; }
-.match-hud .minimap { width: min(23vw, 36vh); height: min(23vw, 36vh);
+/* v43: minimapa retangular na proporção da ilha inteira (975x800m),
+   maior e legível, sem cortar costa/parque/plataforma. */
+.match-hud .minimap { width: min(27vw, 44vh); height: auto; aspect-ratio: 975 / 800;
   border-radius: 0; border: 1px solid rgba(255,255,255,.75); box-shadow: none; }
-.hud-side-icons { position: absolute; left: calc(min(18vw, 27vh) + 10px); top: 6px;
+.hud-side-icons { position: absolute; left: calc(min(27vw, 44vh) + 10px); top: 6px;
   display: flex; flex-direction: column; gap: 7px; }
 .hud-side-icons .mic-btn, .hud-side-icons .side-icon {
   width: clamp(38px, 8.5vh, 54px); height: clamp(38px, 8.5vh, 54px); border-radius: 50%;
   border: 1.5px solid rgba(255,255,255,.55); background: rgba(20,26,32,.48);
   color: #fff; font-size: clamp(17px, 3.6vh, 23px); display: grid; place-items: center;
   backdrop-filter: blur(2px); }
-.zone-label { position: absolute; left: 4px; top: calc(min(18vw, 27vh) + 64px);
+.zone-label { position: absolute; left: 4px; top: calc(min(22.2vw, 36.1vh) + 64px);
   background: rgba(0,0,0,.42); border: 0; border-radius: 2px; font-size: 10.5px; padding: 3px 7px; }
-.marker-chip { position: absolute; left: 4px; top: calc(min(18vw, 27vh) + 92px); }
-.allies { position: absolute; left: 0; top: calc(min(18vw, 27vh) + 2px);
-  width: min(18vw, 27vh); gap: 1px; font-size: 11px; }
+.marker-chip { position: absolute; left: 4px; top: calc(min(22.2vw, 36.1vh) + 92px); }
+.allies { position: absolute; left: 0; top: calc(min(22.2vw, 36.1vh) + 2px);
+  width: min(27vw, 44vh); gap: 1px; font-size: 11px; }
 .ally-row { display: flex; align-items: center; gap: 6px; padding: 3px 7px 3px 0;
   background: rgba(8,12,16,.55); border-left: 4px solid #38bdf8; color: #fff;
   text-transform: uppercase; letter-spacing: .04em; }
@@ -1455,7 +1457,7 @@ button { font-family: inherit; cursor: pointer; }
   background: linear-gradient(180deg,#8ec9e8 0%,#b9c99a 48%,#77875a 100%); }
 .hud-stage-deco { border-radius: 0; border: 1px solid rgba(255,255,255,.45);
   background: rgba(51,65,85,.55); }
-.hud-stage-deco.minimap-deco { left: 0; top: 0; width: 14%; height: 30%; }
+.hud-stage-deco.minimap-deco { left: 0; top: 0; width: 17%; height: 30%; }
 .hud-stage-deco.team-deco { left: 0; top: 31%; width: 14%; line-height: 1.5; font-size: 9.5px; }
 .hud-stage-deco.counter-deco { right: 0; top: 0; }
 .hud-stage-deco.weapons-deco { right: 0; top: 8%; width: 29%; display: grid;
