@@ -77,6 +77,20 @@ export const RENAN_BRIDGES: SmallBridgeDef[] = [
     style: 'coastal',
   },
   {
+    // v45: Ponte do Parque — saída alternativa direta do Cabo Leste
+    // (continente) para a entrada norte do Parque Estrela do Sul, sobre o
+    // estreito que antes afundava carro na estrada do Cabo Leste.
+    id: 'bridge-park',
+    name: 'Ponte do Parque · Saída Alternativa',
+    x1: 356,
+    z1: 140,
+    x2: 356,
+    z2: 252,
+    width: 10.4,
+    deckY: 6.8,
+    style: 'park',
+  },
+  {
     id: 'bridge-oil-rig',
     name: 'Ponte Oceânica · Plataforma de Petróleo',
     x1: -124,
@@ -158,19 +172,23 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'hangarNorte', x: -124, z: -186, padRadius: 7.0 },
   { id: 'capeTownNorth', x: 356, z: -24, padRadius: 6.6 },
   { id: 'capeTownCenter', x: 356, z: 86, padRadius: 7.2 },
-  { id: 'capeTownSouth', x: 348, z: 156, padRadius: 6.4 },
+  { id: 'capeTownSouth', x: 356, z: 124, padRadius: 6.8 },
   // v30: estrada da expansão leste até a entrada do parque
   { id: 'parkRoadMid', x: 252, z: 346, padRadius: 6.2 },
   { id: 'parkGate', x: 300, z: 346, padRadius: 7.0 },
   { id: 'parkPlaza', x: 348, z: 346, padRadius: 7.4 },
+  // v45: cabeceiras da Ponte do Parque (norte = continente, sul = parque)
+  { id: 'parkBridgeNorth', x: 356, z: 112, padRadius: 7.0 },
+  { id: 'parkBridgeSouth', x: 356, z: 278, padRadius: 7.0 },
+  { id: 'parkNorth', x: 338, z: 314, padRadius: 6.6 },
 ];
 
 const NODE_LOOKUP = new Map<string, RoadNode>(ROAD_NODES.map((n) => [n.id, n]));
 
-function roadEdge(fromId: string, toId: string, halfWidth: number): RoadSegment {
+function roadEdge(fromId: string, toId: string, halfWidth: number, isBridge = false): RoadSegment {
   const a = NODE_LOOKUP.get(fromId)!;
   const b = NODE_LOOKUP.get(toId)!;
-  return { from: fromId, to: toId, x1: a.x, z1: a.z, x2: b.x, z2: b.z, halfWidth };
+  return { from: fromId, to: toId, x1: a.x, z1: a.z, x2: b.x, z2: b.z, halfWidth, isBridge };
 }
 
 const BASE_ROADS: RoadSegment[] = [
@@ -214,7 +232,7 @@ const BASE_ROADS: RoadSegment[] = [
   roadEdge('farEastCoast', 'pochinokEast', 4.0),
   roadEdge('pochinokEast', 'capeTownCenter', 4.2),
   roadEdge('capeTownCenter', 'capeTownSouth', 4.0),
-  roadEdge('capeTownSouth', 'pochinokSouth', 4.0),
+  roadEdge('capeTownSouth', 'pochinokEast', 4.2),
 
   // 5. Pochinok Giant Flat Village Streets (SE Plain)
   roadEdge('midEast', 'pochinokNorth', 4.2),
@@ -246,6 +264,12 @@ const BASE_ROADS: RoadSegment[] = [
   roadEdge('sentosaFarEast', 'parkRoadMid', 4.4),
   roadEdge('parkRoadMid', 'parkGate', 4.4),
   roadEdge('parkGate', 'parkPlaza', 4.2),
+  // 9. v45: saída alternativa — Cabo Leste -> Ponte do Parque -> parque.
+  // Nenhuma estrada termina na água: o trecho do estreito é ponte.
+  roadEdge('capeTownSouth', 'parkBridgeNorth', 4.6),
+  roadEdge('parkBridgeNorth', 'parkBridgeSouth', 4.8, true),
+  roadEdge('parkBridgeSouth', 'parkNorth', 4.6),
+  roadEdge('parkNorth', 'parkPlaza', 4.4),
 ];
 
 export let ROAD_SEGMENTS: RoadSegment[] = [...BASE_ROADS];
@@ -295,6 +319,10 @@ export const TERRAIN_PADS: FlatPad[] = [
   // 13. v30: platô plano do Parque Estrela do Sul (nova ponta leste)
   { x: PARK_CENTER.x, z: PARK_CENTER.z, radius: 104, blend: 36, height: PARK_CENTER.groundY, bermudaOnly: true },
   { x: 262, z: 346, radius: 46, blend: 26, height: 5.2, bermudaOnly: true },
+  // 14. v45: casas em encosta niveladas (porta/piso nao enterrados)
+  { x: 16, z: -74, radius: 13, blend: 10, height: 9.9 },
+  { x: 118, z: -176, radius: 44, blend: 16, height: 8.6 },
+  { x: 118, z: -224, radius: 14, blend: 10, height: 8.6 },
 ];
 
 export function configureTerrainSeed(seed: number): void {
@@ -406,6 +434,67 @@ export function getRoadInfo(x: number, z: number): { onRoad: boolean; isDirt: bo
     return { onRoad: false, isDirt, edgeBlend: 1 - (minRatio - 1.0) / 0.5 };
   }
   return { onRoad: false, isDirt: false, edgeBlend: 0 };
+}
+
+/**
+ * v45: altura da superfície da estrada nivelada. O asfalto visual e o apoio
+ * (pé do personagem / suspensão do veículo) usam a MESMA altura: média
+ * ponderada do terreno ao longo do eixo da estrada (±16 m), para a pista
+ * não acompanhar cada ondulação nem deixar degrau nos cantos/cruzamentos.
+ * Retorna null fora de estrada ou sobre água (ponte cuida do trecho dela).
+ */
+export function getRoadSurfaceHeight(x: number, z: number): number | null {
+  let best: RoadSegment | null = null;
+  let bestRatio = 999;
+  let bestT = 0;
+  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
+    const seg = ROAD_SEGMENTS[i];
+    if (seg.isBridge) continue;
+    const dx = seg.x2 - seg.x1;
+    const dz = seg.z2 - seg.z1;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 1e-6) continue;
+    let t = ((x - seg.x1) * dx + (z - seg.z1) * dz) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const cx = seg.x1 + t * dx;
+    const cz = seg.z1 + t * dz;
+    const d = Math.hypot(x - cx, z - cz);
+    const ratio = d / seg.halfWidth;
+    if (ratio < bestRatio) {
+      bestRatio = ratio;
+      best = seg;
+      bestT = t;
+    }
+  }
+  if (!best || bestRatio > 1.5) return null;
+  const dx = best.x2 - best.x1;
+  const dz = best.z2 - best.z1;
+  const len = Math.hypot(dx, dz) || 1;
+  const dirX = dx / len;
+  const dirZ = dz / len;
+  const cx = best.x1 + bestT * dx;
+  const cz = best.z1 + bestT * dz;
+  const centerH = getTerrainHeight(cx, cz);
+  if (centerH <= WATER_LEVEL + 0.5) return null;
+  // Média longitudinal ponderada (janela de 32 m) = pista nivelada.
+  let sum = 0;
+  let wSum = 0;
+  for (const off of [-16, -10, -5, 0, 5, 10, 16]) {
+    const px = cx + dirX * off;
+    const pz = cz + dirZ * off;
+    const h = getTerrainHeight(px, pz);
+    if (h <= WATER_LEVEL + 0.5) continue;
+    const w = 1 - Math.abs(off) / 20;
+    sum += h * w;
+    wSum += w;
+  }
+  if (wSum <= 0) return null;
+  const leveled = sum / wSum;
+  // Nunca afunda nem flutua longe do terreno local: limita o desvio.
+  const clamped = Math.max(centerH - 0.55, Math.min(centerH + 0.55, leveled));
+  const blend = bestRatio <= 1 ? 1 : 1 - (bestRatio - 1) / 0.5;
+  const localH = getTerrainHeight(x, z);
+  return localH + (clamped + 0.12 - localH) * blend;
 }
 
 /**
@@ -573,8 +662,25 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
     const relZ = z - b.z1;
     const proj = relX * dirX + relZ * dirZ;
     const perp = Math.abs(-relX * dirZ + relZ * dirX);
-    const rampExtra = b.style === 'offshore' ? 12 : 2.2;
-    if (proj >= -rampExtra && proj <= len + 2.2 && perp <= b.width * 0.5) {
+    const rampExtra = b.style === 'offshore' ? 12 : b.style === 'park' ? 20 : 2.2;
+    const rampExtraEnd = b.style === 'park' ? 20 : 2.2;
+    if (proj >= -rampExtra && proj <= len + rampExtraEnd && perp <= b.width * 0.5) {
+      if (b.style === 'park') {
+        // Rampas suaves nas duas cabeceiras (continente 5,8 m / parque 5,2 m)
+        // até o tabuleiro arqueado — carro, moto e a pé atravessam sem degrau.
+        if (proj < 0) {
+          const t = (proj + rampExtra) / rampExtra;
+          const baseH = getTerrainHeight(b.x1 - dirX * rampExtra, b.z1 - dirZ * rampExtra);
+          return baseH + (b.deckY - baseH) * smoothstep(0, 1, t);
+        }
+        if (proj > len) {
+          const t = (len + rampExtraEnd - proj) / rampExtraEnd;
+          const baseH = getTerrainHeight(b.x2 + dirX * rampExtraEnd, b.z2 + dirZ * rampExtraEnd);
+          return baseH + (b.deckY - baseH) * smoothstep(0, 1, t);
+        }
+        const t = proj / len;
+        return b.deckY + Math.sin(t * Math.PI) * 0.9;
+      }
       if (b.style === 'offshore') {
         if (proj < 0) {
           // Smooth ramp from Renan Island (y=5.2) up to offshore bridge deck (y=6.4)
@@ -595,6 +701,9 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
 }
 
 export function getZoneInfo(x: number, z: number): { name: string; subtitle: string } {
+  if (Math.abs(x - 356) <= 14 && z >= 104 && z <= 286) {
+    return { name: 'PONTE DO PARQUE', subtitle: 'Saída Alternativa · Cabo Leste ↔ Parque Estrela do Sul' };
+  }
   if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
     return { name: 'PARQUE ESTRELA DO SUL', subtitle: 'Roda-Gigante, Carrossel, Montanha-Russa e Bate-Bate' };
   }

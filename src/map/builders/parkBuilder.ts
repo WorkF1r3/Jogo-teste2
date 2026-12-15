@@ -335,9 +335,10 @@ export function buildAmusementPark(): ParkVisuals {
   for (let i = 0; i < 72; i++) {
     const a = (i / 72) * Math.PI * 2;
     const da = Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI)));
-    if (da < 0.1) continue; // vão da entrada
+    if (da < 0.1) continue; // vão da entrada oeste
     const x = Math.cos(a) * PARK_CENTER.radius;
     const z = Math.sin(a) * PARK_CENTER.radius;
+    if (z < 0 && Math.abs(x + 52) < 8) continue; // v45: entrada norte da Ponte do Parque
     box(statik, 0.22, 1.5, 0.22, fenceMat, x, 0.75, z);
     const a2 = ((i + 1) / 72) * Math.PI * 2;
     const mx = Math.cos((a + a2) / 2) * PARK_CENTER.radius;
@@ -346,6 +347,15 @@ export function buildAmusementPark(): ParkVisuals {
     box(statik, segLen, 0.16, 0.12, fenceTop, mx, 1.42, mz, -(a + a2) / 2 + Math.PI / 2);
     box(statik, segLen, 0.12, 0.1, fenceMat, mx, 0.7, mz, -(a + a2) / 2 + Math.PI / 2);
   }
+
+  /* v45: portal norte (Ponte do Parque) */
+  for (const side of [-1, 1]) {
+    cyl(statik, 0.5, 0.65, 7.5, std(PALETTE.teal, 0.45, 0.3), -52 + side * 6.5, 3.75, -80.6, 12, true);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 9, 7), glow(PALETTE.yellow, 0.9));
+    ball.position.set(-52 + side * 6.5, 8.1, -80.6);
+    detail.add(ball);
+  }
+  box(statik, 14, 0.7, 0.3, std(PALETTE.yellow, 0.5, 0.2), -52, 7.6, -80.6);
 
   /* ---------- entrada: arco, placa e bilheteria ---------- */
   const gate = PARK_LAYOUT.gate;

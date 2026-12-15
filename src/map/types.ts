@@ -136,6 +136,8 @@ export interface RoadSegment {
   z2: number;
   halfWidth: number;
   isDirt?: boolean;
+  /** Trecho sobre ponte: o asfalto é desenhado pelo bridgeBuilder. */
+  isBridge?: boolean;
 }
 
 export interface SmallBridgeDef {
@@ -147,7 +149,7 @@ export interface SmallBridgeDef {
   z2: number;
   width: number;
   deckY: number;
-  style?: 'coastal' | 'offshore';
+  style?: 'coastal' | 'offshore' | 'park';
 }
 
 export interface POIDef {

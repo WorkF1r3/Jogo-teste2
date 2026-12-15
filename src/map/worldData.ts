@@ -15,6 +15,7 @@ import {
   getSurfaceType,
   getTerrainHeight,
   getRoadInfo,
+  getRoadSurfaceHeight,
 } from './terrain.ts';
 import type {
   AABB,
@@ -636,6 +637,12 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     // v30: veículos na entrada do parque (ponta leste)
     { id: 'veh-parque-sports', kind: 'sports', name: 'Esportivo do Parque', x: 292, z: 338, rotY: Math.PI * 0.5, color: 0xec4899, seats: 2 },
     { id: 'veh-parque-moto', kind: 'moto', name: 'Moto do Parque', x: 292, z: 354, rotY: -Math.PI * 0.5, color: pickCarColor('moto'), seats: 2 },
+    {
+      id: 'veh-ponte-parque-pickup', kind: 'pickup', name: 'Picape na Ponte do Parque',
+      x: 353.4, z: 196, rotY: 0.05, color: 0x0e7490, seats: 2,
+      overrideY: getBridgeDeckHeightAt(353.4, 196) ?? 7.6,
+    },
+    { id: 'veh-ponte-parque-moto', kind: 'moto', name: 'Moto da Saída do Parque', x: 362, z: 286, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
     { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 462, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
   ];
 
@@ -1087,6 +1094,10 @@ function addParkColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: W
     const a = ((i + 0.5) / 192) * Math.PI * 2;
     const da = Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI)));
     if (da < 0.075) continue;
+    // v45: vão norte para a Ponte do Parque (saída alternativa, x local -52)
+    const fx = Math.cos(a) * PARK_CENTER.radius;
+    const fz = Math.sin(a) * PARK_CENTER.radius;
+    if (fz < 0 && Math.abs(fx + 52) < 7.5) continue;
     const x = Math.cos(a) * PARK_CENTER.radius;
     const z = Math.sin(a) * PARK_CENTER.radius;
     cyl(x, z, 1.35, 1.55, 'parque-cerca');
@@ -1170,8 +1181,8 @@ function addTwoStoryHouseColliders(s: StructureDef, h: StructureColliderHelper) 
   const f1Y = 3.85;
   const wallH = 3.6;
 
-  h.addSlab(-hw - 0.25, -hd - 0.25, hw + 0.25, hd + 1.4, 0.28, 0.5, 'concrete', 'Térreo');
-  h.addRamp(-1.8, hd + 1.3, 1.8, hd + 2.2, 'z-', 0.0, 0.28, 'concrete');
+  h.addSlab(-hw - 0.25, -hd - 0.25, hw + 0.25, hd + 2.25, 0.28, 0.55, 'concrete', 'Térreo');
+  h.addRamp(-2.0, hd + 2.1, 2.0, hd + 3.4, 'z-', 0.0, 0.28, 'concrete');
 
   h.addWall(-hw, -1.8, hd - t, -1.2, f1Y, hd);
   h.addWall(1.2, -1.8, hd - t, hw, f1Y, hd);
@@ -1714,7 +1725,8 @@ export function sampleSupportHeight(
   // para a perna não entrar na estrada/cantos.
   const road = getRoadInfo(x, z);
   if (road.edgeBlend > 0 && bestY > WATER_LEVEL + 0.5) {
-    const roadY = bestY + 0.12 * road.edgeBlend;
+    // v45: apoio na pista nivelada (mesma altura do asfalto visual)
+    const roadY = getRoadSurfaceHeight(x, z) ?? bestY + 0.12 * road.edgeBlend;
     if (roadY <= currentY + maxStepUp && roadY > bestY) {
       bestY = roadY; bestSurface = road.isDirt ? 'sand' : 'road'; bestLabel = 'Estrada';
     }
@@ -1724,11 +1736,13 @@ export function sampleSupportHeight(
     bestY = bridgeY;
     bestSurface = 'road';
     bestLabel =
-      z > BRIDGE_CONFIG.startZ - 20
-        ? 'Ponte Sul'
-        : x < -120
-          ? 'Ponte Oceânica'
-          : 'Ponte · Ilha Central';
+      Math.abs(x - 356) <= 8 && z >= 104 && z <= 286
+        ? 'Ponte do Parque'
+        : z > BRIDGE_CONFIG.startZ - 20 && Math.abs(x - BRIDGE_CONFIG.centerX) <= 10
+          ? 'Ponte Sul'
+          : x < -120
+            ? 'Ponte Oceânica'
+            : 'Ponte · Ilha Central';
     onStructure = true;
   }
 
@@ -1740,7 +1754,8 @@ export function sampleSupportHeight(
       z >= slab.minZ - PLAYER_RADIUS * 0.45 &&
       z <= slab.maxZ + PLAYER_RADIUS * 0.45
     ) {
-      if (slab.topY <= currentY + maxStepUp && slab.topY > bestY) {
+      const embedded = currentY < slab.topY && currentY >= slab.topY - slab.thickness - 0.85;
+      if ((slab.topY <= currentY + maxStepUp || embedded) && slab.topY > bestY) {
         bestY = slab.topY;
         bestSurface = slab.surface;
         bestLabel = slab.floorLabel ?? 'Estrutura';
@@ -1764,7 +1779,8 @@ export function sampleSupportHeight(
       else t = (r.maxZ - z) / Math.max(0.01, r.maxZ - r.minZ);
       t = Math.max(0, Math.min(1, t));
       const rampY = r.startY + (r.endY - r.startY) * t;
-      if (rampY <= currentY + maxStepUp + 0.35 && rampY > bestY) {
+      const embeddedRamp = currentY < rampY && currentY >= rampY - 1.15;
+      if ((rampY <= currentY + maxStepUp + 0.35 || embeddedRamp) && rampY > bestY) {
         bestY = rampY;
         bestSurface = r.surface;
         bestLabel = 'Escada';

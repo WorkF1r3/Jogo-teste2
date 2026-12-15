@@ -5,6 +5,7 @@ import {
   WATER_LEVEL,
   WORLD_HALF_SIZE,
   getRoadInfo,
+  getRoadSurfaceHeight,
   getTerrainHeight,
   getTerrainNormal,
 } from '../terrain';
@@ -472,7 +473,7 @@ export function buildTerrainAndOcean(
   }
 
   for (const seg of ROAD_SEGMENTS) {
-    if (seg.isDirt) continue;
+    if (seg.isDirt || seg.isBridge) continue; // ponte desenha o próprio tabuleiro
     const rawDx = seg.x2 - seg.x1;
     const rawDz = seg.z2 - seg.z1;
     const rawLen = Math.hypot(rawDx, rawDz);
@@ -498,11 +499,11 @@ export function buildTerrainAndOcean(
     const dz = sz2 - sz1;
     const length = Math.hypot(dx, dz);
 
-    const steps = Math.max(14, Math.ceil(length / 2.6));
+    const steps = Math.max(14, Math.ceil(length / 2.2));
     const perpX = -dirZ;
     const perpZ = dirX;
     const hw = seg.halfWidth;
-    const skirtW = hw + 0.95;
+    const skirtW = hw + 1.3; // acostamento mais largo e visível
 
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -528,12 +529,15 @@ export function buildTerrainAndOcean(
       const hR = getTerrainHeight(rx, rz);
       const hSR = getTerrainHeight(srx, srz);
 
-      const roadLevel = Math.max(WATER_LEVEL + 0.6, hC, (hL + hR) * 0.5) + 0.11;
-      const ySL = Math.min(hSL - 0.36, roadLevel - 0.38);
-      const yL = Math.max(hL + 0.05, roadLevel - 0.03);
-      const yC = Math.max(hC + 0.11, roadLevel + 0.03);
-      const yR = Math.max(hR + 0.05, roadLevel - 0.03);
-      const ySR = Math.min(hSR - 0.36, roadLevel - 0.38);
+      // v45: pista nivelada longitudinalmente (mesma altura do apoio físico),
+      // transversal quase plana com leve abaulamento — sem degrau no canto.
+      const surfaceY = getRoadSurfaceHeight(cx, cz);
+      const roadLevel = surfaceY ?? Math.max(WATER_LEVEL + 0.6, hC, (hL + hR) * 0.5) + 0.11;
+      const ySL = Math.min(hSL - 0.3, roadLevel - 0.42);
+      const yL = roadLevel - 0.04;
+      const yC = roadLevel + 0.02;
+      const yR = roadLevel - 0.04;
+      const ySR = Math.min(hSR - 0.3, roadLevel - 0.42);
 
       positions.push(slx, ySL, slz, lx, yL, lz, cx, yC, cz, rx, yR, rz, srx, ySR, srz);
       const vCoord = (t * length) / 11;

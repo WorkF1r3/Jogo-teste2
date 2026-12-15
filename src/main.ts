@@ -4551,6 +4551,16 @@ function drawBigMap(s: MatchSnapshot): void {
         octx.stroke();
       }
       octx.setLineDash([]);
+      // v45: Ponte do Parque destacada com bordas amarelas sobre o estreito
+      for (const road of ROAD_SEGMENTS) {
+        if (!road.isBridge) continue;
+        octx.strokeStyle = 'rgba(250,204,21,.95)';
+        octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX + 3);
+        octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+        octx.strokeStyle = 'rgba(52,58,66,.98)';
+        octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX);
+        octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+      }
       // telhados/estruturas amarelo/areia também no mapa grande (v44):
       // vermelho só para tiro inimigo/dano, nunca na base do mapa
       for (const st of STRUCTURES) {
@@ -4690,6 +4700,16 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     octx.stroke();
   }
   octx.setLineDash([]);
+  // v45: Ponte do Parque com bordas amarelas também no minimapa local
+  for (const road of ROAD_SEGMENTS) {
+    if (!road.isBridge) continue;
+    octx.strokeStyle = 'rgba(250,204,21,.95)';
+    octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale + 3);
+    octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+    octx.strokeStyle = 'rgba(52,58,66,.98)';
+    octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale);
+    octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+  }
   // telhados das construções (vista de cima de verdade)
   for (const st of STRUCTURES) {
     if (st.x < bounds.minX || st.x > bounds.maxX || st.z < bounds.minZ || st.z > bounds.maxZ) continue;

@@ -1,6 +1,8 @@
-# Ilha Bermuda — Android (v39: Chapéu, Capacete e Colete)
+# Ilha Bermuda — Android (v45: Ponte do Parque, Estradas e Pisos)
 
-**v39 (atual):** **chapéu grátis** no guarda-roupa (boné, bucket,
+**v45 (atual):** ponte direta Cabo Leste <-> Parque Estrela do Sul (saída alternativa, pilares/grades/rampas/colisão/minimapa), estrada que caía na água corrigida, estradas niveladas com acostamento, pisos das casas sem afundar (térreo/1º andar/escada/porta, jogador e bots). 306 testes automatizados. Não testado no Ace 2 Pro do Erick.
+
+**v39:** **chapéu grátis** no guarda-roupa (boné, bucket,
 chapéu de aba e gorro, 8 cores, salvo e online; some sob o capacete),
 **capacete loot nv1/2/3** refeito arredondado seguindo o crânio
 (casco, saia, aba curva, nervura, trilhos, orelha/nuca/bochecha,

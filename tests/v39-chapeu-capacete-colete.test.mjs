@@ -174,8 +174,8 @@ test('colete rente ao torso: placas, alças, bolsos, sem atravessar', async () =
 
 test('versão v39 e identidade de instalação', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="49"/);
-  assert.match(manifest, /44.0-minimapa-local-amarelo/);
+  assert.match(manifest, /versionCode="50"/);
+  assert.match(manifest, /45.0-ponte-parque-estradas/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
   assert.match(read('src/main.ts'), /v44\.0/);

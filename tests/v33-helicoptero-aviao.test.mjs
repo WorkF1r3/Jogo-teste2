@@ -170,11 +170,11 @@ test('avião reformado: fuselagem afilada, asa enflechada, sem bloco/esfera', ()
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="49"/);
-  assert.match(manifest, /android:versionName="44.0-minimapa-local-amarelo"/);
+  assert.match(manifest, /android:versionCode="50"/);
+  assert.match(manifest, /android:versionName="45.0-ponte-parque-estradas"/);
   assert.match(manifest, /sensorLandscape/);
   assert.match(read('src/main.ts'), /v44\.0 · Minimapa Local Amarelo/);
-  assert.match(read('package.json'), /44.0.0-minimapa-local-amarelo/);
+  assert.match(read('package.json'), /45.0.0-ponte-parque-estradas/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

@@ -278,16 +278,17 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     bridgeGroup.name = b.id;
 
     const isOffshore = b.style === 'offshore';
+    const isPark = b.style === 'park';
     const dx = b.x2 - b.x1;
     const dz = b.z2 - b.z1;
     const spanLen = Math.hypot(dx, dz);
     const dirX = dx / spanLen;
     const dirZ = dz / spanLen;
     const yaw = Math.atan2(dx, dz);
-    const rampStart = isOffshore ? -12.0 : -1.8;
-    const rampEnd = spanLen + 1.8;
+    const rampStart = isOffshore ? -12.0 : isPark ? -20.0 : -1.8;
+    const rampEnd = spanLen + (isPark ? 20.0 : 1.8);
     const totalCauseway = rampEnd - rampStart;
-    const steps = isOffshore ? 36 : 14;
+    const steps = isOffshore ? 36 : isPark ? 52 : 14;
     const sLen = totalCauseway / steps;
     const bHalfW = b.width * 0.5;
 
@@ -321,7 +322,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
         new THREE.BoxGeometry(b.width + 0.4, isOffshore ? 0.65 : 0.45, hyp),
         isOffshore ? darkSteelMat : concreteMat,
       );
-      underDeck.position.set(0, ym - (isOffshore ? 0.62 : 0.48), localZm);
+      underDeck.position.set(0, ym - (isOffshore || isPark ? 0.62 : 0.48), localZm);
       underDeck.rotation.x = -pitch;
       underDeck.receiveShadow = true;
       bridgeGroup.add(underDeck);
@@ -329,7 +330,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
       for (const side of [-1, 1]) {
         const curb = new THREE.Mesh(
           new THREE.BoxGeometry(0.45, 0.38, hyp),
-          isOffshore ? hazardYellowMat : concreteMat,
+          isOffshore || isPark ? hazardYellowMat : concreteMat,
         );
         curb.position.set(side * (bHalfW - 0.16), ym + 0.14, localZm);
         curb.rotation.x = -pitch;
@@ -337,7 +338,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
 
         const topRail = new THREE.Mesh(
           new THREE.BoxGeometry(0.15, 0.15, hyp),
-          isOffshore ? hazardYellowMat : woodMat,
+          isOffshore || isPark ? hazardYellowMat : woodMat,
         );
         topRail.position.set(side * (bHalfW - 0.12), ym + 1.06, localZm);
         topRail.rotation.x = -pitch;
@@ -351,8 +352,8 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     }
 
     // Seabed Piers & Overhead Industrial Gantries for the Offshore Oil Rig Bridge
-    const pierStep = isOffshore ? 22 : spanLen / 3.2;
-    const pierCountLocal = isOffshore ? Math.max(5, Math.floor(spanLen / pierStep)) : 4;
+    const pierStep = isOffshore ? 22 : isPark ? 18 : spanLen / 3.2;
+    const pierCountLocal = isOffshore || isPark ? Math.max(5, Math.floor(spanLen / pierStep)) : 4;
     for (let k = 0; k < pierCountLocal; k++) {
       const frac = (k + 0.5) / pierCountLocal;
       const lz = frac * spanLen;
@@ -362,14 +363,14 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
 
       for (const side of [-1, 1]) {
         const col = new THREE.Mesh(
-          new THREE.CylinderGeometry(isOffshore ? 0.65 : 0.42, isOffshore ? 0.78 : 0.52, pierH, 8),
+          new THREE.CylinderGeometry(isOffshore || isPark ? 0.72 : 0.42, isOffshore || isPark ? 0.88 : 0.52, pierH, 10),
           isOffshore ? darkSteelMat : concreteMat,
         );
         col.position.set(side * (bHalfW - 0.7), pierBottom + pierH * 0.5, lz);
         col.castShadow = true;
         bridgeGroup.add(col);
 
-        if (isOffshore) {
+        if (isOffshore || isPark) {
           const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4, 8), hazardYellowMat);
           collar.position.set(side * (bHalfW - 0.7), WATER_LEVEL + 0.25, lz);
           bridgeGroup.add(collar);
@@ -406,7 +407,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     }
 
     // Warm Entrance Lamp Posts
-    for (const lz of [1.2, spanLen - 1.2]) {
+    for (const lz of isPark ? [-14, 18, 52, 86, 120, spanLen - 4, spanLen + 14] : [1.2, spanLen - 1.2]) {
       const py = sampleBridgeY(lz);
       for (const side of [-1, 1]) {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 3.6, 8), darkSteelMat);
@@ -419,6 +420,20 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
       }
     }
 
+    if (isPark) {
+      // Placas amarelas nas cabeceiras da saída alternativa do parque
+      for (const lz of [-16, spanLen + 16]) {
+        const py = sampleBridgeY(lz);
+        for (const side of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.4, 0.24), darkSteelMat);
+          post.position.set(side * (bHalfW + 0.4), py + 1.7, lz);
+          bridgeGroup.add(post);
+        }
+        const board = new THREE.Mesh(new THREE.BoxGeometry(b.width - 1.4, 0.85, 0.16), hazardYellowMat);
+        board.position.set(0, py + 3.55, lz);
+        bridgeGroup.add(board);
+      }
+    }
     mergeStaticGroupMeshes(bridgeGroup);
     group.add(bridgeGroup);
   }

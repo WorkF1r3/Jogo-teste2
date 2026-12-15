@@ -3457,8 +3457,10 @@ export class Match {
           if (this.landImpact > 13) this.playerVel.x *= 0.72, this.playerVel.z *= 0.72;
         }
       } else {
-        // Desce degrau/rampa suave em vez de colar instantaneamente.
-        this.playerPos.y = damp(this.playerPos.y, support, 22, dt);
+        // v45: subindo piso/escada o pe cola no apoio (sem afundar);
+        // descendo, suaviza o degrau.
+        this.playerPos.y = support > this.playerPos.y
+          ? support : damp(this.playerPos.y, support, 22, dt);
         if (Math.abs(this.playerPos.y - support) < 0.012) this.playerPos.y = support;
         this.grounded = true;
       }
@@ -3791,7 +3793,7 @@ export class Match {
     const support = botSwimming
       ? -1.25
       : Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
-    bot.pos.y = lerp(bot.pos.y, support, Math.min(1, dt * 10));
+    bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, Math.min(1, dt * 14));
     if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
 
     bot.group.position.copy(bot.pos);
@@ -5576,7 +5578,7 @@ export class Match {
 
   private syncActorVisual(bot: Bot, moving: number, t: number, armsForward = false): void {
     const support = Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
-    bot.pos.y = lerp(bot.pos.y, support, Math.min(1, 0.25));
+    bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, 0.4);
     if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
@@ -6942,7 +6944,7 @@ export class Match {
         human.grounded = true;
       }
     } else {
-      bot.pos.y = damp(bot.pos.y, support, 22, dt);
+      bot.pos.y = support > bot.pos.y ? support : damp(bot.pos.y, support, 22, dt);
       if (Math.abs(bot.pos.y - support) < 0.012) bot.pos.y = support;
       human.grounded = true;
     }

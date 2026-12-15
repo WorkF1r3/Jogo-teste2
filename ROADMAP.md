@@ -464,3 +464,16 @@ testes. Não testado no Ace 2 Pro.
   mapa grande; vermelho só para tiro inimigo/dano.
 - APK v44, versionCode 49, mesmo package/assinatura, 298 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v45 (ponte do parque, estradas e pisos)
+- Estrada de Cabo Leste nao entra mais na agua: no sul movido para terra
+  e rota refeita; nenhuma estrada termina em agua/abismo sem ponte.
+- Ponte do Parque (saida alternativa Cabo Leste <-> Parque Estrela do
+  Sul): tabuleiro arqueado, rampas nas cabeceiras, pilares, grades,
+  postes, placas, colisao carro/moto/a pe, entrada norte do parque,
+  destaque amarelo no minimapa/mapa grande.
+- Estradas niveladas (apoio = asfalto visual), acostamento mais largo.
+- Pisos das casas: casas em encosta niveladas (porta nao enterrada),
+  varanda/rampa da porta maiores, pe afundado no piso recupera para a
+  laje, subir piso/escada cola o pe no apoio (jogador, bots e online).
+- APK v45, versionCode 50, mesmo package/assinatura, 306 testes.
