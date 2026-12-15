@@ -14,8 +14,9 @@ import {
 } from './modesLogic';
 import { POIS, STRUCTURES } from './map/worldData';
 import {
-  BERMUDA_WHOLE_MAP_BOUNDS, fitWholeMap, localMinimapBounds,
-  markerArrowDeg, planMarkerRoute,
+  BERMUDA_WHOLE_MAP_BOUNDS, SQUAD_COLORS, bigMapTapToWorld, bigMapViewSize,
+  fitWholeMap, localMinimapBounds,
+  markerArrowDeg, planMarkerRoute, squadHudMarkers,
   structureTopColor, terrainTopColor, worldToMinimap,
   type MapBounds, type MarkerRoute,
 } from './minimapLogic';
@@ -53,7 +54,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v51.0 · Asfalto + Controles de Voo + Marcador com Rota';
+const VERSION = 'v52.0 · Marcador do Mapa + Squad com Distância';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -2285,6 +2286,7 @@ function openModeSelect(): void {
 let currentMatch: Match | null = null;
 let lastSnapshot: MatchSnapshot | null = null;
 // Mapa grande (v34): marcação do jogador, zoom e centro de arrastar.
+// A marca FICA marcada: fechar o mapa não apaga; só toque nela/botão remove.
 let mapMarker: { x: number; z: number } | null = null;
 // v51: rota do marcador (asfalto/pontes primeiro, campo no fim).
 // Pontes que não são segmentos de rua entram como arestas da rota.
@@ -2314,7 +2316,7 @@ function currentMarkerRoute(s: MatchSnapshot): MarkerRoute | null {
   return route;
 }
 let bigMapZoom = 1;
-let bigMapCenter = { x: 57, z: 70 };
+let bigMapCenter = { x: -28, z: 70 }; // centro real da ilha (-600..545): zoom 1 mostra tudo, incl. base aérea
 let matchRewardApplied = false;
 let settingsReturnToPause = false;
 
@@ -3621,6 +3623,7 @@ function showMatchHud(): void {
     <div class="scope-chip" data-testid="scope-chip">🎯 Mira de ferro</div>
     <div class="hitmarker" data-testid="hitmarker" aria-hidden="true">✕</div>
     <div class="damage-layer" data-testid="damage-layer"></div>
+    <div class="squad-markers" data-testid="squad-markers" aria-hidden="true"></div>
     <div class="match-banner" data-testid="match-banner"></div>
 
     <div class="hud-top-left">
@@ -3699,7 +3702,7 @@ function showMatchHud(): void {
           <button data-testid="big-map-close">Fechar ✕</button>
         </div>
       </div>
-      <canvas data-testid="big-map-canvas" width="960" height="640"></canvas>
+      <canvas data-testid="big-map-canvas" width="1145" height="800"></canvas>
       <div class="big-map-foot" data-testid="big-map-foot">Equipe verde · zona azul/amarela · rota do avião tracejada · sua marca amarela</div>
     </div>
 
@@ -3820,48 +3823,77 @@ function showMatchHud(): void {
     if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
   });
   if (bigCanvas) {
-    let drag: { id: number; x: number; y: number; moved: boolean } | null = null;
+    // v52: a marca entra JÁ no pointerdown (antes só no pointerup, e o
+    // arrasto de câmera do HUD capturava o ponteiro e roubava esse
+    // pointerup — apertar no canto não marcava nada). Arrastar de
+    // verdade (>12px) desfaz a marca do toque e vira pan do mapa.
+    // Toque em cima da marca existente remove ao soltar.
+    let drag: {
+      id: number; x: number; y: number; moved: boolean;
+      prevMarker: { x: number; z: number } | null;
+      markedOnDown: boolean; removeOnUp: boolean;
+    } | null = null;
+    const tapWorld = (e: PointerEvent): { x: number; z: number } =>
+      bigMapTapToWorld(bigCanvas.getBoundingClientRect(),
+        e.clientX, e.clientY, bigMapCenter, bigMapZoom);
+    const announceMarker = (): void => {
+      const route = lastSnapshot ? currentMarkerRoute(lastSnapshot) : null;
+      toast(route
+        ? `📍 Marcado! ${Math.round(route.straightM)}m de distância · rota ${Math.round(route.routeM)}m${route.mostlyRoad ? ' pelo asfalto' : ''}`
+        : '📍 Ponto marcado no mapa!');
+    };
     bigCanvas.addEventListener('pointerdown', (e) => {
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      e.preventDefault(); e.stopPropagation();
+      const point = tapWorld(e);
+      const onMarker = Boolean(mapMarker
+        && Math.hypot(mapMarker.x - point.x, mapMarker.z - point.z) < 22 / bigMapZoom);
+      drag = {
+        id: e.pointerId, x: e.clientX, y: e.clientY, moved: false,
+        prevMarker: mapMarker, markedOnDown: !onMarker, removeOnUp: onMarker,
+      };
+      if (!onMarker) {
+        mapMarker = point; markerRouteCache = null;
+        if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
+      }
       try { bigCanvas.setPointerCapture(e.pointerId); } catch { /* WebView antiga */ }
     });
     bigCanvas.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      e.preventDefault(); e.stopPropagation();
       const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
-      if (Math.hypot(dx, dy) > 7) drag.moved = true;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) {
+        drag.moved = true;
+        if (drag.markedOnDown) { // era pan, não marca: volta a anterior
+          mapMarker = drag.prevMarker; markerRouteCache = null;
+        }
+        drag.removeOnUp = false;
+      }
       if (drag.moved) {
         const r = bigCanvas.getBoundingClientRect();
-        const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
+        const { viewW, viewH } = bigMapViewSize(bigMapZoom);
         bigMapCenter.x -= (dx / r.width) * viewW;
         bigMapCenter.z -= (dy / r.height) * viewH;
         drag.x = e.clientX; drag.y = e.clientY;
         if (lastSnapshot) drawBigMap(lastSnapshot);
       }
     });
-    bigCanvas.addEventListener('pointerup', (e) => {
+    const finishTap = (e: PointerEvent): void => {
       if (!drag || e.pointerId !== drag.id) return;
+      e.preventDefault(); e.stopPropagation();
       const wasDrag = drag.moved;
+      const remove = drag.removeOnUp && !wasDrag;
+      const marked = drag.markedOnDown && !wasDrag;
       drag = null;
-      if (wasDrag) return;
-      const r = bigCanvas.getBoundingClientRect();
-      const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
-      const x = bigMapCenter.x + (((e.clientX - r.left) / r.width) - 0.5) * viewW;
-      const z = bigMapCenter.z + (((e.clientY - r.top) / r.height) - 0.5) * viewH;
-      // Toque de novo em cima da marca remove; em outro canto, move.
-      // Fora isso ela FICA marcada (fechar o mapa não apaga).
-      if (mapMarker && Math.hypot(mapMarker.x - x, mapMarker.z - z) < 18 / bigMapZoom) {
+      if (remove) {
         mapMarker = null; markerRouteCache = null;
         toast('📍 Marca removida do mapa.');
-      } else {
-        mapMarker = { x: Math.round(x), z: Math.round(z) };
-        markerRouteCache = null;
-        const route = lastSnapshot ? currentMarkerRoute(lastSnapshot) : null;
-        toast(route
-          ? `📍 Marcado! ${Math.round(route.straightM)}m em linha reta · rota ${Math.round(route.routeM)}m${route.mostlyRoad ? ' pelo asfalto' : ''}`
-          : '📍 Ponto marcado no mapa!');
+      } else if (marked) {
+        announceMarker(); // já marcado no pointerdown; aqui só avisa
       }
       if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
-    });
+    };
+    bigCanvas.addEventListener('pointerup', finishTap);
+    bigCanvas.addEventListener('pointercancel', finishTap);
   }
   // Microfone: botão movimentável no editor; voz online ainda não existe,
   // então ele só alterna o estado visual e avisa com honestidade.
@@ -4022,7 +4054,7 @@ function showMatchHud(): void {
   let lx = 0; let ly = 0;
   hud.addEventListener('pointerdown', (e) => {
     if (lookId !== null) return;
-    if ((e.target as HTMLElement).closest('button, input, select, textarea, a, form, .joy, .minimap, .mode-panel, .weapon-bar')) return;
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, a, form, .joy, .minimap, .mode-panel, .weapon-bar, .big-map')) return; // v52: mapa grande tem o próprio toque; capturar aqui roubava o pointerup e a marca nunca entrava
     lookId = e.pointerId; lx = e.clientX; ly = e.clientY;
     try { hud.setPointerCapture(e.pointerId); } catch { /* WebView antiga */ }
   });
@@ -4332,12 +4364,29 @@ function updateMatchHud(s: MatchSnapshot): void {
     }
   }
 
+  const squad = squadHudMarkers(s.player, s.player.yaw, s.allies);
   const alliesEl = hud.querySelector('[data-testid="allies"]') as HTMLDivElement | null;
   if (alliesEl) {
-    setHudHtml(alliesEl, s.allies
-      .map((a, i) => a.downed
-        ? `<span class="ally-row downed"><b>${i + 1}</b>${esc(a.name)} CAÍDO<i>◆</i></span>`
-        : `<span class="ally-row"><b>${i + 1}</b>${esc(a.name)}<small>${a.hp}</small><i>◆</i></span>`)
+    // v52 squad igual BR mobile: nome, HP, distância em metros e
+    // seta girando p/ onde o companheiro está (bots e online).
+    setHudHtml(alliesEl, squad
+      .map((a) => `<span class="ally-row${a.downed ? ' downed' : ''}" style="border-left-color:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">`
+        + `<b>${a.index + 1}</b>${esc(a.name)}${a.downed ? ' CAÍDO' : ''}`
+        + `<small>❤${a.hp} · ${a.distanceM}m</small>`
+        + `<i style="transform:rotate(${a.arrowDeg.toFixed(0)}deg)">⬆</i></span>`)
+      .join(''));
+  }
+  const squadEl = hud.querySelector('[data-testid="squad-markers"]') as HTMLDivElement | null;
+  if (squadEl) {
+    // Marcador na tela sobre a direção do companheiro: número, nome
+    // e metros; atrás/fora do campo gruda na borda com a seta.
+    setHudHtml(squadEl, s.phase === 'prep' ? '' : squad
+      .filter((a) => a.distanceM >= 4)
+      .map((a) => `<span class="squad-marker${a.downed ? ' downed' : ''}" `
+        + `style="left:${a.screenX.toFixed(1)}%;top:${(30 + a.index * 5.5).toFixed(1)}%;border-color:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">`
+        + `<b style="background:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">${a.index + 1}</b>`
+        + `${esc(a.name)} · ${a.distanceM}m${a.downed ? ' 🆘' : ''}`
+        + `<i style="transform:rotate(${a.arrowDeg.toFixed(0)}deg)">⬆</i></span>`)
       .join(''));
   }
   // Parte 7: chefão, derrubado e botões de ação da noite
@@ -4668,7 +4717,7 @@ function drawBigMap(s: MatchSnapshot): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
   const W = canvas.width; const H = canvas.height;
-  const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
+  const { viewW, viewH } = bigMapViewSize(bigMapZoom);
   const minX = bigMapCenter.x - viewW / 2; const maxX = bigMapCenter.x + viewW / 2;
   const minZ = bigMapCenter.z - viewH / 2; const maxZ = bigMapCenter.z + viewH / 2;
   const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
@@ -4787,16 +4836,21 @@ function drawBigMap(s: MatchSnapshot): void {
     ctx.font = '18px sans-serif';
     for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 6);
   }
-  // equipe
-  for (const ally of s.allies) {
-    ctx.fillStyle = ally.downed ? '#fb923c' : '#4ade80';
+  // equipe: número colorido + nome + distância em metros (v52)
+  s.allies.forEach((ally, i) => {
+    const dist = Math.round(Math.hypot(ally.x - s.player.x, ally.z - s.player.z));
+    ctx.fillStyle = ally.downed ? '#fb923c' : SQUAD_COLORS[i % SQUAD_COLORS.length];
     ctx.strokeStyle = '#052e12'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(px(ally.x), pz(ally.z), 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.font = '700 12px sans-serif'; ctx.fillStyle = '#fff';
-    ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3;
-    ctx.strokeText(ally.name, px(ally.x), pz(ally.z) - 13);
-    ctx.fillText(ally.name, px(ally.x), pz(ally.z) - 13);
-  }
+    ctx.beginPath(); ctx.arc(px(ally.x), pz(ally.z), 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.font = '900 13px sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), px(ally.x), pz(ally.z) + 4.5);
+    const label = `${ally.name} · ${dist}m${ally.downed ? ' CAÍDO' : ''}`;
+    ctx.font = '800 15px sans-serif';
+    ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 4;
+    ctx.strokeText(label, px(ally.x), pz(ally.z) - 17);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, px(ally.x), pz(ally.z) - 17);
+  });
   if (s.airdrop) { ctx.font = '24px sans-serif'; ctx.fillText('📦', px(s.airdrop.x), pz(s.airdrop.z) + 8); }
   // marca + rota pelo asfalto/pontes até qualquer canto
   drawMarkerRoute(ctx, s, px, pz, 36);
@@ -5059,17 +5113,31 @@ function drawMinimap(s: MatchSnapshot): void {
     ctx.font = '20px sans-serif';
     for (const j of pl.jumpers) ctx.fillText('🪂', px(j.x), pz(j.z) + 7);
   }
-  // equipe
-  for (const ally of s.allies) {
-    if (!inside(ally.x, ally.z)) continue;
-    ctx.fillStyle = ally.downed ? '#fb923c' : '#4ade80';
+  // equipe (v52): dentro do zoom, número + nome + metros; fora do
+  // zoom local, pin grudado na borda com número + metros (rumo certo).
+  s.allies.forEach((ally, i) => {
+    const dist = Math.round(Math.hypot(ally.x - s.player.x, ally.z - s.player.z));
+    const color = ally.downed ? '#fb923c' : SQUAD_COLORS[i % SQUAD_COLORS.length];
+    const ax = Math.max(30, Math.min(W - 30, px(ally.x)));
+    const ay = Math.max(34, Math.min(H - 26, pz(ally.z)));
+    ctx.fillStyle = color;
     ctx.strokeStyle = '#052e12';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(px(ally.x), pz(ally.z), 9, 0, Math.PI * 2);
+    ctx.arc(ax, ay, 12, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }
+    ctx.font = '900 15px sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), ax, ay + 5);
+    const label = inside(ally.x, ally.z) ? `${ally.name} ${dist}m` : `${dist}m`;
+    ctx.font = '800 17px sans-serif';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.85)';
+    const half = ctx.measureText(label).width / 2;
+    const lx = Math.max(half + 3, Math.min(W - half - 3, ax));
+    ctx.strokeText(label, lx, ay - 17);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, lx, ay - 17);
+  });
   if (s.airdrop && inside(s.airdrop.x, s.airdrop.z)) {
     ctx.font = '30px sans-serif';
     ctx.fillText('📦', px(s.airdrop.x), pz(s.airdrop.z) + 10);

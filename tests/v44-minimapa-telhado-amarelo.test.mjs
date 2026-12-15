@@ -47,12 +47,12 @@ test('minimapa e mapa grande usam structureTopColor, sem roofColor cru', () => {
 
 test('identidade v44: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="56"/);
-  assert.match(manifest, /android:versionName="51.0-asfalto-controles-marcador-rota"/);
+  assert.match(manifest, /android:versionCode="57"/);
+  assert.match(manifest, /android:versionName="52.0-marcador-mapa-squad-distancia"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
-  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
+  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
+  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
 });
 
 test('minimapa local ~200m acompanha o jogador; mapa todo só no grande', async () => {

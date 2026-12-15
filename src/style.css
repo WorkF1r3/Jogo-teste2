@@ -1346,8 +1346,25 @@ button { font-family: inherit; cursor: pointer; }
 .big-map-actions button { border: 1.5px solid rgba(255,255,255,.7); background: rgba(0,0,0,.55);
   color: #fff; border-radius: 5px; padding: 8px 13px; font-weight: 900; font-size: 14px; }
 .big-map-actions button:active { background: #eab308; color: #111; }
-.big-map canvas { flex: 1; width: 100%; min-height: 0; border-radius: 5px; touch-action: none;
+/* v52: canvas na proporção REAL da ilha (1145x800) — antes esticava
+   p/ preencher a caixa e o mapa lia quadrado/deformado. Centralizado,
+   sem deformar; o toque converte pela fração do retângulo exibido. */
+.big-map canvas { flex: 0 1 auto; align-self: center; aspect-ratio: 1145 / 800;
+  width: min(100%, calc((100dvh - 168px) * 1.43125)); height: auto; min-height: 0;
+  border-radius: 5px; touch-action: none; pointer-events: auto;
   border: 1.5px solid rgba(255,255,255,.5); margin-top: 8px; }
+/* v52: marcador do squad na tela (nome + metros, direção do aliado) */
+.squad-markers { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+.squad-marker { position: absolute; transform: translate(-50%,-50%);
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  background: rgba(5,12,18,.55); border: 1.5px solid #38bdf8; border-radius: 4px;
+  color: #fff; font-size: 11.5px; font-weight: 900; padding: 2px 7px 2px 2px;
+  text-shadow: 0 1px 3px #000; }
+.squad-marker b { color: #fff; border-radius: 3px; padding: 1px 6px; }
+.squad-marker i { font-style: normal; font-size: 10px; color: #fef9c3;
+  display: inline-block; transition: transform .12s linear; }
+.squad-marker.downed { color: #fdba74; }
+.ally-row i { display: inline-block; transition: transform .12s linear; }
 .big-map-foot { color: #fef9c3; font-size: 12.5px; font-weight: 800; padding-top: 7px; text-align: center; }
 .marker-chip { background: rgba(0,0,0,.6); border: 1.5px solid #facc15; color: #fef9c3;
   border-radius: 5px; padding: 4px 9px; font-size: 12px; font-weight: 900; width: fit-content;

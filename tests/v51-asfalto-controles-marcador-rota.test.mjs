@@ -175,11 +175,11 @@ test('v51 cruzamento: formato das bocas, sem disco/anel de rotatória', () => {
   assert.ok(maxJump <= 0.05, `sem degrau: maior salto ${maxJump.toFixed(3)}m`);
 });
 
-test('v51 identidade: vc56, mesmo package, landscape', () => {
+test('v51 identidade: vc57, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="56"/);
-  assert.match(manifest, /51\.0-asfalto-controles-marcador-rota/);
+  assert.match(manifest, /android:versionCode="57"/);
+  assert.match(manifest, /52\.0-marcador-mapa-squad-distancia/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /51\.0\.0-asfalto-controles-marcador-rota/);
+  assert.match(read('package.json'), /52\.0\.0-marcador-mapa-squad-distancia/);
 });

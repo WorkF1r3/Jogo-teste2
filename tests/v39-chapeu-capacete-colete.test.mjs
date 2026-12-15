@@ -174,9 +174,9 @@ test('colete rente ao torso: placas, alças, bolsos, sem atravessar', async () =
 
 test('versão v39 e identidade de instalação', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="56"/);
-  assert.match(manifest, /51.0-asfalto-controles-marcador-rota/);
+  assert.match(manifest, /versionCode="57"/);
+  assert.match(manifest, /52.0-marcador-mapa-squad-distancia/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('src/main.ts'), /v51\.0/);
+  assert.match(read('src/main.ts'), /v52\.0/);
 });

@@ -69,16 +69,16 @@ test('mapa grande continua abrindo, marcando e com zoom', () => {
   const main = read('src/main.ts');
   assert.match(main, /data-testid="big-map-canvas"/);
   assert.match(main, /big-map-zoom-in/);
-  assert.match(main, /mapMarker = \{ x: Math\.round\(x\), z: Math\.round\(z\) \}/);
+  assert.match(main, /mapMarker = point; markerRouteCache = null;/); // v52: marca no apertar
   assert.match(main, /Toque para abrir o mapa grande|abrir o mapa grande/);
 });
 
 test('identidade v43: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="56"/);
-  assert.match(manifest, /android:versionName="51.0-asfalto-controles-marcador-rota"/);
+  assert.match(manifest, /android:versionCode="57"/);
+  assert.match(manifest, /android:versionName="52.0-marcador-mapa-squad-distancia"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
-  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
+  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
+  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
 });

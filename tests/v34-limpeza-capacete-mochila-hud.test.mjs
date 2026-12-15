@@ -231,8 +231,8 @@ test('mapa grande: abrir, marcar ponto, zoom, equipe/rota/zona', () => {
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="56"/);
+  assert.match(manifest, /android:versionCode="57"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
-  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
+  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
+  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
 });

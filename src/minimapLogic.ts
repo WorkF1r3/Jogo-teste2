@@ -258,6 +258,91 @@ export function markerArrowDeg(
   return Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) * 180 / Math.PI;
 }
 
+/* ================= v52: toque no mapa grande + squad =================
+ * Erick: "abre o mapa, o mapa fica quadrado e você aperta no canto
+ * ele não fica marcado". Causa: o arrasto de câmera do HUD capturava
+ * o ponteiro (setPointerCapture no HUD) e roubava o pointerup do
+ * canvas — a marca, que só era posta ao soltar, nunca acontecia.
+ * Agora a conversão toque->mundo é lógica pura testável (cantos,
+ * centro, zoom e pan) e a marca entra já no pointerdown. */
+
+/** Tamanho do mundo (m) visível no mapa grande em cada zoom. */
+export function bigMapViewSize(zoom: number): { viewW: number; viewH: number } {
+  const z = Math.max(1, Math.min(4, zoom));
+  return {
+    viewW: (BERMUDA_WHOLE_MAP_BOUNDS.maxX - BERMUDA_WHOLE_MAP_BOUNDS.minX) / z,
+    viewH: (BERMUDA_WHOLE_MAP_BOUNDS.maxZ - BERMUDA_WHOLE_MAP_BOUNDS.minZ) / z,
+  };
+}
+
+/**
+ * Toque (clientX/Y) no canvas do mapa grande -> ponto do mundo.
+ * O canvas é exibido na proporção real da ilha (1145x800, sem
+ * deformar nem ficar quadrado), então a fração do retângulo bate
+ * com o desenho em qualquer canto, zoom ou pan. O ponto é preso
+ * aos limites da ilha: qualquer canto marca, inclusive na água.
+ */
+export function bigMapTapToWorld(
+  rect: { left: number; top: number; width: number; height: number },
+  clientX: number, clientY: number,
+  center: RoutePoint, zoom: number,
+): RoutePoint {
+  const { viewW, viewH } = bigMapViewSize(zoom);
+  const fx = rect.width > 0 ? (clientX - rect.left) / rect.width : 0.5;
+  const fy = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
+  const x = center.x + (fx - 0.5) * viewW;
+  const z = center.z + (fy - 0.5) * viewH;
+  return {
+    x: Math.round(Math.max(BERMUDA_WHOLE_MAP_BOUNDS.minX,
+      Math.min(BERMUDA_WHOLE_MAP_BOUNDS.maxX, x))),
+    z: Math.round(Math.max(BERMUDA_WHOLE_MAP_BOUNDS.minZ,
+      Math.min(BERMUDA_WHOLE_MAP_BOUNDS.maxZ, z))),
+  };
+}
+
+export interface SquadAlly extends RoutePoint {
+  name: string; hp: number; downed?: boolean;
+}
+export interface SquadMarker {
+  index: number; name: string; hp: number; downed: boolean;
+  distanceM: number;
+  /** Seta do HUD: 0 = frente da câmera, + = direita (graus). */
+  arrowDeg: number;
+  /** Posição horizontal na tela (%), presa às bordas se fora do campo. */
+  screenX: number;
+  behind: boolean;
+}
+
+/**
+ * Squad estilo BR mobile: nome + distância (m) de cada companheiro,
+ * com direção relativa à câmera e posição na tela (grudado na borda
+ * quando está atrás/fora do campo de visão). Vale p/ bots e online,
+ * pois os dois alimentam o mesmo snapshot de aliados.
+ */
+export function squadHudMarkers(
+  player: RoutePoint, cameraYaw: number, allies: SquadAlly[],
+): SquadMarker[] {
+  return allies.map((ally, index) => {
+    const distanceM = Math.round(Math.hypot(ally.x - player.x, ally.z - player.z));
+    const arrowDeg = markerArrowDeg(player, cameraYaw, ally);
+    const rad = arrowDeg * Math.PI / 180;
+    // campo horizontal ~100°: tan projeta dentro do campo; fora dele
+    // (inclusive atrás, onde o tan viraria) gruda na borda do lado certo
+    const projected = Math.abs(arrowDeg) >= 50
+      ? (arrowDeg > 0 ? 94 : 6)
+      : 50 + (Math.tan(rad) / Math.tan(50 * Math.PI / 180)) * 50;
+    return {
+      index, name: ally.name, hp: ally.hp, downed: Boolean(ally.downed),
+      distanceM, arrowDeg,
+      screenX: Math.max(6, Math.min(94, projected)),
+      behind: Math.abs(arrowDeg) > 90,
+    };
+  });
+}
+
+/** Cor fixa de cada membro do squad (HUD, tela, minimapa, mapa grande). */
+export const SQUAD_COLORS = ['#38bdf8', '#f59e0b', '#ec4899', '#a855f7'] as const;
+
 /** Cor de cima (tipo foto) pela altura real do terreno. */
 export function terrainTopColor(height: number): string {
   if (height < -6) return '#14557f'; // mar fundo

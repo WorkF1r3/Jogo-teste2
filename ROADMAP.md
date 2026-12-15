@@ -6,6 +6,16 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v52 (marcador do mapa + squad com distância)
+- Causa do marcador morto: HUD capturava o ponteiro e roubava o
+  pointerup do canvas. Marca agora entra no apertar, qualquer canto,
+  metros + rota; arrastar = pan; toque na marca/botão remove.
+- Mapa grande na proporção real 1145x800 (sem quadrado/esticado),
+  zoom 1 com a ilha inteira incl. base aérea.
+- Squad: nome + HP + distância em metros + seta na lista; marcador
+  na tela (nome/metros, borda se atrás); minimapa e mapa grande com
+  nome + metros. Bots e online no mesmo snapshot.
+
 ## Feito na v51 (asfalto + controles de voo + marcador com rota)
 - Cruzamento sem cara de rotatória: malha segue as bocas das ruas,
   cantos arredondados, mesma escala de textura, sem disco/anel amarelo.

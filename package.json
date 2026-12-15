@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "51.0.0-asfalto-controles-marcador-rota",
+  "version": "52.0.0-marcador-mapa-squad-distancia",
   "type": "module",
   "scripts": {
     "dev": "vite",

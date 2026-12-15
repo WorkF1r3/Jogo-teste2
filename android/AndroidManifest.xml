@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.erick.ilhbermuda.parte1"
-    android:versionCode="56"
-    android:versionName="51.0-asfalto-controles-marcador-rota">
+    android:versionCode="57"
+    android:versionName="52.0-marcador-mapa-squad-distancia">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
