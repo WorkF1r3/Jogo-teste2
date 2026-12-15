@@ -339,6 +339,19 @@ button { font-family: inherit; cursor: pointer; }
   background: linear-gradient(180deg, rgba(2,132,199,.95), rgba(3,105,161,.95)); color: #fff;
   font-size: 15px; font-weight: 900; letter-spacing: .03em; box-shadow: 0 12px 28px rgba(0,0,0,.6); }
 .context-btn:active { transform: translateX(-50%) scale(.97); }
+.context-btn.launcher-launch { bottom: 27vh; border-color: #facc15; padding: 16px 42px;
+  background: linear-gradient(180deg, rgba(234,179,8,.98), rgba(180,83,9,.98));
+  color: #1c1005; font-size: 19px; }
+.launcher-aim-chip { position: absolute; left: 50%; bottom: 40vh; transform: translateX(-50%);
+  display: none; pointer-events: none; white-space: nowrap;
+  background: rgba(8,13,20,.9); border: 1px solid #facc15; border-radius: 999px;
+  padding: 7px 16px; color: #fde047; font-size: 13px; font-weight: 900;
+  box-shadow: 0 10px 26px rgba(0,0,0,.55); }
+.context-btn.launcher-cancel { bottom: 19vh; border-color: rgba(248,113,113,.9);
+  background: linear-gradient(180deg, rgba(127,29,29,.95), rgba(69,10,10,.95));
+  padding: 10px 24px; font-size: 14px; }
+.hud-actions [data-testid="sprint-btn"] small { display: block; font-size: 8px;
+  font-weight: 900; letter-spacing: .08em; line-height: 1; }
 .vehicle-chip { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: none;
   background: rgba(8,13,20,.88); border: 1px solid #facc15; border-radius: 999px;
   padding: 6px 18px; font-size: 13px; font-weight: 900; color: #fde047; white-space: nowrap; }
@@ -1507,6 +1520,130 @@ button { font-family: inherit; cursor: pointer; }
   border-radius: 46% 46% 42% 42%; transform: none; box-shadow: none; }
 .match-hud .crosshair { transition: width .07s linear, height .07s linear; }
 @media (max-height: 430px) {
-  .weapon-stack .ammo-weapon { display: none; }
   .weapon-slot.stacked .slot-name { display: none; }
+}
+
+/* ===== v46: seletor de armas no formato exato do print do Erick =====
+   Painel superior largo: munição grande à esquerda, silhueta branca da
+   arma ativa à direita e barrinha fina embaixo. Abaixo: 3 slots
+   translúcidos azul-acinzentados, silhueta inclinada, reserva no canto
+   inferior esquerdo, barrinha fina e ∞ no corpo a corpo. Arte original. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
+.weapon-stack { right: 0; top: 6.2vh; width: min(31vw, 400px);
+  display: grid; grid-template-columns: 1fr 1fr .82fr;
+  grid-template-areas: "ammo ammo ammo" "s0 s1 s2"; gap: 2px;
+  pointer-events: auto; transform-origin: top right; }
+.weapon-stack .ammo-box { grid-area: ammo; position: relative; min-width: 0;
+  height: clamp(44px, 7.2vh, 60px); padding: 3px 12px 9px 10px;
+  display: flex; align-items: center; gap: 8px; border: 0; border-radius: 0;
+  color: #fff; background: linear-gradient(105deg, rgba(100,116,139,.62), rgba(71,85,105,.48));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 10px) 100%, 0 100%);
+  backdrop-filter: blur(2px); overflow: hidden; }
+.weapon-stack .ammo-box [data-testid="ammo-text"] { flex: 0 0 auto;
+  display: flex; align-items: baseline; color: #fff; line-height: .9;
+  font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.weapon-stack .ammo-box [data-testid="ammo-mag"] { font-style: normal;
+  font-size: clamp(28px, 5.4vh, 40px); font-weight: 500; letter-spacing: -.04em; }
+.weapon-stack .ammo-box [data-testid="ammo-reserve"] { font-size: clamp(15px, 3vh, 22px);
+  font-weight: 500; color: rgba(255,255,255,.92); }
+.weapon-selector-meta { position: absolute; top: 3px; right: 8px; z-index: 2;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 0;
+  max-width: 46%; color: rgba(255,255,255,.92); text-align: right;
+  text-shadow: 0 1px 3px rgba(0,0,0,.65); pointer-events: none; }
+.weapon-stack .weapon-selector-meta .fire-mode { color: #fff !important;
+  font-size: 9px; font-weight: 900; letter-spacing: .1em; line-height: 1.05; }
+.weapon-stack .weapon-selector-meta [data-testid="weapon-name"] {
+  max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: rgba(255,255,255,.9); font-size: 9.5px; font-weight: 800;
+  letter-spacing: .02em; line-height: 1.1; text-transform: none; }
+.weapon-stack .ammo-weapon { flex: 1 1 auto; min-width: 74px; height: 100%;
+  display: flex; align-items: center; justify-content: flex-end;
+  color: rgba(255,255,255,.96); padding-top: 8px; }
+.weapon-stack .ammo-weapon .weapon-silhouette { width: min(100%, 190px);
+  height: clamp(27px, 5vh, 40px); filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.weapon-selector-bar { position: absolute; left: 8px; right: 8px; bottom: 4px;
+  height: 4px; display: block; padding: 0 !important; border: 0 !important;
+  background: rgba(15,23,42,.55); overflow: hidden; pointer-events: none; }
+.weapon-selector-bar i { display: block; height: 100%; min-width: 0;
+  background: rgba(226,232,240,.92); transition: width .16s ease; }
+.weapon-slot.stacked { position: relative; width: auto;
+  min-height: clamp(56px, 10.5vh, 82px); padding: 4px 6px 12px;
+  display: grid; place-items: center; border: 0; border-radius: 0;
+  color: rgba(255,255,255,.94);
+  background: linear-gradient(145deg, rgba(100,116,139,.55), rgba(71,85,105,.42));
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  backdrop-filter: blur(2px); transform: none; overflow: hidden;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent; }
+.weapon-slot.stacked:nth-of-type(1) { grid-area: s0; }
+.weapon-slot.stacked:nth-of-type(2) { grid-area: s1; }
+.weapon-slot.stacked:nth-of-type(3) { grid-area: s2; }
+.weapon-slot.stacked .weapon-silhouette { width: 88%;
+  height: clamp(32px, 6.8vh, 52px); transform: rotate(-17deg) translateY(-3px);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.weapon-slot.stacked.on { color: #fff;
+  background: linear-gradient(145deg, rgba(148,163,184,.72), rgba(100,116,139,.58));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.72); transform: none; }
+.weapon-slot.stacked:active { filter: brightness(1.28); }
+.weapon-slot.stacked .slot-reserve { position: absolute; left: 7px; bottom: 9px;
+  color: #fff; font-size: clamp(17px, 3.6vh, 25px); font-weight: 500;
+  line-height: 1; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.weapon-slot.stacked.melee .slot-reserve { font-size: clamp(22px, 4.4vh, 32px); }
+.weapon-slot.stacked.empty { opacity: .58; }
+.weapon-slot.stacked.empty .slot-reserve { font-size: 18px; }
+.item-bar { top: calc(6.2vh + clamp(44px,7.2vh,60px) + clamp(56px,10.5vh,82px) + 4px);
+  width: min(31vw, 400px); }
+
+/* Editor: o mesmo seletor, não um emoji genérico; a área arrastável
+   transparente cobre o seletor inteiro. */
+.hud-stage-deco.weapons-deco { right: 0; top: 8%; width: 29%; display: grid;
+  grid-template-columns: 1fr 1fr .82fr; grid-template-areas: "ammo ammo ammo" "s0 s1 s2";
+  gap: 2px; padding: 0; border: 0; background: transparent; text-align: left; }
+.hud-stage-deco.weapons-deco > span { border: 0; padding: 0; }
+.weapon-selector-top { grid-area: ammo; position: relative; height: 48px;
+  display: flex; align-items: center; gap: 8px; padding: 3px 10px 9px;
+  color: #fff; background: linear-gradient(105deg, rgba(100,116,139,.66), rgba(71,85,105,.52));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 10px) 100%, 0 100%);
+  overflow: hidden; }
+.weapon-selector-top > b { display: flex; align-items: baseline; padding: 0;
+  color: #fff; font-size: 17px; line-height: .9; }
+.weapon-selector-top > b i { font-style: normal; font-size: 34px; font-weight: 500; }
+.weapon-selector-top > b small { font-size: 18px; font-weight: 500; }
+.weapon-selector-top .weapon-selector-meta { font-size: 9px; font-weight: 900;
+  line-height: 1.15; letter-spacing: .03em; }
+.weapon-selector-active { flex: 1; display: flex; justify-content: flex-end;
+  align-items: center; min-width: 70px; height: 100%; padding-top: 8px !important;
+  color: rgba(255,255,255,.96); }
+.weapon-selector-active .weapon-silhouette { width: min(100%, 170px); height: 34px; }
+.weapon-selector-slot { position: relative; min-height: 64px; display: grid;
+  place-items: center; padding: 4px 6px 12px !important; color: #fff;
+  background: linear-gradient(145deg, rgba(100,116,139,.58), rgba(71,85,105,.45));
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  overflow: hidden; }
+.weapon-selector-slot.on { background: linear-gradient(145deg, rgba(148,163,184,.74), rgba(100,116,139,.6));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.72); }
+.weapon-selector-slot .weapon-silhouette { width: 88%; height: 42px;
+  transform: rotate(-17deg) translateY(-3px); }
+.weapon-selector-slot > b { position: absolute; left: 7px; bottom: 9px; padding: 0;
+  color: #fff; font-size: 22px; font-weight: 500; line-height: 1; }
+.weapon-selector-slot.melee > b { font-size: 29px; }
+.hud-stage-btn.weapons-stage-btn { width: 29%; height: 24%; border-radius: 0;
+  border: 2px solid transparent; background: transparent; box-shadow: none; }
+.hud-stage-btn.weapons-stage-btn.on { border-color: #facc15;
+  box-shadow: 0 0 0 2px rgba(250,204,21,.65); }
+.hud-stage-deco.items-deco { top: calc(8% + 114px); }
+
+@media (max-height: 430px) {
+  .weapon-stack { top: 34px; width: min(34vw, 360px); }
+  .weapon-stack .ammo-box { height: 42px; padding-left: 8px; }
+  .weapon-stack .ammo-box [data-testid="ammo-mag"] { font-size: 27px; }
+  .weapon-stack .ammo-box [data-testid="ammo-reserve"] { font-size: 15px; }
+  .weapon-stack .ammo-weapon { display: flex; min-width: 62px; }
+  .weapon-stack .ammo-weapon .weapon-silhouette { height: 25px; }
+  .weapon-slot.stacked { min-height: 52px; }
+  .weapon-slot.stacked .weapon-silhouette { height: 31px; }
+  .weapon-slot.stacked .slot-reserve { bottom: 8px; font-size: 17px; }
+  .item-bar { top: 132px; width: min(34vw, 360px); }
 }

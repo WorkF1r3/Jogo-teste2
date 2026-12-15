@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "45.0.0-ponte-parque-estradas",
+  "version": "46.0.0-lancador-corrida-seletor-armas",
   "type": "module",
   "scripts": {
     "dev": "vite",

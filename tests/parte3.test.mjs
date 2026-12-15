@@ -162,16 +162,23 @@ test('tirolesa: desliza até o outro lado e soltar no meio funciona', () => {
   assert.ok(endDist < 45, `chegou perto do outro lado (${endDist.toFixed(0)}m)`);
 });
 
-test('lançador: voa na direção da mira, controla no ar e pousa sem dano', () => {
+test('lançador: sobe, aponta sem voar, depois lança na mira e pousa sem dano', () => {
   const { match } = makeMatch({ seed: 24 });
   landPlayer(match);
   const pad = LAUNCH_PADS[0];
   teleport(match, pad.x, pad.z);
-  match.yaw = -Math.PI / 2; // mira para +X (leste)
   assert.equal(match.contextAction()?.kind, 'launcher');
-  const startX = match.playerPos.x;
   const hp = match.hp;
-  match.interact();
+  match.interact(); // v46: sobe e aponta; NÃO lança instantâneo
+  assert.equal(match.isLauncherAiming, true);
+  assert.equal(match.stats.launcherUses, 0);
+  assert.ok(Math.abs(match.playerPos.y - (pad.y + 1.18)) < 0.01, 'em cima do lançador');
+  assert.equal(match.contextAction()?.kind, 'launcherLaunch');
+  match.yaw = -Math.PI / 2; // mira para +X (leste)
+  match.pitch = -0.08;
+  const startX = match.playerPos.x;
+  match.interact(); // agora sim: LANÇAR
+  assert.equal(match.isLauncherAiming, false);
   assert.equal(match.stats.launcherUses, 1);
   run(match, 1.2);
   assert.ok(match.playerPos.x > startX + 25, `voou para leste (${(match.playerPos.x - startX).toFixed(0)}m)`);

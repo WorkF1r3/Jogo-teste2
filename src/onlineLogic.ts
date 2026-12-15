@@ -54,6 +54,7 @@ export interface RemoteInput {
   pitch: number;
   firing: boolean;
   sprint: boolean;
+  autoSprint?: boolean; // v46: corrida automática por toque
   scoped: boolean;
   revive: boolean;
   repair: boolean;
@@ -64,14 +65,14 @@ export interface RemoteInput {
 
 export const EMPTY_REMOTE_INPUT: RemoteInput = {
   seq: 0, moveX: 0, moveY: 0, yaw: 0, pitch: 0.22,
-  firing: false, sprint: false, scoped: false, revive: false, repair: false, heliVert: 0,
+  firing: false, sprint: false, autoSprint: false, scoped: false, revive: false, repair: false, heliVert: 0,
   aimAssist: 70, actions: [],
 };
 
 export const REMOTE_ACTIONS = [
   'jump', 'crouch', 'prone', 'scope', 'reload', 'heal', 'grenade', 'wall',
   'ability', 'slot0', 'slot1', 'slot2', 'ready', 'continue-infinite', 'punch',
-  'jump-plane', 'pickup', 'interact', 'ready-prep',
+  'jump-plane', 'pickup', 'interact', 'ready-prep', 'launcher-cancel',
 ] as const;
 
 export const CS_BUY_IDS = [
@@ -191,6 +192,7 @@ export function sanitizeInput(raw: unknown): RemoteInput | null {
     pitch: clampNum(r.pitch, -1.05, 1.15, 0.22), // v42: mesmo teto da mira local
     firing: r.firing === true,
     sprint: r.sprint === true,
+    autoSprint: r.autoSprint === true,
     scoped: r.scoped === true,
     revive: r.revive === true,
     repair: r.repair === true,

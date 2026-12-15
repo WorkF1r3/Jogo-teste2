@@ -17,7 +17,7 @@ import {
   vehicleHitsPoint, vehicleRunOverDamage,
   type VehicleState, type WorldColliders,
 } from './map/worldData.ts';
-import type { ZiplineDef } from './map/types.ts';
+import type { LaunchPadDef, ZiplineDef } from './map/types.ts';
 import { characterById, EMPTY_STATS, type CharacterDef, type CharacterId, type MatchStats } from './progression.ts';
 import {
   ATTACHMENT_IDS, CS_BUY_SECONDS, CS_KILL_COINS, CS_MAX_COINS, CS_ROUND_SECONDS,
@@ -129,6 +129,7 @@ export interface MatchSnapshot {
   reloading: boolean;
   drawing: boolean; // saque/troca rápida em andamento
   sprinting: boolean;
+  autoSprint: boolean; // v46: corrida automática ligada (toggle)
   aimSpread: number; // radianos, p/ mira dinâmica na tela
   scoped: boolean;
   scopeZoom: number; // 0 ferro, 2/4/8 luneta
@@ -149,7 +150,8 @@ export interface MatchSnapshot {
   // Parte 3
   grenades: number;
   walls: number;
-  context: { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null;
+  context: { kind: 'vehicle' | 'zipline' | 'launcher' | 'launcherLaunch' | 'exit'; label: string } | null;
+  launcherAim: { name: string; fromLabel: string; toLabel: string; angleDeg: number; distance: number } | null;
   driving: { name: string; kind: string; speedKmh: number; hp: number; maxHp: number; skin: string; skinName: string;
     altitude?: number; rotor?: number; airborne?: boolean } | null;
   ziplining: boolean;
@@ -345,6 +347,8 @@ export interface HumanState {
   repairAcc: number;
   wallRechargeT: number; // Parte 13: recarga da parede de gel do convidado (BR)
   driving: VehicleState | null; // Parte 14: veículo que o convidado dirige (host simula)
+  launcherAimPadId?: string | null; // v46: convidado em cima do lançador apontando
+  launchVel?: { x: number; y: number; z: number } | null; // v46: voo do lançador (host simula)
   coinsCollected: number;
   prevFiring: boolean;
   stats: MatchStats;
@@ -555,6 +559,12 @@ export class Match {
   private runOverCd = new Map<Bot, number>();
   private ziplineRide: { zip: ZiplineDef; reverse: boolean; t: number; length: number } | null = null;
   private launchVel: THREE.Vector3 | null = null;
+  // v46: em cima do lançador apontando (não lança ao encostar/tocar)
+  private launcherAimPad: LaunchPadDef | null = null;
+  private launcherAimSince = -1;
+  private launcherAimLine: THREE.Line | null = null;
+  private launcherAimMarker: THREE.Mesh | null = null;
+  private autoSprint = false;
   private noFallDamage = false;
   private grenadeCd = 0;
   private wallCd = 0;
@@ -1330,11 +1340,17 @@ export class Match {
 
   get isDriving(): boolean { return this.driving !== null; }
   get isZiplining(): boolean { return this.ziplineRide !== null; }
+  get isLauncherAiming(): boolean { return this.launcherAimPad !== null; }
+  get isAutoSprinting(): boolean { return this.autoSprint; }
 
   /** Ação contextual perto do jogador (veículo/tirolesa/lançador/sair). */
-  contextAction(): { kind: 'vehicle' | 'zipline' | 'launcher' | 'exit'; label: string } | null {
+  contextAction(): MatchSnapshot['context'] {
     if (this.gameMode !== 'br') return null;
     if (this.phase !== 'ground' || this.hp <= 0) return null;
+    if (this.launcherAimPad) {
+      const info = this.launcherAimInfo();
+      return { kind: 'launcherLaunch', label: `🚀 LANÇAR · ${Math.round(info.distance)}m` };
+    }
     if (this.driving) {
       if (this.driving.def.kind === 'helicopter' && !canExitHelicopter(this.driving, this.colliders())) {
         return { kind: 'exit', label: '🪂 Pular de paraquedas' };
@@ -1354,15 +1370,43 @@ export class Match {
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
     if (nearZip) return { kind: 'zipline', label: `🛝 Usar tirolesa → ${nearZip.direction === 'forward' ? nearZip.zip.toLabel : nearZip.zip.fromLabel}` };
     const nearPad = findNearbyLaunchPad(p.x, p.y, p.z, 4.6);
-    if (nearPad) return { kind: 'launcher', label: '🚀 Usar lançador (voa para onde você mira)' };
+    if (nearPad) return { kind: 'launcher', label: '🚀 Subir no lançador e apontar' };
     return null;
   }
 
   interact(): void {
-    if (this.netRole === 'guest') { this.pendingActions.push('interact'); return; }
     if (this.gameMode !== 'br') return;
     if (this.paused || this.phase !== 'ground') return;
+    if (this.netRole === 'guest') {
+      // v46: convidado também sobe/aponta localmente; o anfitrião
+      // confirma montar, lançar e cancelar (nunca lança ao encostar).
+      if (this.launcherAimPad) {
+        const vel = this.launcherAimInfo().velocity;
+        this.clearLauncherAimVisuals();
+        this.launcherAimPad = null;
+        this.launchVel = vel;
+        this.noFallDamage = true;
+        this.grounded = false;
+        this.pendingActions.push('interact');
+        this.banner('🚀 Lançado!', 'Controle o voo com o joystick · pouso sem dano');
+        this.emitSnapshot();
+        return;
+      }
+      const nearPadGuest = findNearbyLaunchPad(
+        this.playerPos.x, this.playerPos.y, this.playerPos.z, 4.6);
+      const mirrorPrompt = this.mirrorState?.self.prompt;
+      if (nearPadGuest && !this.launchVel
+        && (typeof mirrorPrompt !== 'string'
+          || mirrorPrompt.startsWith('🚀') || mirrorPrompt.startsWith('✋'))) {
+        this.mountLauncher(nearPadGuest.pad);
+        this.pendingActions.push('interact');
+        return;
+      }
+      this.pendingActions.push('interact');
+      return;
+    }
     if (this.driving) { this.exitVehicle(); return; }
+    if (this.launcherAimPad) { this.launchFromLauncher(); return; }
     if (this.ziplineRide || this.launchVel) return;
     const p = this.playerPos;
     const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
@@ -1371,11 +1415,12 @@ export class Match {
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
     if (nearZip) { this.startZipline(nearZip.zip, nearZip.direction === 'reverse'); return; }
     const nearPad = findNearbyLaunchPad(p.x, p.y, p.z, 4.6);
-    if (nearPad) this.useLauncher();
+    if (nearPad) this.mountLauncher(nearPad.pad);
   }
 
   enterVehicle(v: VehicleState): void {
     if (v.destroyed || v.sunkInWater || v.occupied) return;
+    this.cancelAutoSprint();
     this.driving = v;
     v.occupied = true;
     v.seatIndex = 0;
@@ -1462,23 +1507,191 @@ export class Match {
     this.emitSnapshot();
   }
 
-  useLauncher(): void {
-    const dir = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    this.launchVel = dir.multiplyScalar(37);
-    this.launchVel.y = 27;
+  /** v46: sobe no lançador e fica apontando; NÃO lança sozinho. */
+  mountLauncher(pad: LaunchPadDef): void {
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launchVel) return;
+    this.cancelAutoSprint();
+    this.launcherAimPad = pad;
+    this.launcherAimSince = this.time;
+    this.firing = false;
+    this.scoped = false;
+    this.stance = 'stand';
+    this.swimming = false;
+    this.underwater = false;
+    this.playerVel.x = 0;
+    this.playerVel.z = 0;
+    this.vy = 0;
+    this.grounded = true;
+    // Em cima da plataforma/cradle, olhando inicialmente p/ o destino
+    // sugerido do lançador; daí o jogador gira a câmera p/ onde quiser.
+    this.playerPos.set(pad.x, pad.y + 1.18, pad.z);
+    const dx = pad.targetX - pad.x;
+    const dz = pad.targetZ - pad.z;
+    this.yaw = Math.atan2(-dx, -dz);
+    this.facing = this.yaw + Math.PI;
+    this.pitch = -0.08;
+    this.playerGroup.position.copy(this.playerPos);
+    this.playerGroup.rotation.y = this.facing;
+    this.refreshLauncherAimVisuals();
+    this.host.sfx('click');
+    this.banner('🚀 Em cima do lançador',
+      'Arraste para apontar · veja a trajetória · toque em LANÇAR ou Cancelar');
+    this.emitSnapshot();
+  }
+
+  /** Direção/ângulo atuais da mira sobre o lançador. */
+  launcherAimInfo(): {
+    angleDeg: number; velocity: THREE.Vector3;
+    points: THREE.Vector3[]; landing: THREE.Vector3; distance: number;
+  } {
+    const pad = this.launcherAimPad;
+    const origin = pad
+      ? new THREE.Vector3(pad.x, pad.y + 1.18, pad.z)
+      : this.playerPos.clone();
+    // Olhar p/ cima (pitch negativo) levanta o ângulo; p/ baixo abaixa.
+    const angleDeg = clamp(42 - this.pitch * 38, 20, 62);
+    const angle = angleDeg * Math.PI / 180;
+    const speed = 47;
+    const dirX = -Math.sin(this.yaw);
+    const dirZ = -Math.cos(this.yaw);
+    const velocity = new THREE.Vector3(
+      dirX * Math.cos(angle) * speed,
+      Math.sin(angle) * speed,
+      dirZ * Math.cos(angle) * speed,
+    );
+    const points: THREE.Vector3[] = [];
+    const pos = origin.clone();
+    const vel = velocity.clone();
+    const dt = 0.09;
+    let landing = pos.clone();
+    for (let i = 0; i < 72; i++) {
+      points.push(pos.clone());
+      vel.y -= 22 * dt;
+      pos.addScaledVector(vel, dt);
+      pos.x = clamp(pos.x, -630, 630);
+      pos.z = clamp(pos.z, -630, 630);
+      const support = Math.max(
+        this.host.supportHeight(pos.x, pos.y, pos.z), 0.15);
+      if (i > 4 && vel.y < 0 && pos.y <= support) {
+        pos.y = support;
+        points.push(pos.clone());
+        landing = pos.clone();
+        break;
+      }
+      landing = pos.clone();
+    }
+    return {
+      angleDeg, velocity, points, landing,
+      distance: Math.hypot(landing.x - origin.x, landing.z - origin.z),
+    };
+  }
+
+  private clearLauncherAimVisuals(): void {
+    if (this.launcherAimLine) {
+      this.launcherAimLine.removeFromParent();
+      this.launcherAimLine.geometry.dispose();
+      (this.launcherAimLine.material as THREE.Material).dispose();
+      this.launcherAimLine = null;
+    }
+    if (this.launcherAimMarker) {
+      this.launcherAimMarker.removeFromParent();
+      this.launcherAimMarker.geometry.dispose();
+      (this.launcherAimMarker.material as THREE.Material).dispose();
+      this.launcherAimMarker = null;
+    }
+  }
+
+  /** Arco amarelo + anel no pouso previsto, atualizado com a câmera. */
+  private refreshLauncherAimVisuals(): void {
+    if (!this.launcherAimPad) { this.clearLauncherAimVisuals(); return; }
+    const info = this.launcherAimInfo();
+    if (!this.launcherAimLine) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position',
+        new THREE.BufferAttribute(new Float32Array(72 * 3), 3));
+      this.launcherAimLine = new THREE.Line(geo, new THREE.LineDashedMaterial({
+        color: 0xfacc15, transparent: true, opacity: 0.95,
+        dashSize: 1.6, gapSize: 1.0, depthTest: false,
+      }));
+      this.launcherAimLine.renderOrder = 20;
+      this.launcherAimLine.frustumCulled = false;
+      this.root.add(this.launcherAimLine);
+    }
+    const attr = this.launcherAimLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const count = Math.min(72, info.points.length);
+    for (let i = 0; i < count; i++) {
+      attr.setXYZ(i, info.points[i].x, info.points[i].y + 0.15, info.points[i].z);
+    }
+    attr.needsUpdate = true;
+    this.launcherAimLine.geometry.setDrawRange(0, count);
+    this.launcherAimLine.computeLineDistances();
+    if (!this.launcherAimMarker) {
+      this.launcherAimMarker = new THREE.Mesh(
+        new THREE.TorusGeometry(2.2, 0.14, 8, 36),
+        new THREE.MeshBasicMaterial({
+          color: 0xfacc15, transparent: true, opacity: 0.95, depthTest: false,
+        }),
+      );
+      this.launcherAimMarker.rotation.x = Math.PI / 2;
+      this.launcherAimMarker.renderOrder = 21;
+      this.root.add(this.launcherAimMarker);
+    }
+    this.launcherAimMarker.position.set(
+      info.landing.x, info.landing.y + 0.18, info.landing.z);
+    const pulse = 1 + Math.sin(this.time * 5) * 0.07;
+    this.launcherAimMarker.scale.set(pulse, pulse, 1);
+  }
+
+  /** Confirma o lançamento na direção apontada. */
+  launchFromLauncher(): void {
+    if (!this.launcherAimPad || this.phase !== 'ground') return;
+    const info = this.launcherAimInfo();
+    this.clearLauncherAimVisuals();
+    this.launcherAimPad = null;
+    this.launchVel = info.velocity;
     this.noFallDamage = true;
     this.grounded = false;
+    this.firing = false;
     this.stats.launcherUses += 1;
     this.host.sfx('tone', 'launch');
     this.banner('🚀 Lançado!', 'Controle o voo com o joystick · pouso sem dano');
     this.emitSnapshot();
   }
 
+  /** Desce do lançador sem voar. */
+  cancelLauncherAim(): void {
+    const pad = this.launcherAimPad;
+    if (!pad) return;
+    this.clearLauncherAimVisuals();
+    this.launcherAimPad = null;
+    if (this.netRole === 'guest') this.pendingActions.push('launcher-cancel');
+    const sideX = Math.cos(this.yaw);
+    const sideZ = -Math.sin(this.yaw);
+    const x = pad.x + sideX * 3.4;
+    const z = pad.z + sideZ * 3.4;
+    this.playerPos.set(x, Math.max(
+      this.host.supportHeight(x, pad.y + 2, z), 0.15), z);
+    this.playerVel.x = 0;
+    this.playerVel.z = 0;
+    this.vy = 0;
+    this.grounded = true;
+    this.playerGroup.position.copy(this.playerPos);
+    this.toast('🚀 Você desceu do lançador');
+    this.emitSnapshot();
+  }
+
+  /** Compatibilidade: usar = subir e apontar, nunca lançar direto. */
+  useLauncher(): void {
+    const near = findNearbyLaunchPad(
+      this.playerPos.x, this.playerPos.y, this.playerPos.z, 4.6);
+    if (near) this.mountLauncher(near.pad);
+  }
+
   /* ================= Parte 3: granada e Parede Tempestade ================= */
   throwGrenade(): void {
     if (this.netRole === 'guest') { this.setGrenadeAim(false); this.pendingActions.push('grenade'); return; }
     if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
-    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide) return;
+    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide || this.launcherAimPad) return;
     if (this.grenadeCd > 0) return;
     if (this.grenades <= 0) {
       this.toast(this.gameMode === 'zombies' ? 'Sem granadas — compre na estação de itens 💣' : 'Sem granadas — procure loot nas casas 💣');
@@ -1504,7 +1717,7 @@ export class Match {
       this.arcLine.geometry.dispose();
       this.arcLine = null;
     }
-    if (!on || this.grenades <= 0 || this.phase !== 'ground' || this.driving) return;
+    if (!on || this.grenades <= 0 || this.phase !== 'ground' || this.driving || this.launcherAimPad) return;
     const origin = this.headPos().add(new THREE.Vector3(-Math.sin(this.yaw) * 0.6, 0.15, -Math.cos(this.yaw) * 0.6));
     const vel = this.aimDirection().multiplyScalar(25);
     vel.y += 8.5;
@@ -1536,7 +1749,7 @@ export class Match {
   placeWall(): void {
     if (this.netRole === 'guest') { this.pendingActions.push('wall'); return; }
     if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
-    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide || this.launchVel) return;
+    if (this.phase !== 'ground' || this.paused || this.driving || this.ziplineRide || this.launchVel || this.launcherAimPad) return;
     if (this.wallCd > 0) return;
     if (this.wallItems <= 0) {
       this.toast(this.gameMode === 'zombies' ? 'Sem parede de gel — compre na estação ou espere recarregar 🧊' : 'Sem parede de gel — ela recarrega sozinha, aguenta aí 🧊');
@@ -1736,8 +1949,54 @@ export class Match {
     const input = normalizeMoveInput(x, y);
     this.moveX = input.x;
     this.moveY = input.y;
+    // Puxar o joystick p/ trás é o "parar" da corrida automática.
+    if (this.autoSprint && input.y < -0.25) this.cancelAutoSprint();
   }
+
+  /** Movimento efetivo: corrida automática empurra p/ frente sozinha. */
+  private effectiveMove(): { x: number; y: number } {
+    if (!this.autoSprint || this.moveY < -0.25) {
+      return { x: this.moveX, y: this.moveY };
+    }
+    return { x: this.moveX * 0.55, y: 1 };
+  }
+
+  cancelAutoSprint(): void {
+    if (!this.autoSprint && !this.sprint) return;
+    this.autoSprint = false;
+    this.sprint = false;
+    this.sprintingNow = false;
+  }
+
+  /** v46: toque no botão correr liga/desliga a corrida automática. */
+  toggleAutoSprint(): void {
+    if (this.autoSprint) {
+      this.cancelAutoSprint();
+      this.toast('🏃 Corrida automática desligada');
+      this.emitSnapshot();
+      return;
+    }
+    if (this.phase !== 'ground' || this.paused || this.hp <= 0
+      || this.driving || this.ziplineRide || this.launchVel
+      || this.launcherAimPad || this.swimming) return;
+    if (this.stance !== 'stand') {
+      const wasProne = this.stance === 'prone';
+      this.stance = 'stand';
+      if (this.netRole === 'guest') {
+        if (wasProne) this.pendingActions.push('crouch');
+        this.pendingActions.push('crouch');
+      }
+    }
+    this.scoped = false;
+    this.firing = false;
+    this.autoSprint = true;
+    this.sprint = true;
+    this.toast('🏃 Corrida automática ligada · toque de novo, puxe p/ trás, atire ou agache p/ parar');
+    this.emitSnapshot();
+  }
+
   setSprint(v: boolean): void {
+    if (!v) { this.cancelAutoSprint(); return; }
     this.sprint = v;
     // Botão de correr levanta do agachado/deitado, como no BR mobile.
     if (v && this.phase === 'ground' && !this.driving && !this.swimming
@@ -1769,6 +2028,10 @@ export class Match {
       // pousado, só lembra como decola (não ejeta sem querer)
       if (!canExitHelicopter(this.driving, this.colliders())) this.interact();
       else this.toast('🚁 Segure SUBIR para decolar · depois PULAR vira paraquedas');
+      return;
+    }
+    if (this.launcherAimPad) {
+      this.toast('🚀 Aponte com a câmera · toque em LANÇAR ou Cancelar');
       return;
     }
     if (this.swimming) { this.swimVert = 1; return; }
@@ -1883,20 +2146,23 @@ export class Match {
   }
 
   toggleCrouch(): void {
-    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad) return;
+    this.cancelAutoSprint();
     // Deitado -> agachado -> em pé, sem levantar de uma vez.
     this.stance = this.stance === 'crouch' ? 'stand' : 'crouch';
     if (this.netRole === 'guest') this.pendingActions.push('crouch');
     this.emitSnapshot();
   }
   toggleProne(): void {
-    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad) return;
+    this.cancelAutoSprint();
     this.stance = this.stance === 'prone' ? 'stand' : 'prone';
     if (this.netRole === 'guest') this.pendingActions.push('prone');
     this.emitSnapshot();
   }
   toggleScope(): void {
-    if (this.phase !== 'ground' || this.driving || this.ziplineRide) return;
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad) return;
+    this.cancelAutoSprint();
     this.scoped = !this.scoped;
     if (this.netRole === 'guest') this.pendingActions.push('scope');
     this.host.sfx('click');
@@ -1905,6 +2171,8 @@ export class Match {
   get isScoped(): boolean { return this.scoped; }
 
   setFiring(v: boolean): void {
+    if (v) this.cancelAutoSprint();
+    if (this.launcherAimPad) { this.firing = false; return; }
     if (this.netRole === 'guest') {
       const was = this.firing;
       this.firing = v && !this.playerDowned && this.hp > 0 && !this.paused;
@@ -1931,7 +2199,8 @@ export class Match {
   punch(): void {
     if (this.netRole === 'guest') { this.pendingActions.push('punch'); return; }
     if (this.phase !== 'ground' || this.paused || this.hp <= 0 || this.playerDowned
-      || this.driving || this.ziplineRide || this.fireCd > 0) return;
+      || this.driving || this.ziplineRide || this.launcherAimPad || this.fireCd > 0) return;
+    this.cancelAutoSprint();
     if (this.gameMode === 'cs' && this.csPhase !== 'fight') return;
     this.fireCd = 0.45;
     this.punchLeft = 0.32;
@@ -1997,7 +2266,8 @@ export class Match {
 
   heal(): void {
     if (this.netRole === 'guest') { this.pendingActions.push('heal'); return; }
-    if (this.phase !== 'ground' || this.healLeft > 0 || this.driving || this.ziplineRide || this.playerDowned) return;
+    if (this.phase !== 'ground' || this.healLeft > 0 || this.driving || this.ziplineRide || this.launcherAimPad || this.playerDowned) return;
+    this.cancelAutoSprint();
     if (this.medkits <= 0) {
       this.toast(this.gameMode === 'zombies'
         ? 'Sem kit médico — compre na estação de itens 🩹'
@@ -3341,6 +3611,27 @@ export class Match {
     if (this.driving) { this.updateDriving(dt, t); return; }
     if (this.ziplineRide) { this.updateZipline(dt, t); return; }
     if (this.launchVel) { this.updateLaunched(dt, t); return; }
+    if (this.launcherAimPad) {
+      // Fica em cima do lançador apontando; joystick não anda nem lança.
+      const pad = this.launcherAimPad;
+      this.playerPos.set(pad.x, pad.y + 1.18, pad.z);
+      this.facing = this.yaw + Math.PI;
+      this.grounded = true;
+      this.refreshLauncherAimVisuals();
+      const heroAim = this.host.hero;
+      heroAim.group.rotation.x = 0;
+      heroAim.group.position.set(0, 0, 0);
+      heroAim.group.scale.set(1, 1, 1);
+      heroAim.update(t, 0, 0.48, false, {
+        stance: 'stand', speedMps: 0, pitch: this.pitch,
+      });
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      this.updatePlayerWeaponTransform(0, 0, t);
+      this.playerWeapon.visible = true;
+      this.followCamera(8.5, 3.4, dt);
+      return;
+    }
     this.playerWeapon.visible = true;
 
     // Nadar/mergulhar: água funda de verdade (antes o apoio era
@@ -3364,10 +3655,11 @@ export class Match {
     // v35: velocidade por postura/direção. Sprint de verdade só para
     // frente; de lado/trás, mirando, curando, agachado ou deitado o
     // corpo perde velocidade como uma pessoa, sem travar a mobilidade.
-    const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    const effMove = this.effectiveMove();
+    const inputMag = Math.min(1, Math.hypot(effMove.x, effMove.y));
     const moveInput = {
-      x: this.moveX, y: this.moveY, magnitude: inputMag,
-      forwardK: inputMag > 0.01 ? this.moveY / inputMag : 0,
+      x: effMove.x, y: effMove.y, magnitude: inputMag,
+      forwardK: inputMag > 0.01 ? effMove.y / inputMag : 0,
     };
     const moveOpts = {
       stance: this.stance, sprintHeld: this.sprint, scoped: this.scoped,
@@ -3381,8 +3673,8 @@ export class Match {
 
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const wishX = (-sin * this.moveY + cos * this.moveX) * speed;
-    const wishZ = (-cos * this.moveY - sin * this.moveX) * speed;
+    const wishX = (-sin * effMove.y + cos * effMove.x) * speed;
+    const wishZ = (-cos * effMove.y - sin * effMove.x) * speed;
     // Acelera/freia com inércia; no ar preserva impulso e só corrige.
     stepPlanarVelocity(
       this.playerVel, wishX, wishZ, dt, this.stance,
@@ -5931,6 +6223,7 @@ export class Match {
       reloading: this.reloadLeft > 0,
       drawing: this.drawLeft > 0,
       sprinting: this.sprintingNow,
+      autoSprint: this.autoSprint,
       aimSpread: this.currentAimSpread(),
       scoped: this.scoped,
       scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
@@ -5967,6 +6260,13 @@ export class Match {
       grenades: this.grenades,
       walls: this.wallItems,
       context: this.contextAction(),
+      launcherAim: this.launcherAimPad ? {
+        name: this.launcherAimPad.name,
+        fromLabel: this.launcherAimPad.fromLabel,
+        toLabel: this.launcherAimPad.toLabel,
+        angleDeg: Math.round(this.launcherAimInfo().angleDeg),
+        distance: Math.round(this.launcherAimInfo().distance),
+      } : null,
       driving: this.driving
         ? {
             name: this.driving.def.name, kind: this.driving.def.kind,
@@ -6247,13 +6547,13 @@ export class Match {
         human.jumpQueued = true;
         break;
       case 'crouch':
-        human.stance = human.stance === 'crouch' ? 'stand' : 'crouch'; // deitado vira agachado
+        if (!human.launcherAimPadId) human.stance = human.stance === 'crouch' ? 'stand' : 'crouch';
         break;
       case 'prone':
-        human.stance = human.stance === 'prone' ? 'stand' : 'prone';
+        if (!human.launcherAimPadId) human.stance = human.stance === 'prone' ? 'stand' : 'prone';
         break;
       case 'scope':
-        human.scoped = !human.scoped;
+        if (!human.launcherAimPadId) human.scoped = !human.scoped;
         break;
       case 'reload': {
         const slot = human.slots[human.activeSlot];
@@ -6395,6 +6695,12 @@ export class Match {
       }
       case 'interact': {
         if (this.gameMode === 'br' && bot.state === 'ground') this.humanInteract(bot);
+        break;
+      }
+      case 'launcher-cancel': {
+        if (this.gameMode === 'br' && bot.state === 'ground') {
+          this.cancelHumanLauncher(bot);
+        }
         break;
       }
       case 'ready': {
@@ -6594,27 +6900,76 @@ export class Match {
     bot.group.position.copy(bot.pos);
   }
 
+  /** v46: convidado sobe no lançador e aponta; não voa ao encostar. */
+  private mountHumanLauncher(bot: Bot, pad: LaunchPadDef): void {
+    const human = bot.human!;
+    human.launcherAimPadId = pad.id;
+    human.launchVel = null;
+    human.stance = 'stand';
+    human.scoped = false;
+    human.vy = 0;
+    human.grounded = true;
+    bot.pos.set(pad.x, pad.y + 1.18, pad.z);
+    bot.yaw = Math.atan2(pad.targetX - pad.x, pad.targetZ - pad.z);
+    bot.group.position.copy(bot.pos);
+    bot.group.rotation.y = bot.yaw;
+    this.netEventTo(human, {
+      type: 'banner', title: '🚀 Em cima do lançador',
+      sub: 'Arraste para apontar · toque em LANÇAR ou Cancelar',
+    });
+    this.netEventTo(human, { type: 'sfx', name: 'click' });
+  }
+
+  private cancelHumanLauncher(bot: Bot): void {
+    const human = bot.human!;
+    const pad = LAUNCH_PADS.find((l) => l.id === human.launcherAimPadId);
+    if (!pad) return;
+    human.launcherAimPadId = null;
+    const yaw = human.input.yaw;
+    const x = pad.x + Math.cos(yaw) * 3.4;
+    const z = pad.z - Math.sin(yaw) * 3.4;
+    bot.pos.set(x, Math.max(this.host.supportHeight(x, pad.y + 2, z), 0.15), z);
+    human.vy = 0;
+    human.grounded = true;
+    bot.group.position.copy(bot.pos);
+    this.netEventTo(human, { type: 'toast', text: '🚀 Você desceu do lançador' });
+  }
+
+  private launchHumanLauncher(bot: Bot): void {
+    const human = bot.human!;
+    const pad = LAUNCH_PADS.find((l) => l.id === human.launcherAimPadId);
+    if (!pad) return;
+    const yaw = human.input.yaw;
+    const angleDeg = clamp(42 - human.pitch * 38, 20, 62);
+    const angle = angleDeg * Math.PI / 180;
+    const speed = 47;
+    human.launcherAimPadId = null;
+    human.launchVel = {
+      x: -Math.sin(yaw) * Math.cos(angle) * speed,
+      y: Math.sin(angle) * speed,
+      z: -Math.cos(yaw) * Math.cos(angle) * speed,
+    };
+    human.vy = human.launchVel.y;
+    human.grounded = false;
+    human.stats.launcherUses += 1;
+    this.netEventTo(human, {
+      type: 'banner', title: '🚀 Lançado!',
+      sub: 'Controle o voo com o joystick · pouso sem dano',
+    });
+    this.netEventTo(human, { type: 'sfx', name: 'launch' });
+  }
+
   /** Parte 14: convidado dirige veículo/lancha no BR; CS/zumbis não têm veículos. */
   private humanInteract(bot: Bot): void {
     const human = bot.human!;
     if (human.driving) { this.exitHumanVehicle(bot); return; }
+    if (human.launcherAimPadId) { this.launchHumanLauncher(bot); return; }
+    if (human.launchVel) return;
     const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
       this.vehicles.filter((v) => !v.occupied));
     if (nearVeh) { this.enterHumanVehicle(bot, nearVeh.vehicle); return; }
     const pad = findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6);
-    if (pad) {
-      const yaw = human.input.yaw;
-      bot.pos.y += 1;
-      human.vy = 27;
-      human.grounded = false;
-      // impulso horizontal simples na direção da mira
-      bot.pos.x += -Math.sin(yaw) * 18;
-      bot.pos.z += -Math.cos(yaw) * 18;
-      human.stats.launcherUses += 1;
-      this.netEventTo(human, { type: 'banner', title: '🚀 Lançado!', sub: 'Controle o voo com o joystick' });
-      this.netEventTo(human, { type: 'sfx', name: 'wall' });
-      return;
-    }
+    if (pad) { this.mountHumanLauncher(bot, pad.pad); return; }
     const zip = findNearbyZipline(bot.pos.x, bot.pos.y, bot.pos.z, 5.2);
     if (zip) {
       const dest = zip.direction === 'forward' ? zip.zip.end : zip.zip.start;
@@ -6894,18 +7249,85 @@ export class Match {
       return;
     }
     bot.group.scale.set(1, 1, 1);
+    // v46: convidado em cima do lançador apontando (pinado, sem andar/atirar)
+    if (human.launcherAimPadId) {
+      const pad = LAUNCH_PADS.find((l) => l.id === human.launcherAimPadId);
+      if (!pad) human.launcherAimPadId = null;
+      else {
+        bot.pos.set(pad.x, pad.y + 1.18, pad.z);
+        bot.yaw = input.yaw + Math.PI;
+        human.stance = 'stand';
+        human.scoped = false;
+        human.grounded = true;
+        bot.group.position.copy(bot.pos);
+        bot.group.rotation.y = bot.yaw;
+        bot.group.rotation.x = 0;
+        this.poseBot(bot, t, 0, 0.48, false, {
+          stance: 'stand', speedMps: 0, pitch: human.pitch,
+        });
+        human.prevFiring = false;
+        return;
+      }
+    }
+    // v46: voo do lançador do convidado, com controle no ar e pouso seguro
+    if (human.launchVel) {
+      const vel = human.launchVel;
+      const sinL = Math.sin(input.yaw);
+      const cosL = Math.cos(input.yaw);
+      vel.x += (-sinL * input.moveY + cosL * input.moveX) * 15 * dt;
+      vel.z += (-cosL * input.moveY - sinL * input.moveX) * 15 * dt;
+      const hSpeed = Math.hypot(vel.x, vel.z);
+      if (hSpeed > 44) { vel.x *= 44 / hSpeed; vel.z *= 44 / hSpeed; }
+      vel.y -= 22 * dt;
+      human.vy = vel.y;
+      bot.pos.x = clamp(bot.pos.x + vel.x * dt, -630, 630);
+      bot.pos.y += vel.y * dt;
+      bot.pos.z = clamp(bot.pos.z + vel.z * dt, -630, 630);
+      const supportL = Math.max(
+        this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
+      if (vel.y < -3 && bot.pos.y - supportL > 32) {
+        human.launchVel = null;
+        bot.state = 'chute';
+        bot.chuteOpen = 0;
+        bot.chute.visible = true;
+        this.netEventTo(human, {
+          type: 'banner', title: '🪂 Paraquedas aberto!',
+          sub: 'Controle o pouso com o joystick',
+        });
+      } else if (bot.pos.y <= supportL) {
+        bot.pos.y = supportL;
+        human.launchVel = null;
+        human.vy = 0;
+        human.grounded = true;
+        bot.landTime = this.time;
+        this.netEventTo(human, { type: 'toast', text: 'Pouso perfeito, sem dano! 🛬' });
+      }
+      if (hSpeed > 2) bot.yaw = Math.atan2(vel.x, vel.z);
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.y = bot.yaw;
+      bot.group.rotation.x = vel.y > 2 ? -0.25 : 0.55;
+      this.poseBot(bot, t, 0, 0, false, {
+        stance: 'stand', speedMps: hSpeed, pitch: human.pitch,
+      });
+      human.prevFiring = false;
+      return;
+    }
     if (input.sprint && human.stance !== 'stand') human.stance = 'stand';
-    const moveInput = normalizeMoveInput(input.moveX, input.moveY);
+    const autoRun = Boolean(input.autoSprint) && !input.firing
+      && human.stance === 'stand' && input.moveY > -0.25;
+    const effInputX = autoRun ? input.moveX * 0.55 : input.moveX;
+    const effInputY = autoRun ? 1 : input.moveY;
+    const moveInput = normalizeMoveInput(effInputX, effInputY);
     const speed = groundMoveSpeed(moveInput, {
-      stance: human.stance, sprintHeld: input.sprint, scoped: human.scoped,
+      stance: human.stance, sprintHeld: input.sprint || autoRun, scoped: human.scoped,
       scopeZoom: scopeZoom(human.slots[human.activeSlot]?.attachments ?? []),
       firing: input.firing, reloading: human.reloadLeft > 0,
       healing: human.healLeft > 0, speedMult: human.character.speedMult,
     });
     const sin = Math.sin(input.yaw);
     const cos = Math.cos(input.yaw);
-    const wishX = (-sin * moveInput.y + cos * moveInput.x) * speed;
-    const wishZ = (-cos * moveInput.y - sin * moveInput.x) * speed;
+    const wishX = (-sin * effInputY + cos * effInputX) * speed;
+    const wishZ = (-cos * effInputY - sin * effInputX) * speed;
     const vel = { x: human.velX ?? 0, z: human.velZ ?? 0 };
     stepPlanarVelocity(vel, wishX, wishZ, dt, human.stance, human.grounded);
     human.velX = vel.x; human.velZ = vel.z;
@@ -7433,7 +7855,10 @@ export class Match {
       const verb = nearVeh.vehicle.def.kind === 'helicopter' ? 'Pilotar' : 'Entrar';
       return `${icon} ${verb}: ${nearVeh.vehicle.def.name}`;
     }
-    if (findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6)) return '🚀 Usar lançador';
+    if (bot.human?.launcherAimPadId) return '🚀 LANÇAR';
+    if (findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6)) {
+      return '🚀 Subir no lançador e apontar';
+    }
     if (findNearbyZipline(bot.pos.x, bot.pos.y, bot.pos.z, 5.2)) return '🛝 Usar tirolesa';
     return null;
   }
@@ -7458,6 +7883,8 @@ export class Match {
       medkits: human.medkits,
       grenades: human.grenades,
       walls: human.wallItems,
+      launcherAim: Boolean(human.launcherAimPadId),
+      launcherPadId: human.launcherAimPadId ?? null,
       slots: human.slots.map((s) => (s
         ? { id: s.id, ammo: s.ammo, reserve: s.reserve, attachments: [...s.attachments] }
         : null)),
@@ -7661,7 +8088,7 @@ export class Match {
       seq: this.netSeq,
       moveX: this.moveX, moveY: this.moveY,
       yaw: this.yaw, pitch: this.pitch,
-      firing: this.firing, sprint: this.sprint, scoped: this.scoped,
+      firing: this.firing, sprint: this.sprint, autoSprint: this.autoSprint, scoped: this.scoped,
       revive: this.reviveHeld, repair: this.repairHeld, heliVert: this.heliVert,
       aimAssist,
       actions: this.pendingActions.splice(0, this.pendingActions.length),
@@ -7681,6 +8108,23 @@ export class Match {
         const err = target.distanceTo(this.playerPos);
         if (err > 3.5) this.playerPos.copy(target);
         else this.playerPos.lerp(target, 0.35);
+        // v46: anfitrião confirma lançador; snapshot velho não desfaz
+        // a montagem otimista recém-feita pelo convidado.
+        const selfState = snap.self as Record<string, unknown>;
+        if (selfState.launcherAim === true
+          && typeof selfState.launcherPadId === 'string'
+          && !this.launcherAimPad) {
+          const pad = LAUNCH_PADS.find((l) => l.id === selfState.launcherPadId);
+          if (pad) {
+            this.launcherAimPad = pad;
+            this.launcherAimSince = this.time;
+            this.playerPos.set(pad.x, pad.y + 1.18, pad.z);
+          }
+        } else if (selfState.launcherAim === false && this.launcherAimPad
+          && this.time - this.launcherAimSince > 1.2) {
+          this.clearLauncherAimVisuals();
+          this.launcherAimPad = null;
+        }
         continue;
       }
       seen.add(entity.id);
@@ -8135,12 +8579,33 @@ export class Match {
       this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z);
       return;
     }
+    if (this.launchVel) { this.updateLaunched(dt, t); return; }
+    if (this.launcherAimPad) {
+      const pad = this.launcherAimPad;
+      this.playerPos.set(pad.x, pad.y + 1.18, pad.z);
+      this.facing = this.yaw + Math.PI;
+      this.grounded = true;
+      this.refreshLauncherAimVisuals();
+      hero.group.rotation.x = 0;
+      hero.group.position.set(0, 0, 0);
+      hero.group.scale.set(1, 1, 1);
+      hero.update(t, 0, 0.48, false, {
+        stance: 'stand', speedMps: 0, pitch: this.pitch,
+      });
+      this.playerGroup.position.copy(this.playerPos);
+      this.playerGroup.rotation.y = this.facing;
+      this.updatePlayerWeaponTransform(0, 0, t);
+      this.playerWeapon.visible = true;
+      this.followCamera(8.5, 3.4, dt);
+      return;
+    }
     // previsão local com a mesma inércia do anfitrião
     this.stanceBlend = stepStanceBlend(this.stanceBlend, this.stance, dt);
-    const inputMag = Math.min(1, Math.hypot(this.moveX, this.moveY));
+    const effMove = this.effectiveMove();
+    const inputMag = Math.min(1, Math.hypot(effMove.x, effMove.y));
     const moveInput = {
-      x: this.moveX, y: this.moveY, magnitude: inputMag,
-      forwardK: inputMag > 0.01 ? this.moveY / inputMag : 0,
+      x: effMove.x, y: effMove.y, magnitude: inputMag,
+      forwardK: inputMag > 0.01 ? effMove.y / inputMag : 0,
     };
     const moveOpts = {
       stance: this.stance, sprintHeld: this.sprint, scoped: this.scoped,
@@ -8152,8 +8617,8 @@ export class Match {
     const speed = groundMoveSpeed(moveInput, moveOpts);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    const wishX = (-sin * this.moveY + cos * this.moveX) * speed;
-    const wishZ = (-cos * this.moveY - sin * this.moveX) * speed;
+    const wishX = (-sin * effMove.y + cos * effMove.x) * speed;
+    const wishZ = (-cos * effMove.y - sin * effMove.x) * speed;
     stepPlanarVelocity(this.playerVel, wishX, wishZ, dt, this.stance, this.grounded);
     const vx = this.playerVel.x;
     const vz = this.playerVel.z;
@@ -8287,6 +8752,7 @@ export class Match {
       reloading: Boolean(self.reloading),
       drawing: this.drawLeft > 0,
       sprinting: this.sprintingNow,
+      autoSprint: this.autoSprint,
       aimSpread: this.currentAimSpread(),
       scoped: this.scoped,
       scopeZoom: scopeZoom(this.slots[this.activeSlot]?.attachments ?? []),
@@ -8327,7 +8793,10 @@ export class Match {
         .map((e) => ({ x: e.x, z: e.z, name: e.name, hp: e.hp, downed: e.downed })),
       grenades: this.grenades,
       walls: this.wallItems,
-      context: typeof self.prompt === 'string'
+      context: this.launcherAimPad
+        ? { kind: 'launcherLaunch' as const,
+            label: `🚀 LANÇAR · ${Math.round(this.launcherAimInfo().distance)}m` }
+        : typeof self.prompt === 'string'
         && (self.prompt.startsWith('🚀') || self.prompt.startsWith('🛝')
           || self.prompt.startsWith('🚗') || self.prompt.startsWith('🚤')
           || self.prompt.startsWith('🏍️') || self.prompt.startsWith('🚪')
@@ -8337,6 +8806,13 @@ export class Match {
             : self.prompt.startsWith('🚪') || self.prompt.startsWith('🪂') ? 'exit' as const : 'vehicle' as const,
             label: self.prompt }
         : null,
+      launcherAim: this.launcherAimPad ? {
+        name: this.launcherAimPad.name,
+        fromLabel: this.launcherAimPad.fromLabel,
+        toLabel: this.launcherAimPad.toLabel,
+        angleDeg: Math.round(this.launcherAimInfo().angleDeg),
+        distance: Math.round(this.launcherAimInfo().distance),
+      } : null,
       driving: (self.driving && typeof self.driving === 'object')
         ? { ...(self.driving as Record<string, unknown>),
             skin: this.vehicleSkinId,

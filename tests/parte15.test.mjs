@@ -104,8 +104,8 @@ test('bug corrigido: textos falam 50 jogadores, não 20', () => {
 
 test('HUD/gráfico Parte 15 presentes no código (slots, soco, cores vivas)', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /Primária/);
-  assert.match(main, /Secundária/);
+  assert.match(main, /Arma primária/);
+  assert.match(main, /Arma secundária/);
   assert.match(main, /punch-btn/);
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /Parte 15: HUD\/lobby\/perfil/);

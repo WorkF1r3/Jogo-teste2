@@ -57,8 +57,8 @@ test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="50"/);
-  assert.match(manifest, /45.0-ponte-parque-estradas/);
+  assert.match(manifest, /android:versionCode="51"/);
+  assert.match(manifest, /46.0-lancador-corrida-seletor-armas/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v44\.0 · Minimapa Local Amarelo/);
+  assert.match(main, /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
 });

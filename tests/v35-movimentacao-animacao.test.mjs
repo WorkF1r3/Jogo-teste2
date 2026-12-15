@@ -185,8 +185,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="50"/);
+  assert.match(manifest, /android:versionCode="51"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v44\.0 · Minimapa Local Amarelo/);
-  assert.match(read('package.json'), /45.0.0-ponte-parque-estradas/);
+  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
+  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
 });

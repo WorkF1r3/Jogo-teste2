@@ -28,7 +28,7 @@ export const HUD_BUTTONS: Array<{
   { id: 'crouch', testid: 'crouch-btn', label: 'Agachar', icon: '⬇', x: 78, y: 70 },
   { id: 'jump', testid: 'jump-btn', label: 'Pular', icon: '⬆', x: 96, y: 72 },
   { id: 'fire', testid: 'fire-btn', label: 'Atirar', icon: '🎯', x: 82, y: 78 },
-  { id: 'weapons', testid: 'weapon-stack', label: 'Armas (3 slots em cima)', icon: '🔫', x: 86, y: 22 },
+  { id: 'weapons', testid: 'weapon-stack', label: 'Selecionador de armas', icon: '🔫', x: 85.5, y: 18 },
   { id: 'punch', testid: 'punch-btn', label: 'Soco', icon: '👊', x: 66, y: 88 },
   { id: 'prone', testid: 'prone-btn', label: 'Deitar', icon: '🧎', x: 96, y: 90 },
   { id: 'sprint', testid: 'sprint-btn', label: 'Correr', icon: '🏃', x: 22, y: 58 },

@@ -146,10 +146,10 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelMiniUzi/, 'modelo próprio da Mini Uzi inicial');
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="50"/);
-  assert.match(manifest, /45.0-ponte-parque-estradas/);
+  assert.match(manifest, /android:versionCode="51"/);
+  assert.match(manifest, /46.0-lancador-corrida-seletor-armas/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v44\.0 · Minimapa Local Amarelo/);
+  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {

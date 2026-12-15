@@ -168,10 +168,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e infinito melee', () => {
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="50"/);
-  assert.match(manifest, /android:versionName="45.0-ponte-parque-estradas"/);
+  assert.match(manifest, /android:versionCode="51"/);
+  assert.match(manifest, /android:versionName="46.0-lancador-corrida-seletor-armas"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /45.0.0-ponte-parque-estradas/);
-  assert.match(read('src/main.ts'), /v44\.0 · Minimapa Local Amarelo/);
+  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
+  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
 });

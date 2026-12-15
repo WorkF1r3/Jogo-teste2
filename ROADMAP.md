@@ -477,3 +477,25 @@ testes. Não testado no Ace 2 Pro.
   varanda/rampa da porta maiores, pe afundado no piso recupera para a
   laje, subir piso/escada cola o pe no apoio (jogador, bots e online).
 - APK v45, versionCode 50, mesmo package/assinatura, 306 testes.
+
+## Feito na v46 (lançador apontável, corrida automática e seletor de armas)
+- Lançador: subir não lança mais instantâneo. O jogador fica em cima da
+  plataforma, arrasta a câmera para apontar, vê trajetória tracejada
+  amarela, anel do pouso previsto, ângulo e distância no HUD; botão
+  LANÇAR voa na direção escolhida com controle no ar e pouso seguro,
+  Cancelar desce ao lado. Pular/atirar/agachar não lançam sem querer.
+  Convidado online monta/aponta/lança/cancela com o anfitrião simulando.
+- Corrida automática: toque no botão correr (AUTO) liga e o personagem
+  continua correndo para frente; toque de novo, puxar o joystick para
+  trás, atirar ou agachar desliga. HUD mostra o estado aceso/apagado.
+  Vale para local e convidado online.
+- Seletor de armas no formato do print do Erick, na partida e no editor
+  HUD 1/HUD 2: painel superior largo translúcido com munição grande
+  (pente/reserva), AUTO/SEMI, nome e silhueta branca da arma ativa,
+  barrinha fina embaixo; abaixo 3 slots com silhueta inclinada, reserva
+  no canto inferior esquerdo, barrinha do pente e ∞ no corpo a corpo.
+  Silhueta ativa não some mais em tela baixa. Ao pegar uma arma, ela
+  entra no slot livre (ou substitui a ativa se cheio), vira a ativa e
+  silhueta/nome/munição mudam imediatamente; toque no slot troca.
+- APK v46, versionCode 51, mesmo package/assinatura, 312 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

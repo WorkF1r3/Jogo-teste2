@@ -1,6 +1,8 @@
-# Ilha Bermuda — Android (v45: Ponte do Parque, Estradas e Pisos)
+# Ilha Bermuda — Android (v46: Lançador Apontável, Corrida Automática e Seletor de Armas)
 
-**v45 (atual):** ponte direta Cabo Leste <-> Parque Estrela do Sul (saída alternativa, pilares/grades/rampas/colisão/minimapa), estrada que caía na água corrigida, estradas niveladas com acostamento, pisos das casas sem afundar (térreo/1º andar/escada/porta, jogador e bots). 306 testes automatizados. Não testado no Ace 2 Pro do Erick.
+**v46 (atual):** lançador não voa ao encostar: toque sobe em cima da plataforma, arraste a câmera para apontar com trajetória amarela + anel de pouso + ângulo/distância no HUD, toque **LANÇAR** para voar na direção escolhida (controle no ar e pouso seguro) ou **Cancelar** para descer; vale também para convidado online. Botão correr virou **corrida automática por toque** (AUTO acende no HUD; toque de novo, puxar joystick para trás, atirar ou agachar desliga). Seletor de armas no formato do print do Erick na partida e no editor: painel superior com munição grande, AUTO/SEMI, nome e silhueta branca da arma ativa + barrinha; 3 slots translúcidos com silhueta inclinada, reserva embaixo à esquerda, barrinha e ∞ no corpo a corpo; ao pegar uma arma ela entra no slot, vira a ativa e silhueta/nome/munição mudam na hora; toque no slot troca. 312 testes automatizados. Não testado no Ace 2 Pro do Erick nem entre dois celulares reais.
+
+**v45:** ponte direta Cabo Leste <-> Parque Estrela do Sul (saída alternativa, pilares/grades/rampas/colisão/minimapa), estrada que caía na água corrigida, estradas niveladas com acostamento, pisos das casas sem afundar (térreo/1º andar/escada/porta, jogador e bots). 306 testes automatizados. Não testado no Ace 2 Pro do Erick.
 
 **v39:** **chapéu grátis** no guarda-roupa (boné, bucket,
 chapéu de aba e gorro, 8 cores, salvo e online; some sob o capacete),
