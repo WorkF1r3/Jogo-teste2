@@ -4,7 +4,9 @@ import {
   ROAD_SEGMENTS,
   WATER_LEVEL,
   WORLD_HALF_SIZE,
+  getBaseTerrainHeight,
   getRoadInfo,
+  getRoadRoundabouts,
   getRoadSurfaceHeight,
   getTerrainHeight,
   getTerrainNormal,
@@ -376,9 +378,6 @@ export function buildTerrainAndOcean(
     const n = getTerrainNormal(x, z);
     const road = getRoadInfo(x, z);
 
-    if (road.edgeBlend > 0 && !road.isDirt && y > WATER_LEVEL + 0.8) {
-      y -= road.edgeBlend * 0.14;
-    }
     posAttr.setY(i, y);
 
     if (y < WATER_LEVEL - 1.4) {
@@ -436,7 +435,10 @@ export function buildTerrainAndOcean(
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // 2. SEAMLESS 5-VERTEX SKIRTED ASPHALT ROADS + CLEAN CIRCULAR JUNCTION APRONS
+  // 2. v48: ESTRADAS NIVELADAS + ROTATÓRIAS + FAIXAS DE PEDESTRE.
+  // Visual e apoio físico leem o MESMO campo de altura (terrain.ts):
+  // nada de placa de asfalto sobreposta cortando o personagem no meio,
+  // como nos prints do Erick perto de Peak/Mercado.
   const roadMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: textures.asphaltRoadAlbedo,
@@ -448,7 +450,6 @@ export function buildTerrainAndOcean(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-
   const roadPadMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: textures.asphaltPadAlbedo,
@@ -460,17 +461,86 @@ export function buildTerrainAndOcean(
     polygonOffsetFactor: -5,
     polygonOffsetUnits: -5,
   });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, roughness: 0.92 });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, roughness: 0.85 });
+  const islandGrassMat = new THREE.MeshStandardMaterial({ color: 0x4d8a3d, roughness: 0.95 });
+  const paintWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf2f0e6, roughness: 0.72,
+    polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
+  });
+  const paintYellowMat = new THREE.MeshStandardMaterial({
+    color: 0xeab32e, roughness: 0.72,
+    polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
+  });
+  const signBlueMat = new THREE.MeshStandardMaterial({ color: 0x1457a8, roughness: 0.45, metalness: 0.25 });
+  const signRedMat = new THREE.MeshStandardMaterial({ color: 0xb3271e, roughness: 0.5, metalness: 0.2 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b434b, roughness: 0.48, metalness: 0.7 });
+  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xe8b93c, roughness: 0.8 });
 
   const roadGroup = new THREE.Group();
-  roadGroup.name = 'AsphaltRoads';
-
+  roadGroup.name = 'AsphaltRoadsRoundabouts';
   const nodeMap = new Map(ROAD_NODES.map((n) => [n.id, n]));
+  const roundabouts = getRoadRoundabouts();
+  const roundaboutById = new Map(roundabouts.map((r) => [r.id, r]));
   const nodeDegrees = new Map<string, number>();
   for (const seg of ROAD_SEGMENTS) {
-    if (seg.isDirt) continue;
     if (seg.from) nodeDegrees.set(seg.from, (nodeDegrees.get(seg.from) ?? 0) + 1);
     if (seg.to) nodeDegrees.set(seg.to, (nodeDegrees.get(seg.to) ?? 0) + 1);
   }
+  const surfaceY = (x: number, z: number): number =>
+    getRoadSurfaceHeight(x, z) ?? getTerrainHeight(x, z) + 0.04;
+
+  const addBox = (
+    mat: THREE.Material, w: number, h: number, d: number,
+    x: number, y: number, z: number, yaw = 0, pitch = 0,
+  ): void => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.y = yaw;
+    mesh.rotation.x = pitch;
+    mesh.receiveShadow = true;
+    roadGroup.add(mesh);
+  };
+
+  // Faixa de pedestre realista (zebra) atravessando a boca da rua.
+  const addCrosswalk = (cx: number, cz: number, dirX: number, dirZ: number, halfWidth: number): void => {
+    const yaw = Math.atan2(dirX, dirZ);
+    const perpX = -dirZ; const perpZ = dirX;
+    const stripes = Math.max(5, Math.floor((halfWidth * 2) / 1.15));
+    for (let i = 0; i < stripes; i++) {
+      const off = -halfWidth + 0.65 + (i * (halfWidth * 2 - 1.3)) / Math.max(1, stripes - 1);
+      const x = cx + perpX * off; const z = cz + perpZ * off;
+      const ahead = surfaceY(x + dirX * 1.4, z + dirZ * 1.4);
+      const behind = surfaceY(x - dirX * 1.4, z - dirZ * 1.4);
+      addBox(paintWhiteMat, 0.58, 0.035, 2.7, x, surfaceY(x, z) + 0.025, z,
+        yaw, -Math.atan2(ahead - behind, 2.8));
+    }
+    // linhas de retenção dos dois lados da faixa
+    for (const side of [-1, 1]) {
+      const x = cx + dirX * 1.85 * side; const z = cz + dirZ * 1.85 * side;
+      addBox(paintWhiteMat, halfWidth * 1.72, 0.035, 0.34, x, surfaceY(x, z) + 0.025, z, yaw);
+    }
+  };
+
+  // Placa de preferência (triângulo) na entrada da rotatória.
+  const addYieldSign = (x: number, z: number, yaw: number): void => {
+    const baseY = getTerrainHeight(x, z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.3, 7), poleMat);
+    pole.position.set(x, baseY + 1.15, z);
+    roadGroup.add(pole);
+    const tri = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 3), signRedMat);
+    tri.rotation.order = 'YXZ';
+    tri.rotation.y = yaw;
+    tri.rotation.x = Math.PI / 2;
+    tri.rotation.z = Math.PI;
+    tri.position.set(x, baseY + 2.35, z);
+    roadGroup.add(tri);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.075, 3), paintWhiteMat);
+    inner.rotation.copy(tri.rotation);
+    inner.position.copy(tri.position);
+    roadGroup.add(inner);
+  };
 
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt || seg.isBridge) continue; // ponte desenha o próprio tabuleiro
@@ -478,19 +548,19 @@ export function buildTerrainAndOcean(
     const rawDz = seg.z2 - seg.z1;
     const rawLen = Math.hypot(rawDx, rawDz);
     if (rawLen < 2) continue;
-
     const dirX = rawDx / rawLen;
     const dirZ = rawDz / rawLen;
-
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const fromRound = seg.from ? roundaboutById.get(seg.from) : undefined;
+    const toRound = seg.to ? roundaboutById.get(seg.to) : undefined;
     const fromNode = seg.from ? nodeMap.get(seg.from) : undefined;
     const toNode = seg.to ? nodeMap.get(seg.to) : undefined;
-    const trimStart =
-      fromNode && (nodeDegrees.get(fromNode.id) ?? 0) >= 2 ? (fromNode.padRadius ?? 6.2) * 0.56 : 0;
-    const trimEnd =
-      toNode && (nodeDegrees.get(toNode.id) ?? 0) >= 2 ? (toNode.padRadius ?? 6.2) * 0.56 : 0;
-
+    const trimStart = fromRound ? fromRound.outerRadius - 0.35
+      : fromNode && (nodeDegrees.get(fromNode.id) ?? 0) >= 2 ? (fromNode.padRadius ?? 6.2) * 0.5 : 0;
+    const trimEnd = toRound ? toRound.outerRadius - 0.35
+      : toNode && (nodeDegrees.get(toNode.id) ?? 0) >= 2 ? (toNode.padRadius ?? 6.2) * 0.5 : 0;
     if (rawLen - trimStart - trimEnd < 2.0) continue;
-
     const sx1 = seg.x1 + dirX * trimStart;
     const sz1 = seg.z1 + dirZ * trimStart;
     const sx2 = seg.x2 - dirX * trimEnd;
@@ -498,93 +568,205 @@ export function buildTerrainAndOcean(
     const dx = sx2 - sx1;
     const dz = sz2 - sz1;
     const length = Math.hypot(dx, dz);
-
-    const steps = Math.max(14, Math.ceil(length / 2.2));
-    const perpX = -dirZ;
-    const perpZ = dirX;
+    const steps = Math.max(16, Math.ceil(length / 1.8));
     const hw = seg.halfWidth;
-    const skirtW = hw + 1.3; // acostamento mais largo e visível
-
+    // 7 vértices transversais: saia de grama -> acostamento -> pista.
+    // Cada vértice lê o campo único, então a borda desce suave até a
+    // grama nivelada em vez de virar parede de laje.
+    const across = [-(hw + 3.1), -(hw + 1.25), -hw, 0, hw, hw + 1.25, hw + 3.1];
+    const acrossU = [0.005, 0.035, 0.06, 0.5, 0.94, 0.965, 0.995];
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
       const cx = sx1 + dx * t;
       const cz = sz1 + dz * t;
-
-      const slx = cx - perpX * skirtW;
-      const slz = cz - perpZ * skirtW;
-      const lx = cx - perpX * hw;
-      const lz = cz - perpZ * hw;
-      const rx = cx + perpX * hw;
-      const rz = cz + perpZ * hw;
-      const srx = cx + perpX * skirtW;
-      const srz = cz + perpZ * skirtW;
-
-      const hSL = getTerrainHeight(slx, slz);
-      const hL = getTerrainHeight(lx, lz);
-      const hC = getTerrainHeight(cx, cz);
-      const hR = getTerrainHeight(rx, rz);
-      const hSR = getTerrainHeight(srx, srz);
-
-      // v45: pista nivelada longitudinalmente (mesma altura do apoio físico),
-      // transversal quase plana com leve abaulamento — sem degrau no canto.
-      const surfaceY = getRoadSurfaceHeight(cx, cz);
-      const roadLevel = surfaceY ?? Math.max(WATER_LEVEL + 0.6, hC, (hL + hR) * 0.5) + 0.11;
-      const ySL = Math.min(hSL - 0.3, roadLevel - 0.42);
-      const yL = roadLevel - 0.04;
-      const yC = roadLevel + 0.02;
-      const yR = roadLevel - 0.04;
-      const ySR = Math.min(hSR - 0.3, roadLevel - 0.42);
-
-      positions.push(slx, ySL, slz, lx, yL, lz, cx, yC, cz, rx, yR, rz, srx, ySR, srz);
-      const vCoord = (t * length) / 11;
-      uvs.push(0.01, vCoord, 0.06, vCoord, 0.5, vCoord, 0.94, vCoord, 0.99, vCoord);
-
+      for (let k = 0; k < across.length; k++) {
+        const x = cx + perpX * across[k];
+        const z = cz + perpZ * across[k];
+        const y = Math.abs(across[k]) <= hw + 0.01
+          ? surfaceY(x, z)
+          : getTerrainHeight(x, z) + 0.035;
+        positions.push(x, y, z);
+        uvs.push(acrossU[k], (t * length) / 11);
+      }
       if (s < steps) {
-        const i0 = s * 5;
-        for (let k = 0; k < 4; k++) {
-          const a = i0 + k;
-          const b = i0 + k + 1;
-          const c = i0 + k + 5;
-          const d = i0 + k + 6;
+        const i0 = s * across.length;
+        for (let k = 0; k < across.length - 1; k++) {
+          const a = i0 + k; const b = i0 + k + 1;
+          const c = i0 + k + across.length; const d = c + 1;
           indices.push(a, b, c, b, d, c);
         }
       }
     }
-
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     rGeo.setIndex(indices);
     rGeo.computeVertexNormals();
-
     const rMesh = new THREE.Mesh(rGeo, roadMat);
     rMesh.receiveShadow = true;
     rMesh.renderOrder = 1;
     roadGroup.add(rMesh);
+
+    // Pontezinha/muro de relevo: onde a pista nivelada passa bem acima
+    // ou abaixo do terreno cru, a borda ganha contenção de concreto e
+    // pilares — a estrada vira viaduto curto em vez de laje flutuando.
+    const reliefSteps = Math.max(2, Math.floor(length / 9));
+    for (let s = 0; s < reliefSteps; s++) {
+      const t = (s + 0.5) / reliefSteps;
+      const cx = sx1 + dx * t;
+      const cz = sz1 + dz * t;
+      const roadY = surfaceY(cx, cz);
+      for (const side of [-1, 1]) {
+        const ex = cx + perpX * (hw + 0.55) * side;
+        const ez = cz + perpZ * (hw + 0.55) * side;
+        const rawY = getBaseTerrainHeight(ex, ez);
+        const diff = roadY - rawY;
+        if (diff < 0.55 || rawY <= WATER_LEVEL + 0.4) continue;
+        const yaw = Math.atan2(dirX, dirZ);
+        const ahead = surfaceY(cx + dirX * 4.5, cz + dirZ * 4.5);
+        const behind = surfaceY(cx - dirX * 4.5, cz - dirZ * 4.5);
+        const pitch = -Math.atan2(ahead - behind, 9);
+        addBox(concreteMat, 0.42, diff + 0.55, 9.3, ex, roadY - (diff + 0.55) / 2 + 0.18, ez, yaw, pitch);
+        // pilar da pontezinha de relevo
+        addBox(concreteMat, 0.85, diff + 0.4, 0.85, ex, roadY - (diff + 0.4) / 2, ez, yaw);
+        if (diff > 1.15) {
+          // guarda-corpo simples no trecho alto
+          addBox(curbMat, 0.16, 0.5, 9.3, cx + perpX * (hw - 0.18) * side,
+            roadY + 0.32, cz + perpZ * (hw - 0.18) * side, yaw, pitch);
+        }
+      }
+    }
+
+    // Faixas de pedestre nas bocas de cruzamento/rotatória (cidade).
+    if (fromRound) {
+      const d = fromRound.outerRadius + 2.6;
+      addCrosswalk(seg.x1 + dirX * d, seg.z1 + dirZ * d, dirX, dirZ, hw);
+      addYieldSign(seg.x1 + dirX * (fromRound.outerRadius + 0.7) + perpX * (hw + 0.9),
+        seg.z1 + dirZ * (fromRound.outerRadius + 0.7) + perpZ * (hw + 0.9),
+        Math.atan2(-dirX, -dirZ));
+    } else if (fromNode && (nodeDegrees.get(fromNode.id) ?? 0) >= 2) {
+      const d = (fromNode.padRadius ?? 6.2) * 0.62 + 2.2;
+      addCrosswalk(seg.x1 + dirX * d, seg.z1 + dirZ * d, dirX, dirZ, hw);
+    }
+    if (toRound) {
+      const d = toRound.outerRadius + 2.6;
+      addCrosswalk(seg.x2 - dirX * d, seg.z2 - dirZ * d, dirX, dirZ, hw);
+      addYieldSign(seg.x2 - dirX * (toRound.outerRadius + 0.7) - perpX * (hw + 0.9),
+        seg.z2 - dirZ * (toRound.outerRadius + 0.7) - perpZ * (hw + 0.9),
+        Math.atan2(dirX, dirZ));
+    } else if (toNode && (nodeDegrees.get(toNode.id) ?? 0) >= 2) {
+      const d = (toNode.padRadius ?? 6.2) * 0.62 + 2.2;
+      addCrosswalk(seg.x2 - dirX * d, seg.z2 - dirZ * d, dirX, dirZ, hw);
+    }
   }
 
+  // Rotatórias: anel de asfalto plano na altura única do nó, ilha
+  // central com meio-fio/grama/flores, faixa circular tracejada e
+  // placa azul de rotatória no centro.
+  for (const roundabout of roundabouts) {
+    const radial = 44;
+    const ringPos: number[] = [];
+    const ringUv: number[] = [];
+    const ringIdx: number[] = [];
+    const inner = roundabout.islandRadius + 0.12;
+    for (let i = 0; i <= radial; i++) {
+      const a = (i / radial) * Math.PI * 2;
+      const cos = Math.cos(a); const sin = Math.sin(a);
+      for (const radius of [inner, (inner + roundabout.outerRadius) / 2, roundabout.outerRadius + 1.4]) {
+        const x = roundabout.x + cos * radius;
+        const z = roundabout.z + sin * radius;
+        ringPos.push(x, surfaceY(x, z), z);
+        ringUv.push((cos * radius) / 9 + 0.5, (sin * radius) / 9 + 0.5);
+      }
+      if (i < radial) {
+        const i0 = i * 3;
+        for (let k = 0; k < 2; k++) {
+          ringIdx.push(i0 + k, i0 + k + 1, i0 + k + 3, i0 + k + 1, i0 + k + 4, i0 + k + 3);
+        }
+      }
+    }
+    const ringGeo = new THREE.BufferGeometry();
+    ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(ringPos, 3));
+    ringGeo.setAttribute('uv', new THREE.Float32BufferAttribute(ringUv, 2));
+    ringGeo.setIndex(ringIdx);
+    ringGeo.computeVertexNormals();
+    const ring = new THREE.Mesh(ringGeo, roadPadMat);
+    ring.receiveShadow = true;
+    ring.renderOrder = 2;
+    roadGroup.add(ring);
+
+    // ilha central: meio-fio de concreto + grama + flores
+    const island = new THREE.Mesh(
+      new THREE.CylinderGeometry(roundabout.islandRadius, roundabout.islandRadius + 0.22, 0.3, 36),
+      curbMat,
+    );
+    island.position.set(roundabout.x, roundabout.elevation + 0.13, roundabout.z);
+    island.receiveShadow = true;
+    roadGroup.add(island);
+    const islandTop = new THREE.Mesh(
+      new THREE.CircleGeometry(roundabout.islandRadius - 0.18, 36), islandGrassMat,
+    );
+    islandTop.rotation.x = -Math.PI / 2;
+    islandTop.position.set(roundabout.x, roundabout.elevation + 0.285, roundabout.z);
+    islandTop.receiveShadow = true;
+    roadGroup.add(islandTop);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + roundabout.x * 0.01;
+      const r = roundabout.islandRadius * (0.45 + (i % 3) * 0.18);
+      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.16, 7, 5), flowerMat);
+      flower.position.set(roundabout.x + Math.cos(a) * r, roundabout.elevation + 0.42,
+        roundabout.z + Math.sin(a) * r);
+      roadGroup.add(flower);
+    }
+    // faixa circular tracejada da pista da rotatória
+    const laneRadius = (inner + roundabout.outerRadius) / 2;
+    for (let i = 0; i < 28; i++) {
+      if (i % 2 === 1) continue;
+      const a = (i / 28) * Math.PI * 2;
+      const x = roundabout.x + Math.cos(a) * laneRadius;
+      const z = roundabout.z + Math.sin(a) * laneRadius;
+      addBox(paintWhiteMat, 0.18, 0.035, 1.15, x, surfaceY(x, z) + 0.025, z,
+        Math.atan2(-Math.sin(a), Math.cos(a)));
+    }
+    // placa central azul de rotatória
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 2.6, 8), poleMat);
+    pole.position.set(roundabout.x, roundabout.elevation + 1.55, roundabout.z);
+    pole.castShadow = true;
+    roadGroup.add(pole);
+    const sign = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.07, 28), signBlueMat);
+    sign.rotation.x = Math.PI / 2;
+    sign.position.set(roundabout.x, roundabout.elevation + 2.95, roundabout.z);
+    roadGroup.add(sign);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      addBox(paintWhiteMat, 0.34, 0.13, 0.05,
+        roundabout.x + Math.cos(a) * 0.3, roundabout.elevation + 2.95 + Math.sin(a) * 0.3,
+        roundabout.z + 0.055, 0, 0);
+    }
+  }
+
+  // Cruzamentos simples (curva de 2 ruas): disco plano no campo único,
+  // sem a antiga placa domada por vértice que criava degrau.
   for (const node of ROAD_NODES) {
-    if ((nodeDegrees.get(node.id) ?? 0) < 2) continue;
+    const degree = nodeDegrees.get(node.id) ?? 0;
+    if (degree !== 2 || roundaboutById.has(node.id)) continue;
     const hCenter = getTerrainHeight(node.x, node.z);
     if (hCenter < WATER_LEVEL + 0.6) continue;
-    const radius = node.padRadius ?? 6.2;
-
-    const discGeo = new THREE.CircleGeometry(radius, 22);
+    const radius = (node.padRadius ?? 6.2) * 0.78;
+    const discGeo = new THREE.CircleGeometry(radius, 30);
     discGeo.rotateX(-Math.PI / 2);
     const pAttr = discGeo.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pAttr.count; k++) {
       const vx = node.x + pAttr.getX(k);
       const vz = node.z + pAttr.getZ(k);
-      const hy = Math.max(hCenter, getTerrainHeight(vx, vz));
-      pAttr.setY(k, hy + 0.16 - hCenter);
+      pAttr.setY(k, surfaceY(vx, vz));
     }
     discGeo.computeVertexNormals();
     const padMesh = new THREE.Mesh(discGeo, roadPadMat);
-    padMesh.position.set(node.x, hCenter, node.z);
+    padMesh.position.set(node.x, 0, node.z);
     padMesh.receiveShadow = true;
     padMesh.renderOrder = 2;
     roadGroup.add(padMesh);

@@ -49,14 +49,26 @@ test('carro atravessa a Ponte do Parque sem afundar; moto volta', async () => {
   const drive = (kind, x, z, yaw, seconds) => {
     const [v] = createVehicleStates([{ id: 'teste', kind, name: 'Teste', x, z, rotY: yaw, color: 0, seats: 2 }]);
     v.occupied = true;
-    for (let i = 0; i < seconds * 30; i++) stepGroundVehicle(v, 1, 0, false, false, 1 / 30, bp.colliders);
+    // v48: contorna a ilha da rotatória de Cabo Leste e entra na faixa da ponte.
+    const southbound = Math.cos(yaw) > 0;
+    for (let i = 0; i < seconds * 30; i++) {
+      const target = southbound
+        ? (v.z < 112 ? { x: 362, z: 124 } : v.z < 150 ? { x: 356, z: 145 } : { x: 356, z: 330 })
+        : (v.z > 122 ? { x: 356, z: 80 } : { x: 350, z: 80 });
+      const desired = Math.atan2(target.x - v.x, target.z - v.z);
+      let diff = desired - v.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const steer = Math.max(-1, Math.min(1, -diff * 3));
+      stepGroundVehicle(v, 1, steer, false, false, 1 / 30, bp.colliders);
+    }
     return v;
   };
-  const car = drive('pickup', 356, 100, 0, 12);
+  const car = drive('pickup', 362, 100, 0, 22); // faixa ao lado da ilha da rotatória
   assert.ok(car.z > 300, `carro chegou ao parque (z=${car.z.toFixed(0)})`);
   assert.equal(car.sunkInWater, false, 'carro não afundou');
   assert.ok(car.y > 4, `carro em terra firme (y=${car.y.toFixed(1)})`);
-  const moto = drive('moto', 356, 292, Math.PI, 9);
+  const moto = drive('moto', 356, 292, Math.PI, 12); // faixa de volta ao lado da ilha
   assert.ok(moto.z < 96, `moto voltou ao continente (z=${moto.z.toFixed(0)})`);
   assert.equal(moto.sunkInWater, false, 'moto não afundou');
 });
@@ -101,11 +113,11 @@ test('estradas niveladas: superfície suave e minimapa destaca a ponte', async (
 
 test('identidade v45: versionCode 50, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="52"/);
-  assert.match(manifest, /47\.0-duas-principais-pistola-mini-uzi/);
+  assert.match(manifest, /versionCode="53"/);
+  assert.match(manifest, /48\.0-estradas-rotatorias-velocidade/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /47\.0\.0-duas-principais-pistola-mini-uzi/);
+  assert.match(read('package.json'), /48\.0\.0-estradas-rotatorias-velocidade/);
 });
 
 test('v45 pisos: nenhuma casa com porta enterrada e apoio do terreo firme', async () => {

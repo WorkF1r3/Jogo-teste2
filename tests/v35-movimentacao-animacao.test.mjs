@@ -146,7 +146,7 @@ test('partida: jogador acelera/freia, agacha sem escala, pula e pousa', () => {
   assert.ok(firstSpeed > 0 && firstSpeed < 2, `arranque gradual: ${firstSpeed}`);
   for (let i = 0; i < 120; i++) match.update(1 / 60, match.time);
   const runSpeed = Math.hypot(match.playerVel.x, match.playerVel.z);
-  assert.ok(runSpeed > 8, `correndo: ${runSpeed}`);
+  assert.ok(runSpeed > 6.5 && runSpeed < 7.2, `correndo controlado v48: ${runSpeed}`);
   match.setMove(0, 0);
   match.setSprint(false);
   match.update(1 / 60, match.time);
@@ -185,8 +185,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="52"/);
+  assert.match(manifest, /android:versionCode="53"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
-  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
+  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
+  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
 });

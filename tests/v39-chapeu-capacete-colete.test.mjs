@@ -174,9 +174,9 @@ test('colete rente ao torso: placas, alças, bolsos, sem atravessar', async () =
 
 test('versão v39 e identidade de instalação', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="52"/);
-  assert.match(manifest, /47.0-duas-principais-pistola-mini-uzi/);
+  assert.match(manifest, /versionCode="53"/);
+  assert.match(manifest, /48.0-estradas-rotatorias-velocidade/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('src/main.ts'), /v47\.0/);
+  assert.match(read('src/main.ts'), /v48\.0/);
 });

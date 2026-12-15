@@ -62,7 +62,7 @@ test('movimento: empurrar tudo pra frente corre; lateral/trás/postura seguram',
   const side = normalizeMoveInput(1, 0);
   const back = normalizeMoveInput(0, -1);
   assert.equal(isSprinting(full, { stance: 'stand' }), true, 'joystick no talo = correr');
-  assert.ok(groundMoveSpeed(full, { stance: 'stand' }) > 10);
+  assert.ok(groundMoveSpeed(full, { stance: 'stand' }) > 6.5 && groundMoveSpeed(full, { stance: 'stand' }) < 7.2, 'corrida v48 rápida porém controlada');
   assert.ok(groundMoveSpeed(side, { stance: 'stand' }) < groundMoveSpeed(full, { stance: 'stand' }));
   assert.ok(groundMoveSpeed(back, { stance: 'stand' }) < groundMoveSpeed(side, { stance: 'stand' }));
   assert.ok(groundMoveSpeed(full, { stance: 'crouch' }) < 4);
@@ -146,7 +146,7 @@ test('partida: joystick no talo corre e snapshot avisa sprint/mira dinâmica', (
   const snap = match.snapshot();
   assert.equal(snap.sprinting, true);
   const speed = Math.hypot(match.playerVel.x, match.playerVel.z);
-  assert.ok(speed > 9, `correndo de verdade (${speed.toFixed(1)} m/s)`);
+  assert.ok(speed > 6.5 && speed < 7.2, `correndo controlado v48 (${speed.toFixed(1)} m/s)`);
   assert.ok(snap.aimSpread > 0, 'mira dinâmica tem dispersão pra desenhar');
   match.setMove(0, 0);
   run(match, 0.6);
@@ -169,10 +169,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e último slot pistola/Min
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="52"/);
-  assert.match(manifest, /android:versionName="47.0-duas-principais-pistola-mini-uzi"/);
+  assert.match(manifest, /android:versionCode="53"/);
+  assert.match(manifest, /android:versionName="48.0-estradas-rotatorias-velocidade"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
-  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
+  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
 });

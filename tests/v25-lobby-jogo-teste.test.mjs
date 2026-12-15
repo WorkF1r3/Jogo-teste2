@@ -57,8 +57,8 @@ test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="52"/);
-  assert.match(manifest, /47.0-duas-principais-pistola-mini-uzi/);
+  assert.match(manifest, /android:versionCode="53"/);
+  assert.match(manifest, /48.0-estradas-rotatorias-velocidade/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(main, /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
 });

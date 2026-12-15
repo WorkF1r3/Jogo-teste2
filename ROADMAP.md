@@ -519,3 +519,22 @@ testes. Não testado no Ace 2 Pro.
   ou trocar. Online convidado/espelho usam os mesmos 3 slots + melee.
 - APK v47, versionCode 52, mesmo package/assinatura, 319 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+
+## Feito na v48 (estradas, rotatórias, faixas e velocidade)
+- Causa dos prints do Erick: placas de asfalto sobrepostas nos
+  cruzamentos/curvas e apoio físico escolhendo só o trecho mais perto,
+  cortando o personagem no meio.
+- Campo único de altura da pista para visual, terreno nivelado e apoio;
+  asfalto/terreno a <=0,09 m no centro, sem degrau na rotatória,
+  borda grama/asfalto suave.
+- 26 rotatórias (3+ ruas): ilha central meio-fio/grama/flores, faixa
+  circular tracejada, placa azul, preferência, zebra + retenção nas
+  bocas; minimapa/mapa grande; rotatória antes da rampa das pontes.
+- Pontezinha/muro de relevo com contenção/pilares/guarda-corpo onde a
+  pista nivelada passa acima do terreno cru.
+- Velocidade controlada: corrida 25 km/h (antes 38), andar 17,
+  esportivo 83, moto 79, pickup 65, caminhão 54 km/h; aceleração
+  amansa no topo, freio forte, curva mansa em velocidade.
+- APK v48, versionCode 53, mesmo package/assinatura, 327 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

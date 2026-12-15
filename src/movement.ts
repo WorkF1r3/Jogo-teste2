@@ -38,10 +38,10 @@ export interface MoveTuning {
   airControl: number;
 }
 export function moveTuning(stance: StanceId, swimming = false): MoveTuning {
-  if (swimming) return { accel: 7.5, brake: 5.5, airControl: 0 };
+  if (swimming) return { accel: 5.5, brake: 5, airControl: 0 };
   if (stance === 'prone') return { accel: 8, brake: 12, airControl: 0 };
   if (stance === 'crouch') return { accel: 17, brake: 22, airControl: 0 };
-  return { accel: 30, brake: 38, airControl: 9 };
+  return { accel: 21, brake: 30, airControl: 7 };
 }
 
 export interface MoveInput { x: number; y: number; magnitude: number; forwardK: number }
@@ -88,21 +88,21 @@ export interface GroundMoveOptions {
  * para jogador local, convidado no anfitrião e previsão do convidado.
  */
 export function groundMoveSpeed(input: MoveInput, opts: GroundMoveOptions): number {
-  if (opts.swimming) return opts.sprintHeld || input.magnitude > 0.92 ? 6.4 : 4.6;
+  if (opts.swimming) return opts.sprintHeld || input.magnitude > 0.92 ? 6.3 : 4.7;
   const mult = Number.isFinite(opts.speedMult) ? Math.max(0.5, Math.min(1.5, opts.speedMult ?? 1)) : 1;
   const autoSprint = input.magnitude >= 0.92 && input.forwardK >= 0.82;
   const sprinting = opts.stance === 'stand' && !opts.scoped && !opts.firing
     && !opts.reloading && !opts.healing
     && (autoSprint || (opts.sprintHeld && input.forwardK > 0.45));
-  let speed = (sprinting ? 10.4 : 6.8) * mult;
+  let speed = (sprinting ? 6.9 : 4.7) * mult; // v48: rápido porém controlado
   if (input.forwardK < -0.2) speed *= 0.74;
   else if (Math.abs(input.x) > Math.abs(input.y)) speed *= 0.88;
-  if (opts.stance === 'crouch') speed = 3.5 * mult;
-  if (opts.stance === 'prone') speed = 2.0 * mult;
-  if (opts.scoped) speed = Math.min(speed, (opts.scopeZoom ?? 0) >= 4 ? 3.2 : 4.1);
-  else if (opts.firing) speed = Math.min(speed, 6.0);
-  if (opts.reloading) speed = Math.min(speed, 5.6);
-  if (opts.healing) speed = Math.min(speed, 3.8);
+  if (opts.stance === 'crouch') speed = 2.9 * mult;
+  if (opts.stance === 'prone') speed = 1.7 * mult;
+  if (opts.scoped) speed = Math.min(speed, (opts.scopeZoom ?? 0) >= 4 ? 2.7 : 3.5);
+  else if (opts.firing) speed = Math.min(speed, 4.5);
+  if (opts.reloading) speed = Math.min(speed, 4.3);
+  if (opts.healing) speed = Math.min(speed, 3.2);
   return speed;
 }
 

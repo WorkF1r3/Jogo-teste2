@@ -328,10 +328,10 @@ test('v46 seletor no formato do print: partida, editor e toque p/ trocar', () =>
 
 test('identidade v46: versionCode 51, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="52"/);
-  assert.match(manifest, /47\.0-duas-principais-pistola-mini-uzi/);
+  assert.match(manifest, /versionCode="53"/);
+  assert.match(manifest, /48\.0-estradas-rotatorias-velocidade/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /47\.0\.0-duas-principais-pistola-mini-uzi/);
-  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(read('package.json'), /48\.0\.0-estradas-rotatorias-velocidade/);
+  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
 });

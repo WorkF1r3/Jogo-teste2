@@ -3684,7 +3684,7 @@ export class Match {
     const vx = this.playerVel.x;
     const vz = this.playerVel.z;
     const speedMps = Math.hypot(vx, vz);
-    const moving = Math.min(1, speedMps / 10.5);
+    const moving = Math.min(1, speedMps / 6.9);
     if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }
@@ -3990,7 +3990,7 @@ export class Match {
 
     // destino de movimento
     let dest: THREE.Vector3 | null = null;
-    let speed = 6.1 * (0.9 + bot.skill * 0.18);
+    let speed = 5.0 * (0.9 + bot.skill * 0.18);
     const combatTargetPos = bot.combatPlayer
       ? this.playerPos
       : bot.combatBot?.alive ? bot.combatBot.pos : null;
@@ -4009,7 +4009,7 @@ export class Match {
       const side = new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(bot.strafeDir);
       const radial = dist > ideal + 6 ? 1 : dist < ideal - 5 ? -0.7 : 0;
       dest = bot.pos.clone().addScaledVector(to, radial * 8).addScaledVector(side, 7);
-      speed = 5.2;
+      speed = 4.4;
       bot.yaw = turnToward(bot.yaw, Math.atan2(to.x, to.z), dt, 0.5);
       this.botShoot(bot, dt);
     } else if (this.gameMode === 'cs') {
@@ -4019,7 +4019,7 @@ export class Match {
         bot.csWaypoint = this.csLaneWaypoint(bot, true);
         dest = bot.csWaypoint;
       }
-      speed = 6.4;
+      speed = 5.4;
     } else if (bot.team === 'ally') {
       const idx = this.bots.filter((b) => b.team === 'ally').indexOf(bot);
       const off = new THREE.Vector3(Math.sin(this.yaw + idx * 2.1) * 5, 0, Math.cos(this.yaw + idx * 2.1) * 5);
@@ -4034,10 +4034,10 @@ export class Match {
         );
         dest = null;
       } else if (bot.pos.distanceTo(dest) < 3) dest = null;
-      speed = allyDist > 30 ? 13.5 : 7.6;
+      speed = allyDist > 30 ? 8.5 : 6.2;
     } else if (sinceLand < 14 && (!bot.weapon || bot.weapon.id === STARTING_WEAPON_ID)) {
       dest = bot.target;
-      speed = 6.6;
+      speed = 5.6;
     } else {
       dest = bot.zonePoint;
       if (bot.pos.distanceTo(dest) < 6) {
@@ -5974,7 +5974,7 @@ export class Match {
       }
     }
     let dest: THREE.Vector3;
-    let speed = 6.8;
+    let speed = 5.7;
     if (bot.combatBot?.alive) {
       const z = bot.combatBot;
       const dist = bot.pos.distanceTo(z.pos);
@@ -5982,7 +5982,7 @@ export class Match {
       if (dist < 9 || bot.hp < 55) {
         // recua para o centro da defesa mantendo fogo
         dest = new THREE.Vector3(-148, 0, 176);
-        speed = 7.4;
+        speed = 6.2;
       } else if (dist > 30) {
         dest = z.pos;
       } else {
@@ -5994,7 +5994,7 @@ export class Match {
         const side = new THREE.Vector3(z.pos.z - bot.pos.z, 0, -(z.pos.x - bot.pos.x))
           .normalize().multiplyScalar(bot.strafeDir * 6);
         dest = bot.pos.clone().add(side);
-        speed = 4.6;
+        speed = 4.0;
       }
       this.botShoot(bot, dt);
     } else {
@@ -7343,7 +7343,7 @@ export class Match {
     const vx = vel.x;
     const vz = vel.z;
     const speedMps = Math.hypot(vx, vz);
-    const moving = Math.min(1, speedMps / 10.5);
+    const moving = Math.min(1, speedMps / 6.9);
     bot.animSpeed = speedMps;
     if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
@@ -8640,7 +8640,7 @@ export class Match {
     const vx = this.playerVel.x;
     const vz = this.playerVel.z;
     const speedMps = Math.hypot(vx, vz);
-    const moving = Math.min(1, speedMps / 10.5);
+    const moving = Math.min(1, speedMps / 6.9);
     if (speedMps > 0.03) {
       const b = this.gameMode === 'zombies'
         ? { minX: -161, maxX: -135, minZ: 165, maxZ: 187 }

@@ -110,6 +110,7 @@ let seedOffsetZ = 0;
 let hillVarA = 1.0;
 let hillVarB = 1.0;
 let hillVarC = 1.0;
+let roadProfileCache: RoadProfileCache | null = null;
 
 export function getMapSeed(): number {
   return activeSeed;
@@ -161,7 +162,7 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'pochinokEast', x: 282, z: 86, padRadius: 6.6 },
   { id: 'pochinokSouth', x: 205, z: 146, padRadius: 6.6 },
   // Main Bridge North & South Approaches + Expanded Sentosa Island
-  { id: 'bridgeNorth', x: 48, z: 178, padRadius: 7.4 },
+  { id: 'bridgeNorth', x: 48, z: 162, padRadius: 7.4 }, // v48: rotatória antes da rampa da Ponte Sul
   { id: 'bridgeSouth', x: 48, z: 312, padRadius: 7.4 },
   { id: 'sentosaCenter', x: 48, z: 346, padRadius: 7.2 },
   { id: 'sentosaWest', x: -42, z: 346, padRadius: 6.2 },
@@ -172,13 +173,13 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'hangarNorte', x: -124, z: -186, padRadius: 7.0 },
   { id: 'capeTownNorth', x: 356, z: -24, padRadius: 6.6 },
   { id: 'capeTownCenter', x: 356, z: 86, padRadius: 7.2 },
-  { id: 'capeTownSouth', x: 356, z: 124, padRadius: 6.8 },
+  { id: 'capeTownSouth', x: 356, z: 108, padRadius: 6.8 }, // v48: rotatória antes da rampa da Ponte do Parque
   // v30: estrada da expansão leste até a entrada do parque
   { id: 'parkRoadMid', x: 252, z: 346, padRadius: 6.2 },
   { id: 'parkGate', x: 300, z: 346, padRadius: 7.0 },
   { id: 'parkPlaza', x: 348, z: 346, padRadius: 7.4 },
   // v45: cabeceiras da Ponte do Parque (norte = continente, sul = parque)
-  { id: 'parkBridgeNorth', x: 356, z: 112, padRadius: 7.0 },
+  { id: 'parkBridgeNorth', x: 356, z: 124, padRadius: 7.0 },
   { id: 'parkBridgeSouth', x: 356, z: 278, padRadius: 7.0 },
   { id: 'parkNorth', x: 338, z: 314, padRadius: 6.6 },
 ];
@@ -323,6 +324,11 @@ export const TERRAIN_PADS: FlatPad[] = [
   { x: 16, z: -74, radius: 13, blend: 10, height: 9.9 },
   { x: 118, z: -176, radius: 44, blend: 16, height: 8.6 },
   { x: 118, z: -224, radius: 14, blend: 10, height: 8.6 },
+  // v48: platôs suaves nos cruzamentos íngremes (rotatória sem penhasco)
+  { x: 48, z: -96, radius: 19, blend: 19, height: 11.2 },
+  { x: 356, z: -24, radius: 26, blend: 26, height: 6.0 },
+  { x: 160, z: -24, radius: 24, blend: 24, height: 6.5 },
+  { x: -304, z: -64, radius: 22, blend: 24, height: 9.2 },
 ];
 
 export function configureTerrainSeed(seed: number): void {
@@ -333,6 +339,7 @@ export function configureTerrainSeed(seed: number): void {
   hillVarA = 0.9 + rand() * 0.22;
   hillVarB = 0.9 + rand() * 0.22;
   hillVarC = 0.9 + rand() * 0.22;
+  roadProfileCache = null;
 
   const extras: RoadSegment[] = [];
   if (rand() > 0.35) {
@@ -415,86 +422,217 @@ export function distToSegmentSq(
   return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
 }
 
-export function getRoadInfo(x: number, z: number): { onRoad: boolean; isDirt: boolean; edgeBlend: number } {
-  let minRatio = 999;
-  let isDirt = false;
-  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
-    const seg = ROAD_SEGMENTS[i];
-    const d = Math.sqrt(distToSegmentSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2));
-    const ratio = d / seg.halfWidth;
-    if (ratio < minRatio) {
-      minRatio = ratio;
-      isDirt = Boolean(seg.isDirt);
+export interface RoadRoundabout {
+  id: string;
+  x: number;
+  z: number;
+  outerRadius: number;
+  islandRadius: number;
+  elevation: number;
+  degree: number;
+}
+
+interface RoadProfile {
+  seg: RoadSegment;
+  length: number;
+  step: number;
+  heights: number[];
+  minX: number; maxX: number; minZ: number; maxZ: number;
+}
+interface RoadProfileCache {
+  profiles: RoadProfile[];
+  roundabouts: RoadRoundabout[];
+  nodeElevation: Map<string, number>;
+}
+
+function roadNodeDegrees(): Map<string, number> {
+  const degrees = new Map<string, number>();
+  for (const seg of ROAD_SEGMENTS) {
+    if (seg.from) degrees.set(seg.from, (degrees.get(seg.from) ?? 0) + 1);
+    if (seg.to) degrees.set(seg.to, (degrees.get(seg.to) ?? 0) + 1);
+  }
+  return degrees;
+}
+
+function buildRoadProfiles(): RoadProfileCache {
+  if (roadProfileCache) return roadProfileCache;
+  const degrees = roadNodeDegrees();
+  const nodeElevation = new Map<string, number>();
+  for (const node of ROAD_NODES) {
+    // Altura única do cruzamento: média do terreno cru ao redor do nó.
+    // É esta altura que a rotatória, as bocas das ruas, o asfalto visual
+    // e o apoio físico compartilham — sem placa sobreposta em outro nível.
+    let sum = 0; let weight = 0;
+    for (let ring = 0; ring <= 2; ring++) {
+      const radius = ring * 4.5;
+      const samples = ring === 0 ? 1 : 12;
+      for (let i = 0; i < samples; i++) {
+        const a = (i / samples) * Math.PI * 2;
+        const h = getBaseTerrainHeight(node.x + Math.cos(a) * radius, node.z + Math.sin(a) * radius);
+        if (h <= WATER_LEVEL + 0.5) continue;
+        const w = ring === 0 ? 3 : 1 / ring;
+        sum += h * w; weight += w;
+      }
     }
+    nodeElevation.set(node.id, weight > 0 ? sum / weight : getBaseTerrainHeight(node.x, node.z));
   }
-  if (minRatio <= 1.0) {
-    return { onRoad: true, isDirt, edgeBlend: 1 };
+
+  const roundabouts: RoadRoundabout[] = [];
+  for (const node of ROAD_NODES) {
+    const degree = degrees.get(node.id) ?? 0;
+    if (degree < 3) continue;
+    const maxHalf = Math.max(...ROAD_SEGMENTS
+      .filter((seg) => seg.from === node.id || seg.to === node.id)
+      .map((seg) => seg.halfWidth));
+    const outerRadius = Math.min(10.4, Math.max(8.4, maxHalf + 4.9));
+    roundabouts.push({
+      id: node.id, x: node.x, z: node.z, outerRadius,
+      islandRadius: Math.max(3.1, outerRadius - 5.7),
+      elevation: nodeElevation.get(node.id) ?? getBaseTerrainHeight(node.x, node.z),
+      degree,
+    });
   }
-  if (minRatio <= 1.5) {
-    return { onRoad: false, isDirt, edgeBlend: 1 - (minRatio - 1.0) / 0.5 };
+
+  const profiles: RoadProfile[] = [];
+  for (const seg of ROAD_SEGMENTS) {
+    if (seg.isBridge) continue;
+    const dx = seg.x2 - seg.x1; const dz = seg.z2 - seg.z1;
+    const length = Math.hypot(dx, dz) || 1;
+    const dirX = dx / length; const dirZ = dz / length;
+    const perpX = -dirZ; const perpZ = dirX;
+    const step = 3;
+    const count = Math.max(2, Math.ceil(length / step) + 1);
+    let heights: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const d = Math.min(length, i * step);
+      const cx = seg.x1 + dirX * d; const cz = seg.z1 + dirZ * d;
+      // Média transversal: a pista é plana de lado a lado, não uma laje
+      // inclinada seguindo cada ondulação da grama.
+      let sum = 0; let weight = 0;
+      for (const off of [-0.62, -0.31, 0, 0.31, 0.62]) {
+        const h = getBaseTerrainHeight(cx + perpX * seg.halfWidth * off, cz + perpZ * seg.halfWidth * off);
+        if (h <= WATER_LEVEL + 0.5) continue;
+        const w = off === 0 ? 2 : 1;
+        sum += h * w; weight += w;
+      }
+      heights.push(weight > 0 ? sum / weight : getBaseTerrainHeight(cx, cz));
+    }
+    // Suavização longitudinal larga: curva/relevo vira rampa contínua,
+    // sem degrau entre placas de asfalto vizinhas.
+    for (let pass = 0; pass < 8; pass++) {
+      const src = heights;
+      heights = src.map((h, i) => {
+        let sum = 0; let weight = 0;
+        for (let k = -9; k <= 9; k++) {
+          const j = Math.max(0, Math.min(src.length - 1, i + k));
+          const w = 1 - Math.abs(k) / 10.5;
+          sum += src[j] * w; weight += w;
+        }
+        return sum / weight;
+      });
+    }
+    // Pontas presas à altura única do nó: todas as ruas chegam no mesmo
+    // nível ao cruzamento/rotatória.
+    const startY = seg.from ? nodeElevation.get(seg.from) : undefined;
+    const endY = seg.to ? nodeElevation.get(seg.to) : undefined;
+    heights = heights.map((h, i) => {
+      const d = Math.min(length, i * step);
+      let y = h;
+      if (startY !== undefined) y += (startY - y) * (1 - smoothstep(0, 44, d));
+      if (endY !== undefined) y += (endY - y) * (1 - smoothstep(0, 44, length - d));
+      return y;
+    });
+    const pad = seg.halfWidth + 8;
+    profiles.push({
+      seg, length, step, heights,
+      minX: Math.min(seg.x1, seg.x2) - pad, maxX: Math.max(seg.x1, seg.x2) + pad,
+      minZ: Math.min(seg.z1, seg.z2) - pad, maxZ: Math.max(seg.z1, seg.z2) + pad,
+    });
   }
-  return { onRoad: false, isDirt: false, edgeBlend: 0 };
+  roadProfileCache = { profiles, roundabouts, nodeElevation };
+  return roadProfileCache;
+}
+
+export function getRoadRoundabouts(): RoadRoundabout[] {
+  return buildRoadProfiles().roundabouts;
+}
+export function getRoadNodeElevation(id: string): number | null {
+  return buildRoadProfiles().nodeElevation.get(id) ?? null;
+}
+
+function profileHeightAt(profile: RoadProfile, distance: number): number {
+  const pos = Math.max(0, Math.min(profile.length, distance)) / profile.step;
+  const i = Math.min(profile.heights.length - 2, Math.floor(pos));
+  const t = pos - i;
+  const a = profile.heights[i]; const b = profile.heights[i + 1];
+  // Catmull-Rom curto: sem quina entre amostras do perfil.
+  const p0 = profile.heights[Math.max(0, i - 1)];
+  const p3 = profile.heights[Math.min(profile.heights.length - 1, i + 2)];
+  return 0.5 * ((2 * a) + (-p0 + b) * t + (2 * p0 - 5 * a + 4 * b - p3) * t * t
+    + (-p0 + 3 * a - 3 * b + p3) * t * t * t);
 }
 
 /**
- * v45: altura da superfície da estrada nivelada. O asfalto visual e o apoio
- * (pé do personagem / suspensão do veículo) usam a MESMA altura: média
- * ponderada do terreno ao longo do eixo da estrada (±16 m), para a pista
- * não acompanhar cada ondulação nem deixar degrau nos cantos/cruzamentos.
- * Retorna null fora de estrada ou sobre água (ponte cuida do trecho dela).
+ * Campo único de altura da pista (v48). Antes cada trecho desenhava sua
+ * própria placa com média local e o apoio escolhia só o trecho mais perto:
+ * nos cruzamentos/curvas uma placa ficava sobre a outra e cortava o
+ * personagem no meio. Agora visual, terreno nivelado e apoio leem o
+ * mesmo campo contínuo, com rotatória de altura única nos cruzamentos.
+ */
+export function getRoadGradeInfo(x: number, z: number): { height: number; weight: number; onRoad: boolean } | null {
+  const cache = buildRoadProfiles();
+  let weighted = 0; let weightSum = 0; let maxWeight = 0; let onRoad = false;
+  for (const profile of cache.profiles) {
+    if (x < profile.minX || x > profile.maxX || z < profile.minZ || z > profile.maxZ) continue;
+    const seg = profile.seg;
+    const dx = seg.x2 - seg.x1; const dz = seg.z2 - seg.z1;
+    const lenSq = dx * dx + dz * dz;
+    let t = lenSq > 0 ? ((x - seg.x1) * dx + (z - seg.z1) * dz) / lenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+    const cx = seg.x1 + dx * t; const cz = seg.z1 + dz * t;
+    const lateral = Math.hypot(x - cx, z - cz);
+    const shoulder = seg.halfWidth + 10;
+    if (lateral > shoulder) continue;
+    const height = profileHeightAt(profile, t * profile.length);
+    if (height <= WATER_LEVEL + 0.5) continue;
+    const w = lateral <= seg.halfWidth ? 1 : 1 - smoothstep(seg.halfWidth, shoulder, lateral);
+    if (w <= 0) continue;
+    weighted += height * w * w; weightSum += w * w;
+    maxWeight = Math.max(maxWeight, w);
+    if (lateral <= seg.halfWidth) onRoad = true;
+  }
+  for (const roundabout of cache.roundabouts) {
+    const dist = Math.hypot(x - roundabout.x, z - roundabout.z);
+    const shoulder = roundabout.outerRadius + 12;
+    if (dist > shoulder) continue;
+    const w = dist <= roundabout.outerRadius
+      ? 1 : 1 - smoothstep(roundabout.outerRadius, shoulder, dist);
+    if (w <= 0) continue;
+    // Peso reforçado: dentro da rotatória manda a altura única dela.
+    const strong = w * 2.4;
+    weighted += roundabout.elevation * strong * strong;
+    weightSum += strong * strong;
+    maxWeight = Math.max(maxWeight, w);
+    if (dist <= roundabout.outerRadius) onRoad = true;
+  }
+  if (weightSum <= 0 || maxWeight <= 0) return null;
+  return { height: weighted / weightSum, weight: maxWeight, onRoad };
+}
+
+export function getRoadInfo(x: number, z: number): { onRoad: boolean; isDirt: boolean; edgeBlend: number } {
+  const grade = getRoadGradeInfo(x, z);
+  if (!grade) return { onRoad: false, isDirt: false, edgeBlend: 0 };
+  return { onRoad: grade.onRoad, isDirt: false, edgeBlend: grade.weight };
+}
+
+/**
+ * Altura do asfalto visual = altura do apoio físico (pé/suspensão).
+ * O +0,04 é a espessura visual da pista sobre o terreno nivelado.
  */
 export function getRoadSurfaceHeight(x: number, z: number): number | null {
-  let best: RoadSegment | null = null;
-  let bestRatio = 999;
-  let bestT = 0;
-  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
-    const seg = ROAD_SEGMENTS[i];
-    if (seg.isBridge) continue;
-    const dx = seg.x2 - seg.x1;
-    const dz = seg.z2 - seg.z1;
-    const lenSq = dx * dx + dz * dz;
-    if (lenSq < 1e-6) continue;
-    let t = ((x - seg.x1) * dx + (z - seg.z1) * dz) / lenSq;
-    t = Math.max(0, Math.min(1, t));
-    const cx = seg.x1 + t * dx;
-    const cz = seg.z1 + t * dz;
-    const d = Math.hypot(x - cx, z - cz);
-    const ratio = d / seg.halfWidth;
-    if (ratio < bestRatio) {
-      bestRatio = ratio;
-      best = seg;
-      bestT = t;
-    }
-  }
-  if (!best || bestRatio > 1.5) return null;
-  const dx = best.x2 - best.x1;
-  const dz = best.z2 - best.z1;
-  const len = Math.hypot(dx, dz) || 1;
-  const dirX = dx / len;
-  const dirZ = dz / len;
-  const cx = best.x1 + bestT * dx;
-  const cz = best.z1 + bestT * dz;
-  const centerH = getTerrainHeight(cx, cz);
-  if (centerH <= WATER_LEVEL + 0.5) return null;
-  // Média longitudinal ponderada (janela de 32 m) = pista nivelada.
-  let sum = 0;
-  let wSum = 0;
-  for (const off of [-16, -10, -5, 0, 5, 10, 16]) {
-    const px = cx + dirX * off;
-    const pz = cz + dirZ * off;
-    const h = getTerrainHeight(px, pz);
-    if (h <= WATER_LEVEL + 0.5) continue;
-    const w = 1 - Math.abs(off) / 20;
-    sum += h * w;
-    wSum += w;
-  }
-  if (wSum <= 0) return null;
-  const leveled = sum / wSum;
-  // Nunca afunda nem flutua longe do terreno local: limita o desvio.
-  const clamped = Math.max(centerH - 0.55, Math.min(centerH + 0.55, leveled));
-  const blend = bestRatio <= 1 ? 1 : 1 - (bestRatio - 1) / 0.5;
-  const localH = getTerrainHeight(x, z);
-  return localH + (clamped + 0.12 - localH) * blend;
+  const grade = getRoadGradeInfo(x, z);
+  if (!grade || grade.weight < 0.08) return null;
+  return grade.height + 0.04;
 }
 
 /**
@@ -505,7 +643,7 @@ export function getRoadSurfaceHeight(x: number, z: number): number | null {
  * - Expansive flat **Vilarejo Pochinok** plain on SE side
  * - Separate Southern Sea Strait spanned by the 134m Red Steel Truss Bridge to **Ilha Sentosa**
  */
-export function getTerrainHeight(x: number, z: number): number {
+export function getBaseTerrainHeight(x: number, z: number): number {
   const warp = fbm((x + seedOffsetX) * 0.0065, (z + seedOffsetZ) * 0.0065) * 26.0;
 
   // 1. Massive WIDE Main Island (~840m East-West x ~510m North-South!)
@@ -600,6 +738,22 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   return h;
+}
+
+
+/**
+ * Terreno com a faixa da estrada nivelada (corte/aterro suave): a grama
+ * encontra o asfalto sem parede de laje nem placa flutuando. Fora da
+ * faixa de transição o terreno é exatamente o original.
+ */
+export function getTerrainHeight(x: number, z: number): number {
+  const base = getBaseTerrainHeight(x, z);
+  if (base <= WATER_LEVEL + 0.8) return base;
+  const grade = getRoadGradeInfo(x, z);
+  if (!grade || grade.weight <= 0) return base;
+  const graded = grade.height - 0.05;
+  const w = smoothstep(0, 1, grade.weight);
+  return base * (1 - w) + graded * w;
 }
 
 export function getTerrainNormal(x: number, z: number): { x: number; y: number; z: number } {

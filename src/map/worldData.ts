@@ -15,6 +15,7 @@ import {
   getSurfaceType,
   getTerrainHeight,
   getRoadInfo,
+  getRoadRoundabouts,
   getRoadSurfaceHeight,
 } from './terrain.ts';
 import type {
@@ -36,10 +37,10 @@ export const PLAYER_RADIUS = 0.44;
 export const PLAYER_HEIGHT = 1.75;
 export const GRAVITY = 24;
 export const JUMP_SPEED = 10.4;
-export const WALK_SPEED = 7.0; // sensação BR: antes 10.6 (rápido demais)
-export const SPRINT_SPEED = 10.5; // antes 18.8
-export const SWIM_SPEED = 7.4;
-export const SWIM_SPRINT_SPEED = 10.8;
+export const WALK_SPEED = 4.7; // v48: rápido, porém controlado (antes 7,0)
+export const SPRINT_SPEED = 6.9; // antes 10,5 = 38 km/h, incontrolável no mapa
+export const SWIM_SPEED = 4.9;
+export const SWIM_SPRINT_SPEED = 6.5;
 export const ZIPLINE_PYLON_HEIGHT = 4.8;
 export const MAX_HELICOPTER_ALTITUDE = 110;
 export const VEHICLE_SEATS = 2;
@@ -1059,6 +1060,23 @@ export function buildWorldColliders(
     }
   }
 
+  // v48: ilha central das rotatórias sólida p/ carro; a pé dá p/ subir
+  // (maxY = topo da ilha, apoio em sampleSupportHeight).
+  for (const roundabout of getRoadRoundabouts()) {
+    cylinders.push({
+      x: roundabout.x, z: roundabout.z,
+      radius: Math.max(0.6, roundabout.islandRadius - 0.08),
+      minY: roundabout.elevation - 0.6,
+      maxY: roundabout.elevation + 0.3,
+      tag: `rotatoria-${roundabout.id}`,
+    });
+    cylinders.push({
+      x: roundabout.x, z: roundabout.z, radius: 0.2,
+      minY: roundabout.elevation, maxY: roundabout.elevation + 3.1,
+      tag: `rotatoria-placa-${roundabout.id}`,
+    });
+  }
+
   // v30: colisores do parque (só Bermuda)
   if (ACTIVE_MAP_ID === 'bermuda') addParkColliders(walls, cylinders, slabs, ramps);
 
@@ -1731,6 +1749,15 @@ export function sampleSupportHeight(
       bestY = roadY; bestSurface = road.isDirt ? 'sand' : 'road'; bestLabel = 'Estrada';
     }
   }
+  for (const roundabout of getRoadRoundabouts()) {
+    if (Math.hypot(x - roundabout.x, z - roundabout.z) <= roundabout.islandRadius) {
+      const islandY = roundabout.elevation + 0.3;
+      if (islandY <= currentY + maxStepUp && islandY > bestY) {
+        bestY = islandY; bestSurface = 'grass'; bestLabel = 'Rotatória'; onStructure = true;
+      }
+      break;
+    }
+  }
   const bridgeY = getBridgeDeckHeightAt(x, z);
   if (bridgeY !== null && bridgeY <= currentY + maxStepUp && bridgeY > bestY) {
     bestY = bridgeY;
@@ -2199,22 +2226,14 @@ export function applyVehicleWeaponDamage(
 
 export function getVehicleColliderDims(kind: VehicleKind): { hw: number; hl: number; h: number } {
   switch (kind) {
-    case 'jeep':
-      return { hw: 1.12, hl: 2.2, h: 1.85 };
-    case 'pickup':
-      return { hw: 1.12, hl: 2.5, h: 1.78 };
-    case 'sports':
-      return { hw: 1.08, hl: 2.32, h: 1.32 };
-    case 'tuktuk':
-      return { hw: 0.88, hl: 1.55, h: 1.88 };
-    case 'truck':
-      return { hw: 1.4, hl: 3.2, h: 2.65 };
-    case 'moto':
-      return { hw: 0.55, hl: 1.25, h: 1.25 };
-    case 'boat':
-      return { hw: 1.15, hl: 2.9, h: 1.5 };
-    case 'helicopter':
-      return { hw: 1.55, hl: 3.2, h: 3.0 };
+    case 'jeep': return { hw: 1.12, hl: 2.2, h: 1.85 };
+    case 'pickup': return { hw: 1.12, hl: 2.5, h: 1.78 };
+    case 'sports': return { hw: 1.08, hl: 2.32, h: 1.32 };
+    case 'tuktuk': return { hw: 0.88, hl: 1.55, h: 1.88 };
+    case 'truck': return { hw: 1.4, hl: 3.2, h: 2.65 };
+    case 'moto': return { hw: 0.55, hl: 1.25, h: 1.25 };
+    case 'boat': return { hw: 1.15, hl: 2.9, h: 1.5 };
+    case 'helicopter': return { hw: 1.55, hl: 3.2, h: 3.0 };
   }
 }
 
@@ -2229,21 +2248,21 @@ export function getVehicleSpecs(kind: VehicleKind): {
 } {
   switch (kind) {
     case 'sports':
-      return { topSpeed: 34, reverseSpeed: 12, accel: 22, brake: 34, turnRate: 2.25, radius: 1.65, maxLean: 0.04 };
+      return { topSpeed: 23, reverseSpeed: 8, accel: 10.5, brake: 24, turnRate: 1.55, radius: 1.65, maxLean: 0.04 };
     case 'moto':
-      return { topSpeed: 32, reverseSpeed: 8, accel: 26, brake: 32, turnRate: 2.85, radius: 0.9, maxLean: 0.42 };
+      return { topSpeed: 22, reverseSpeed: 6, accel: 11, brake: 22, turnRate: 1.9, radius: 0.9, maxLean: 0.42 };
     case 'pickup':
-      return { topSpeed: 26, reverseSpeed: 11, accel: 17, brake: 28, turnRate: 1.95, radius: 1.75, maxLean: 0.05 };
+      return { topSpeed: 18, reverseSpeed: 7, accel: 8, brake: 20, turnRate: 1.35, radius: 1.75, maxLean: 0.05 };
     case 'jeep':
-      return { topSpeed: 25, reverseSpeed: 11, accel: 18, brake: 28, turnRate: 2.05, radius: 1.65, maxLean: 0.06 };
+      return { topSpeed: 17.5, reverseSpeed: 7, accel: 8.5, brake: 20, turnRate: 1.45, radius: 1.65, maxLean: 0.06 };
     case 'tuktuk':
-      return { topSpeed: 21, reverseSpeed: 9, accel: 16, brake: 25, turnRate: 2.5, radius: 1.3, maxLean: 0.12 };
+      return { topSpeed: 15, reverseSpeed: 6, accel: 7.5, brake: 18, turnRate: 1.7, radius: 1.3, maxLean: 0.12 };
     case 'truck':
-      return { topSpeed: 21, reverseSpeed: 8, accel: 12, brake: 22, turnRate: 1.55, radius: 2.2, maxLean: 0.03 };
+      return { topSpeed: 15, reverseSpeed: 6, accel: 6, brake: 17, turnRate: 1.05, radius: 2.2, maxLean: 0.03 };
     case 'boat':
-      return { topSpeed: 24, reverseSpeed: 7, accel: 13, brake: 16, turnRate: 1.7, radius: 1.8, maxLean: 0.1 };
+      return { topSpeed: 17, reverseSpeed: 5, accel: 6.5, brake: 12, turnRate: 1.15, radius: 1.8, maxLean: 0.1 };
     case 'helicopter':
-      return { topSpeed: 34, reverseSpeed: 18, accel: 20, brake: 18, turnRate: 1.9, radius: 2.35, maxLean: 0.28 };
+      return { topSpeed: 24, reverseSpeed: 11, accel: 9, brake: 13, turnRate: 1.3, radius: 2.35, maxLean: 0.28 };
   }
 }
 
@@ -2389,14 +2408,14 @@ export function stepGroundVehicle(
   const steer = canDrive ? steerInput : 0;
   const brake = canDrive ? handbrake : !v.occupied;
 
-  const maxFwd = specs.topSpeed * (boost && throttle > 0 ? 1.18 : 1.0);
+  const maxFwd = specs.topSpeed * (boost && throttle > 0 ? 1.12 : 1.0);
   if (brake) {
     const decel = specs.brake * 1.4 * clampedDt;
     if (Math.abs(v.speed) <= decel) v.speed = 0;
     else v.speed -= Math.sign(v.speed) * decel;
   } else if (throttle > 0.05) {
     if (v.speed < 0) v.speed += specs.brake * clampedDt;
-    else v.speed = Math.min(maxFwd, v.speed + specs.accel * throttle * clampedDt);
+    else v.speed = Math.min(maxFwd, v.speed + specs.accel * throttle * Math.max(0.22, 1 - v.speed / (maxFwd * 1.25)) * clampedDt);
   } else if (throttle < -0.05) {
     if (v.speed > 0.4) v.speed -= specs.brake * clampedDt;
     else v.speed = Math.max(-specs.reverseSpeed, v.speed + specs.accel * 0.7 * throttle * clampedDt);
@@ -2407,11 +2426,13 @@ export function stepGroundVehicle(
   }
 
   // Smooth steering proportional to speed (positive steerInput = right turn -> yaw decreases)
-  const targetSteer = -steer * 0.55;
-  v.steerAngle += (targetSteer - v.steerAngle) * (1 - Math.exp(-12 * clampedDt));
-  const speedFactor = Math.min(1, Math.abs(v.speed) / 5.5);
+  const targetSteer = -steer * 0.5;
+  v.steerAngle += (targetSteer - v.steerAngle) * (1 - Math.exp(-8 * clampedDt));
+  const speedFactor = Math.min(1, Math.abs(v.speed) / 4.5);
   const dirSign = v.speed >= -0.1 ? 1 : -1;
-  v.yaw += -steer * specs.turnRate * speedFactor * dirSign * clampedDt;
+  // v48: em velocidade a direção fica mais mansa (sem girar de repente)
+  const highSpeedCalm = 1 / (1 + Math.abs(v.speed) / 16);
+  v.yaw += -steer * specs.turnRate * speedFactor * highSpeedCalm * dirSign * clampedDt;
 
   // Dynamic motorcycle lean / car body roll
   const targetRoll = -steer * specs.maxLean * speedFactor;

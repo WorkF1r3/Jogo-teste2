@@ -47,12 +47,12 @@ test('minimapa e mapa grande usam structureTopColor, sem roofColor cru', () => {
 
 test('identidade v44: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="52"/);
-  assert.match(manifest, /android:versionName="47.0-duas-principais-pistola-mini-uzi"/);
+  assert.match(manifest, /android:versionCode="53"/);
+  assert.match(manifest, /android:versionName="48.0-estradas-rotatorias-velocidade"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
-  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
+  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
 });
 
 test('minimapa local ~200m acompanha o jogador; mapa todo só no grande', async () => {
