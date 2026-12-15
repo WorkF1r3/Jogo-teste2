@@ -2494,8 +2494,10 @@ export function stepGroundVehicle(
   const highSpeedCalm = 1 / (1 + Math.abs(v.speed) / 16);
   v.yaw += -steer * specs.turnRate * speedFactor * highSpeedCalm * dirSign * clampedDt;
 
-  // Dynamic motorcycle lean / car body roll
-  const targetRoll = -steer * specs.maxLean * speedFactor;
+  // Moto inclina p/ DENTRO da curva; carro rola p/ fora (v51: o sinal
+  // da moto estava invertido — virava p/ direita inclinando p/ esquerda).
+  const targetRoll = (v.def.kind === 'moto' ? steer : -steer)
+    * specs.maxLean * speedFactor;
   v.roll += (targetRoll - v.roll) * (1 - Math.exp(-10 * clampedDt));
 
   const fwdX = Math.sin(v.yaw);
@@ -2633,8 +2635,9 @@ export function stepHelicopter(
     v.rotorSpeed *= Math.exp(-3.0 * clampedDt);
     v.speed *= Math.exp(-3.5 * clampedDt);
     v.strafeSpeed = (v.strafeSpeed ?? 0) * Math.exp(-3.5 * clampedDt);
-    v.vx = Math.sin(v.yaw) * v.speed + Math.cos(v.yaw) * v.strafeSpeed;
-    v.vz = Math.cos(v.yaw) * v.speed - Math.sin(v.yaw) * v.strafeSpeed;
+    // Direita da tela p/ frente +Z é (-cos yaw, +sin yaw) — v51.
+    v.vx = Math.sin(v.yaw) * v.speed - Math.cos(v.yaw) * v.strafeSpeed;
+    v.vz = Math.cos(v.yaw) * v.speed + Math.sin(v.yaw) * v.strafeSpeed;
     v.vy -= 14.0 * clampedDt;
     const sup = sampleSupportHeight(v.x, v.y + 1.0, v.z, colliders, 1.2);
     const minY = v.sunkInWater ? Math.min(sup.y, WATER_LEVEL - 1.2) : Math.max(WATER_LEVEL + 0.2, sup.y);
@@ -2713,8 +2716,11 @@ export function stepHelicopter(
   const speedBeforeImpact = Math.hypot(v.speed, v.strafeSpeed);
   const fwdX = Math.sin(v.yaw);
   const fwdZ = Math.cos(v.yaw);
-  const rightX = Math.cos(v.yaw);
-  const rightZ = -Math.sin(v.yaw);
+  // v51 (bug do Erick): com a frente em +Z, a DIREITA de quem pilota
+  // (e da tela, câmera atrás) é (-cos yaw, +sin yaw). O vetor antigo
+  // era o contrário: joystick p/ direita deslizava p/ esquerda.
+  const rightX = -Math.cos(v.yaw);
+  const rightZ = Math.sin(v.yaw);
   v.vx = fwdX * v.speed + rightX * v.strafeSpeed;
   v.vz = fwdZ * v.speed + rightZ * v.strafeSpeed;
 
@@ -2776,9 +2782,11 @@ export function stepHelicopter(
     }
   }
 
-  // Realistic pitch & bank angles
+  // Pitch/bank: frente +Z => roll positivo abaixa a asa DIREITA (-X),
+  // ou seja, inclina p/ direita. v51: sinal estava invertido nos dois
+  // (girava p/ um lado inclinando p/ o outro — sensação de invertido).
   const targetPitch = (v.speed / maxFlightSpeed) * 0.24;
-  const targetRoll = (-turn * 0.2 - ((v.strafeSpeed ?? 0) / 24) * 0.22)
+  const targetRoll = (turn * 0.2 + ((v.strafeSpeed ?? 0) / 24) * 0.22)
     * (v.occupied && !groundedOnPad ? 1 : 0);
   v.pitch += (targetPitch - v.pitch) * (1 - Math.exp(-7 * clampedDt));
   v.roll += (targetRoll - v.roll) * (1 - Math.exp(-7 * clampedDt));
@@ -2933,7 +2941,8 @@ export function stepFighterJet(
   // curva: no chão devagar, no ar inclina (bank) e gira com a velocidade
   const turnAuthority = airborne ? 0.62 : Math.min(1, Math.abs(v.speed) / 14) * 0.5;
   v.yaw += -turn * turnAuthority * clampedDt;
-  const targetRoll = airborne ? -turn * 0.78 : -turn * 0.08;
+  // v51: bank p/ o MESMO lado da curva (roll + = asa direita p/ baixo).
+  const targetRoll = airborne ? turn * 0.78 : turn * 0.08;
   v.roll += (targetRoll - v.roll) * (1 - Math.exp(-4.5 * clampedDt));
   // subida/descida: só decola com velocidade; SUBIR/DESCER do HUD + joystick
   let targetVy = 0;

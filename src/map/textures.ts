@@ -444,8 +444,10 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer, anisoCap
   }
 
   const asphaltRoadAlbedo = finalizeTexture(roadCanvas, true, maxAniso, 1, 1);
-  const asphaltPadAlbedo = finalizeTexture(roadPadCanvas, true, maxAniso, 2.5, 2.5);
-  const asphaltBump = finalizeTexture(roadBumpCanvas, false, maxAniso, 2.5, 2.5);
+  // v51: mesma escala da rua (antes 2,5x = grão fino e emenda visível
+  // no cruzamento, parecendo outro material/rotatória).
+  const asphaltPadAlbedo = finalizeTexture(roadPadCanvas, true, maxAniso, 1, 1);
+  const asphaltBump = finalizeTexture(roadBumpCanvas, false, maxAniso, 1, 1);
   all.push(asphaltRoadAlbedo, asphaltPadAlbedo, asphaltBump);
 
   // 6. Warm Wood Planks + Louvered Shutter Wood + Interior Floor Tiles

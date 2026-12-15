@@ -224,15 +224,15 @@ test('mapa grande: abrir, marcar ponto, zoom, equipe/rota/zona', () => {
   assert.match(main, /big-map-zoom-out/);
   assert.match(main, /mapMarker/);
   assert.match(main, /drawBigMap/);
-  assert.match(main, /Toque no mapa para marcar/);
+  assert.match(main, /Toque em qualquer canto para marcar e traçar a rota/);
   assert.match(main, /marker-chip/);
 });
 
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="55"/);
+  assert.match(manifest, /android:versionCode="56"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
-  assert.match(read('package.json'), /50.0.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
+  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
 });

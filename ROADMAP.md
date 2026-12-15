@@ -6,6 +6,16 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v51 (asfalto + controles de voo + marcador com rota)
+- Cruzamento sem cara de rotatória: malha segue as bocas das ruas,
+  cantos arredondados, mesma escala de textura, sem disco/anel amarelo.
+- Avião/helicóptero sem inversão: lateral do helicóptero corrigido e
+  relativo à câmera, bank p/ o lado da curva, curva do caça contínua
+  segurando o joystick, câmera de voo responde ao arrasto vertical.
+- Marcador fica marcado, distância reta + rota em metros, rota pelo
+  asfalto/pontes até qualquer canto, seta de direção no HUD, pin na
+  borda do minimapa.
+
 ## Feito na v50 (hangar arredondado + sem rotatória)
 - Rotatórias removidas: cruzamento de asfalto contínuo, curvas suaves,
   centro livre, faixa de pedestre mantida, apoio nivelado.

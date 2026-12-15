@@ -57,8 +57,8 @@ test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="55"/);
-  assert.match(manifest, /50.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(manifest, /android:versionCode="56"/);
+  assert.match(manifest, /51.0-asfalto-controles-marcador-rota/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
+  assert.match(main, /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
 });

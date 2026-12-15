@@ -15,11 +15,13 @@ import {
 import { POIS, STRUCTURES } from './map/worldData';
 import {
   BERMUDA_WHOLE_MAP_BOUNDS, fitWholeMap, localMinimapBounds,
+  markerArrowDeg, planMarkerRoute,
   structureTopColor, terrainTopColor, worldToMinimap,
-  type MapBounds,
+  type MapBounds, type MarkerRoute,
 } from './minimapLogic';
 import {
-  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
+  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT,
+  ROAD_NODES, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
 } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
 // jogador abre a tela Online. Se o aparelho não suportar, o jogo offline
@@ -51,7 +53,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v50.0 · Hangar Arredondado + Sem Rotatória';
+const VERSION = 'v51.0 · Asfalto + Controles de Voo + Marcador com Rota';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -2284,6 +2286,33 @@ let currentMatch: Match | null = null;
 let lastSnapshot: MatchSnapshot | null = null;
 // Mapa grande (v34): marcação do jogador, zoom e centro de arrastar.
 let mapMarker: { x: number; z: number } | null = null;
+// v51: rota do marcador (asfalto/pontes primeiro, campo no fim).
+// Pontes que não são segmentos de rua entram como arestas da rota.
+const MARKER_ROUTE_NODES = [
+  ...ROAD_NODES,
+  { id: 'oilRigDeck', x: -292, z: 72 },
+];
+const MARKER_ROUTE_SEGMENTS = [
+  ...ROAD_SEGMENTS,
+  { from: 'bridgeNorth', to: 'bridgeSouth', x1: 48, z1: 162, x2: 48, z2: 312, isBridge: true },
+  { from: 'renanEast', to: 'renanEastBank', x1: -46, z1: 72, x2: -8, z2: 72, isBridge: true },
+  { from: 'renanNorth', to: 'renanNorthBank', x1: -84, z1: 36, x2: -84, z2: 12, isBridge: true },
+  { from: 'renanWest', to: 'oilRigDeck', x1: -122, z1: 72, x2: -292, z2: 72, isBridge: true },
+];
+let markerRouteCache: { key: string; route: MarkerRoute } | null = null;
+function currentMarkerRoute(s: MatchSnapshot): MarkerRoute | null {
+  if (!mapMarker) return null;
+  // Recalcula ao trocar a marca ou andar ~10 m: rota sempre fresca
+  // sem pesar no FPS/celular fraco.
+  const key = `${mapMarker.x},${mapMarker.z}|${Math.round(s.player.x / 10)},${Math.round(s.player.z / 10)}`;
+  if (markerRouteCache?.key === key) return markerRouteCache.route;
+  const route = planMarkerRoute(
+    { x: s.player.x, z: s.player.z }, mapMarker,
+    MARKER_ROUTE_NODES, MARKER_ROUTE_SEGMENTS, getTerrainHeight,
+  );
+  markerRouteCache = { key, route };
+  return route;
+}
 let bigMapZoom = 1;
 let bigMapCenter = { x: 57, z: 70 };
 let matchRewardApplied = false;
@@ -2387,6 +2416,7 @@ async function startMatch(explore = false): Promise<void> {
   }, brMap.id);
 
   matchRewardApplied = false;
+  mapMarker = null; markerRouteCache = null; // marca nova a cada partida
   scene.hero.setBackpackById(activeBackpackId()); // mochila só na partida
   const match = new Match(makeMatchHost(), {
     nickname: profile.nickname, mode: profile.mode, character: profile.character,
@@ -2933,6 +2963,7 @@ async function startOnlineMatch(
   if (onlineSession !== session) return; // saiu durante o carregamento
 
   matchRewardApplied = false;
+  mapMarker = null; markerRouteCache = null;
   onlineEndModalOpen = false;
   pendingGuestZombieEnd = null;
   hostPausedNotified = false;
@@ -3660,7 +3691,7 @@ function showMatchHud(): void {
     <div class="big-map" data-testid="big-map" style="display:none">
       <div class="big-map-head">
         <b>🗺️ ILHA BERMUDA</b>
-        <span>Toque no mapa para marcar · arraste para mover · zoom nos botões</span>
+        <span>Toque em qualquer canto para marcar e traçar a rota · toque na marca para remover · arraste para mover</span>
         <div class="big-map-actions">
           <button data-testid="big-map-zoom-out" aria-label="Diminuir zoom">−</button>
           <button data-testid="big-map-zoom-in" aria-label="Aumentar zoom">＋</button>
@@ -3784,7 +3815,7 @@ function showMatchHud(): void {
     if (lastSnapshot) drawBigMap(lastSnapshot);
   });
   bindPress('big-map-clear', () => {
-    mapMarker = null;
+    mapMarker = null; markerRouteCache = null;
     toast('📍 Marca removida do mapa.');
     if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
   });
@@ -3816,8 +3847,19 @@ function showMatchHud(): void {
       const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
       const x = bigMapCenter.x + (((e.clientX - r.left) / r.width) - 0.5) * viewW;
       const z = bigMapCenter.z + (((e.clientY - r.top) / r.height) - 0.5) * viewH;
-      mapMarker = { x: Math.round(x), z: Math.round(z) };
-      toast('📍 Ponto marcado no mapa!');
+      // Toque de novo em cima da marca remove; em outro canto, move.
+      // Fora isso ela FICA marcada (fechar o mapa não apaga).
+      if (mapMarker && Math.hypot(mapMarker.x - x, mapMarker.z - z) < 18 / bigMapZoom) {
+        mapMarker = null; markerRouteCache = null;
+        toast('📍 Marca removida do mapa.');
+      } else {
+        mapMarker = { x: Math.round(x), z: Math.round(z) };
+        markerRouteCache = null;
+        const route = lastSnapshot ? currentMarkerRoute(lastSnapshot) : null;
+        toast(route
+          ? `📍 Marcado! ${Math.round(route.straightM)}m em linha reta · rota ${Math.round(route.routeM)}m${route.mostlyRoad ? ' pelo asfalto' : ''}`
+          : '📍 Ponto marcado no mapa!');
+      }
       if (lastSnapshot) { drawBigMap(lastSnapshot); updateMatchHud(lastSnapshot); }
     });
   }
@@ -4359,10 +4401,16 @@ function updateMatchHud(s: MatchSnapshot): void {
   if (bigMapEl && bigMapEl.style.display !== 'none') drawBigMap(s);
   const markerChip = hud.querySelector('[data-testid="marker-chip"]') as HTMLDivElement | null;
   if (markerChip) {
-    if (mapMarker) {
-      const dist = Math.round(Math.hypot(mapMarker.x - s.player.x, mapMarker.z - s.player.z));
+    const route = currentMarkerRoute(s);
+    if (mapMarker && route) {
+      // Seta do HUD: aponta p/ o próximo trecho da rota, girando com
+      // a câmera (0° = frente da tela, + = direita).
+      const next = route.points.find((p) => Math.hypot(p.x - s.player.x, p.z - s.player.z) > 14)
+        ?? mapMarker;
+      const deg = markerArrowDeg(s.player, s.player.yaw, next);
       markerChip.style.display = '';
-      markerChip.textContent = `📍 Marca a ${dist}m`;
+      markerChip.innerHTML = `<span class="marker-arrow" style="transform:rotate(${deg.toFixed(0)}deg)">⬆</span>`
+        + `📍 ${Math.round(route.straightM)}m · rota ${Math.round(route.routeM)}m`;
     } else markerChip.style.display = 'none';
   }
 }
@@ -4580,6 +4628,41 @@ function drawAirportTop(
     (L.fence.maxX - L.fence.minX) * scale, (L.fence.maxZ - L.fence.minZ) * scale);
 }
 
+/** v51: rota do marcador — linha amarela com contorno escuro seguindo
+ *  as ruas/pontes até o pin, com a distância escrita no destino. */
+function drawMarkerRoute(
+  ctx: CanvasRenderingContext2D,
+  s: MatchSnapshot,
+  px: (x: number) => number, pz: (z: number) => number,
+  pinPx: number,
+): void {
+  if (!mapMarker) return;
+  const route = currentMarkerRoute(s);
+  if (!route) return;
+  const trace = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(px(s.player.x), pz(s.player.z));
+    for (const p of route.points.slice(1)) ctx.lineTo(px(p.x), pz(p.z));
+  };
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(17,24,39,.9)'; ctx.lineWidth = 7; trace(); ctx.stroke();
+  ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; trace(); ctx.stroke();
+  // bolinhas nas viradas da rota
+  ctx.fillStyle = '#fff7cc'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.6;
+  for (const p of route.points.slice(1, -1)) {
+    ctx.beginPath(); ctx.arc(px(p.x), pz(p.z), 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.textAlign = 'center';
+  ctx.font = `${pinPx}px sans-serif`;
+  ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + pinPx * 0.36);
+  const label = `${Math.round(route.straightM)}m · rota ${Math.round(route.routeM)}m`;
+  ctx.font = '800 17px sans-serif';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.8)';
+  ctx.strokeText(label, px(mapMarker.x), pz(mapMarker.z) - pinPx * 0.72);
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillText(label, px(mapMarker.x), pz(mapMarker.z) - pinPx * 0.72);
+}
+
 function drawBigMap(s: MatchSnapshot): void {
   const canvas = app.querySelector('[data-testid="big-map-canvas"]') as HTMLCanvasElement | null;
   const ctx = canvas?.getContext('2d');
@@ -4715,13 +4798,8 @@ function drawBigMap(s: MatchSnapshot): void {
     ctx.fillText(ally.name, px(ally.x), pz(ally.z) - 13);
   }
   if (s.airdrop) { ctx.font = '24px sans-serif'; ctx.fillText('📦', px(s.airdrop.x), pz(s.airdrop.z) + 8); }
-  // marca + linha
-  if (mapMarker) {
-    ctx.strokeStyle = 'rgba(250,204,21,.9)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.moveTo(px(s.player.x), pz(s.player.z));
-    ctx.lineTo(px(mapMarker.x), pz(mapMarker.z)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.font = '34px sans-serif'; ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 12);
-  }
+  // marca + rota pelo asfalto/pontes até qualquer canto
+  drawMarkerRoute(ctx, s, px, pz, 36);
   // jogador
   const cx = px(s.player.x); const cy = pz(s.player.z);
   const ang = Math.atan2(-Math.cos(s.player.yaw), -Math.sin(s.player.yaw));
@@ -4731,9 +4809,10 @@ function drawBigMap(s: MatchSnapshot): void {
   ctx.fill(); ctx.stroke(); ctx.restore();
   const foot = app.querySelector('[data-testid="big-map-foot"]');
   if (foot) {
-    const dist = mapMarker
-      ? ` · 📍 marca a ${Math.round(Math.hypot(mapMarker.x - s.player.x, mapMarker.z - s.player.z))}m` : '';
-    foot.textContent = `Zoom ${bigMapZoom.toFixed(1)}x · equipe verde · zona azul/amarela · rota tracejada${dist}`;
+    const route = currentMarkerRoute(s);
+    const dist = route
+      ? ` · 📍 ${Math.round(route.straightM)}m · rota ${Math.round(route.routeM)}m${route.mostlyRoad ? ' pelo asfalto' : ' pelo campo'} · toque na marca p/ remover` : '';
+    foot.textContent = `Zoom ${bigMapZoom.toFixed(1)}x · equipe verde · zona azul/amarela · linha amarela = rota até a marca${dist}`;
   }
 }
 
@@ -5032,18 +5111,34 @@ function drawMinimap(s: MatchSnapshot): void {
     ctx.fill();
     ctx.stroke();
   }
-  // marca do jogador (mapa grande) + linha até ela
-  if (mapMarker) {
-    ctx.strokeStyle = 'rgba(250,204,21,.85)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    ctx.moveTo(px(s.player.x), pz(s.player.z));
-    ctx.lineTo(px(mapMarker.x), pz(mapMarker.z));
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = '32px sans-serif';
-    ctx.fillText('📍', px(mapMarker.x), pz(mapMarker.z) + 11);
+  // marca do jogador + rota (linha amarela seguindo o asfalto).
+  // Destino fora do zoom local: pin grudado na borda do minimapa
+  // apontando o rumo, com a distância — igual BR mobile.
+  if (mapMarker && inside(mapMarker.x, mapMarker.z)) {
+    drawMarkerRoute(ctx, s, px, pz, 34);
+  } else if (mapMarker) {
+    const route = currentMarkerRoute(s);
+    if (route) {
+      const trace = (): void => {
+        ctx.beginPath();
+        ctx.moveTo(px(s.player.x), pz(s.player.z));
+        for (const p of route.points.slice(1)) ctx.lineTo(px(p.x), pz(p.z));
+      };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(17,24,39,.9)'; ctx.lineWidth = 7; trace(); ctx.stroke();
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; trace(); ctx.stroke();
+      const ex = Math.max(26, Math.min(W - 26, px(mapMarker.x)));
+      const ey = Math.max(30, Math.min(H - 22, pz(mapMarker.z)));
+      ctx.textAlign = 'center';
+      ctx.font = '34px sans-serif';
+      ctx.fillText('📍', ex, ey + 12);
+      ctx.font = '800 18px sans-serif';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.85)';
+      const label = `${Math.round(route.straightM)}m`;
+      ctx.strokeText(label, ex, ey - 22);
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillText(label, ex, ey - 22);
+    }
   }
   // jogador (setinha na direção da mira + cone do ângulo de visão)
   const cx = px(s.player.x);

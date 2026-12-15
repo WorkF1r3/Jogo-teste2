@@ -142,12 +142,12 @@ test('código: câmera sem perseguição, coalescidos e fireDrag ligados', () =>
 
 test('identidade v42: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="55"/);
-  assert.match(manifest, /android:versionName="50.0-hangar-arredondado-sem-rotatoria"/);
+  assert.match(manifest, /android:versionCode="56"/);
+  assert.match(manifest, /android:versionName="51.0-asfalto-controles-marcador-rota"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /50.0.0-hangar-arredondado-sem-rotatoria/);
-  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
+  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
+  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
 });
 
 function placeEnemy(match, camera) {

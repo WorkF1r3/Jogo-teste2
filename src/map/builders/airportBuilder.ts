@@ -161,7 +161,7 @@ export function buildFighterJetMesh(bodyColor = 0x59636e): THREE.Group {
     cyl(g, 0.1, 0.12, 1.0, hub, s * 1.5, 0.62, -1.5, 8, 0, s * 0.18);
     box(g, 0.08, 0.95, 1.5, bodyLight, s * 1.78, 0.78, -1.5);
     wheel(g, s * 1.62, 0.46, -1.5, 0.46, 0.3, tire, hub);
-    navLight(g, s * 7.5, 1.42, -3.5, s < 0 ? 0xef4444 : 0x22c55e);
+    navLight(g, s * 7.5, 1.42, -3.5, s < 0 ? 0x22c55e : 0xef4444);
   }
   cyl(g, 0.09, 0.11, 0.95, hub, 0, 0.55, 5.9, 8, 0.16);
   wheel(g, 0, 0.36, 6.05, 0.36, 0.22, tire, hub);
@@ -222,7 +222,7 @@ function buildCargoPlane(scale = 1, color = 0x5d6b58): THREE.Group {
   for (const s of [-1, 1]) {
     box(g, 1.25, 1.9, 7.2, body, s * 2.85, 1.75, -0.5);
     for (const dz of [-2.9, -0.5, 1.9]) wheel(g, s * 3.15, 0.62, dz, 0.62, 0.42, tire, hub);
-    navLight(g, s * 16.5, 6.6, -1.5, s < 0 ? 0xef4444 : 0x22c55e);
+    navLight(g, s * 16.5, 6.6, -1.5, s < 0 ? 0x22c55e : 0xef4444);
   }
   cyl(g, 0.14, 0.16, 1.5, hub, 0, 1.25, 11.4, 8, 0.12);
   wheel(g, -0.34, 0.5, 11.55, 0.5, 0.3, tire, hub);
@@ -266,7 +266,7 @@ function buildPropPlane(scale = 1, color = 0xb8c0c8, accent = 0xb91c1c): THREE.G
     cyl(g, 0.09, 0.11, 1.25, hub, s * 1.45, 0.72, 1.55, 8, 0, s * 0.22);
     box(g, 0.55, 1.15, 1.7, accentMat, s * 1.62, 0.72, 1.55); // carenagem da roda
     wheel(g, s * 1.62, 0.48, 1.55, 0.48, 0.3, tire, hub);
-    navLight(g, s * 7.1, 1.72, -0.4, s < 0 ? 0xef4444 : 0x22c55e);
+    navLight(g, s * 7.1, 1.72, -0.4, s < 0 ? 0x22c55e : 0xef4444);
     box(g, 0.14, 0.4, 5.4, accentMat, s * 1.02, 2.05, -1.4); // faixa lateral
   }
   verticalFin(g, [[-3.9, 2.3], [-4.9, 4.35], [-5.75, 4.35], [-5.9, 2.2]], 0.24, accentMat, 0);

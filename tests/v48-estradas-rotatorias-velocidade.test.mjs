@@ -135,7 +135,7 @@ test('v50 visual: zebra, retenção, cruzamento contínuo e pontezinha de relevo
   const builder = read('src/map/builders/terrainBuilder.ts');
   assert.match(builder, /addCrosswalk/, 'faixa de pedestre nas bocas');
   assert.match(builder, /linhas de retenção/, 'linha de retenção dos dois lados');
-  assert.match(builder, /Cruzamentos de asfalto contínuo \(v50, sem rotatória\)/);
+  assert.match(builder, /Cruzamentos de asfalto contínuo \(v50 sem rotatória; v51 formato/);
   assert.doesNotMatch(builder, /ilha central: meio-fio/);
   assert.doesNotMatch(builder, /placa central azul/);
   assert.match(builder, /Pontezinha\/muro de relevo/, 'contenção onde a pista passa alta');
@@ -200,10 +200,10 @@ test('v48 veículos: velocidade/aceleração/freio/curva controlados', () => {
 
 test('identidade v48: versionCode 53, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="55"/);
-  assert.match(manifest, /50\.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(manifest, /android:versionCode="56"/);
+  assert.match(manifest, /51\.0-asfalto-controles-marcador-rota/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /50\.0\.0-hangar-arredondado-sem-rotatoria/);
-  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
+  assert.match(read('package.json'), /51\.0\.0-asfalto-controles-marcador-rota/);
+  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
 });

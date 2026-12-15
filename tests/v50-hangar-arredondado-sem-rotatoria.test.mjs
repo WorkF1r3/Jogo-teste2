@@ -37,7 +37,7 @@ test('v50 nenhuma rotatória: cruzamentos contínuos nivelados, centro livre', (
   }
   assert.ok(maxJump <= 0.05, `curva suave, maior salto ${maxJump.toFixed(3)}m/0,5m`);
   const builder = read('src/map/builders/terrainBuilder.ts');
-  assert.match(builder, /Cruzamentos de asfalto contínuo \(v50, sem rotatória\)/);
+  assert.match(builder, /Cruzamentos de asfalto contínuo \(v50 sem rotatória; v51 formato/);
   assert.match(builder, /addCrosswalk/, 'faixa de pedestre mantida');
   assert.doesNotMatch(builder, /ilha central: meio-fio/);
   assert.doesNotMatch(builder, /placa central azul/);
@@ -72,11 +72,11 @@ test('v50 aviões detalhados: fuselagem torneada, asa extrudada, trem com roda',
   assert.ok((src.match(/wheel\(/g) ?? []).length >= 6, 'rodas de verdade');
 });
 
-test('v50 identidade: vc55, mesmo package, landscape', () => {
+test('v50 identidade: vc56, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="55"/);
-  assert.match(manifest, /50\.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(manifest, /android:versionCode="56"/);
+  assert.match(manifest, /51\.0-asfalto-controles-marcador-rota/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /50\.0\.0-hangar-arredondado/);
+  assert.match(read('package.json'), /51\.0\.0-asfalto-controles-marcador-rota/);
 });

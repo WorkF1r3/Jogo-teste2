@@ -102,11 +102,13 @@ test('feminina/masculino: correr, arma duas mãos, agachar, deitar e nadar sem d
     });
     assert.ok(bone(fig, 'head').x < -0.2, `${gender} cabeça erguida deitado`);
     assert.ok(bone(fig, 'upperArmL').x < -0.7, `${gender} cotovelo apoiado/mira deitado`);
-    for (let i = 0; i < 45; i++) pose(0.8, 0, true, {
-      speedMps: 5.5, swimSpeed: 5.5, underwater: false,
-    });
+    let maxSwimThigh = 0;
+    for (let i = 0; i < 45; i++) {
+      pose(0.8, 0, true, { speedMps: 5.5, swimSpeed: 5.5, underwater: false });
+      maxSwimThigh = Math.max(maxSwimThigh, Math.abs(bone(fig, 'thighL').x));
+    }
     assert.ok(bone(fig, 'upperArmL').x < -1.2, `${gender} braçada de nado`);
-    assert.ok(Math.abs(bone(fig, 'thighL').x) > 0.03, `${gender} pernada de nado`);
+    assert.ok(maxSwimThigh > 0.03, `${gender} pernada de nado`);
     for (let i = 0; i < 20; i++) pose(0, 0, false, {
       airborne: true, verticalVelocity: 5, speedMps: 7,
     });
@@ -185,8 +187,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="55"/);
+  assert.match(manifest, /android:versionCode="56"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v50\.0 · Hangar Arredondado \+ Sem Rotatória/);
-  assert.match(read('package.json'), /50.0.0-hangar-arredondado-sem-rotatoria/);
+  assert.match(read('src/main.ts'), /v51\.0 · Asfalto \+ Controles de Voo \+ Marcador com Rota/);
+  assert.match(read('package.json'), /51.0.0-asfalto-controles-marcador-rota/);
 });

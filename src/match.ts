@@ -3353,11 +3353,14 @@ export class Match {
     }
   }
 
-  private followCamera(dist: number, height: number, dt: number): void {
+  private followCamera(dist: number, height: number, dt: number, usePitch = false): void {
+    // v51: no voo, arrastar p/ cima/baixo mexe a câmera de verdade
+    // (antes o pitch mudava mas a câmera ignorava — controle "bugado").
+    const horiz = usePitch ? dist * Math.cos(this.pitch * 0.55) : dist;
     const camPos = new THREE.Vector3(
-      this.playerPos.x + Math.sin(this.yaw) * dist,
-      this.playerPos.y + height,
-      this.playerPos.z + Math.cos(this.yaw) * dist,
+      this.playerPos.x + Math.sin(this.yaw) * horiz,
+      this.playerPos.y + height + (usePitch ? Math.sin(this.pitch) * dist * 0.55 : 0),
+      this.playerPos.z + Math.cos(this.yaw) * horiz,
     );
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.6;
     camPos.y = Math.max(camPos.y, floorY);
@@ -3436,12 +3439,34 @@ export class Match {
     else if (hitVehicle) this.damageVehicle(hitVehicle, 34, !attacker);
   }
 
+  /** v51: joystick do helicóptero relativo à CÂMERA (frente = p/ onde
+   *  a tela olha, lado = lado da tela), convertido p/ o referencial
+   *  do nariz. Antes era só do nariz e com o lateral invertido. */
+  private heliCameraInputs(
+    v: VehicleState, camYaw: number, moveX: number, moveY: number,
+  ): { forward: number; strafe: number } {
+    const camFx = -Math.sin(camYaw); const camFz = -Math.cos(camYaw);
+    const camRx = Math.cos(camYaw); const camRz = -Math.sin(camYaw);
+    const wishX = camFx * moveY + camRx * moveX;
+    const wishZ = camFz * moveY + camRz * moveX;
+    const fwdX = Math.sin(v.yaw); const fwdZ = Math.cos(v.yaw);
+    const rightX = -Math.cos(v.yaw); const rightZ = Math.sin(v.yaw);
+    return {
+      forward: clamp(wishX * fwdX + wishZ * fwdZ, -1, 1),
+      strafe: clamp(wishX * rightX + wishZ * rightZ, -1, 1),
+    };
+  }
+
   private updateDriving(dt: number, t: number): void {
     const v = this.driving;
     if (!v) return;
     if (v.def.kind === 'fighter') {
       // caça: joystick acelera/freia e vira, arrastar aponta o nariz,
-      // SUBIR/DESCER sobe e desce, botão de atirar dispara o canhão
+      // SUBIR/DESCER sobe e desce, botão de atirar dispara o canhão.
+      // v51: segurar o joystick p/ lado gira a CÂMERA junto — antes o
+      // nariz alinhava com a câmera fixa e a curva parava no meio
+      // (tinha que botar p/ o outro lado p/ continuar virando).
+      this.yaw -= this.moveX * 0.62 * dt;
       let dyaw = (this.yaw - Math.PI) - v.yaw;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
@@ -3456,8 +3481,9 @@ export class Match {
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
       const turn = clamp(-dyaw * 2.4, -1.5, 1.5);
-      stepHelicopter(v, this.moveY, turn, Math.max(0, this.heliVert),
-        Math.max(0, -this.heliVert), this.sprint, dt, this.colliders(), this.moveX);
+      const heliIn = this.heliCameraInputs(v, this.yaw, this.moveX, this.moveY);
+      stepHelicopter(v, heliIn.forward, turn, Math.max(0, this.heliVert),
+        Math.max(0, -this.heliVert), this.sprint, dt, this.colliders(), heliIn.strafe);
       this.host.sfx('heli-rotor-level', String(Math.round(v.rotorSpeed * 100)));
     } else {
       stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders());
@@ -3481,8 +3507,9 @@ export class Match {
     // jogador sentado no veículo
     this.playerPos.set(v.x, v.y + 0.55, v.z);
     this.facing = v.yaw;
-    if (v.def.kind !== 'helicopter') {
+    if (v.def.kind !== 'helicopter' && v.def.kind !== 'fighter') {
       // câmera/mira acompanham a direção do veículo terrestre
+      // (no voo quem manda é o arrasto/joystick do piloto — v51)
       let dyaw = (v.yaw + Math.PI) - this.yaw;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
@@ -3499,7 +3526,8 @@ export class Match {
     this.playerWeapon.visible = false;
     this.followCamera(v.def.kind === 'fighter' ? 21 : v.def.kind === 'helicopter' ? 15.5
       : v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5,
-    v.def.kind === 'fighter' ? 6.4 : v.def.kind === 'helicopter' ? 5.2 : 3.8, dt);
+    v.def.kind === 'fighter' ? 6.4 : v.def.kind === 'helicopter' ? 5.2 : 3.8, dt,
+    v.def.kind === 'fighter' || v.def.kind === 'helicopter');
   }
 
   private updateZipline(dt: number, t: number): void {
@@ -7295,8 +7323,9 @@ export class Match {
         while (dyaw > Math.PI) dyaw -= Math.PI * 2;
         while (dyaw < -Math.PI) dyaw += Math.PI * 2;
         const turn = clamp(-dyaw * 2.4, -1.5, 1.5);
-        stepHelicopter(v, input.moveY, turn, Math.max(0, input.heliVert ?? 0),
-          Math.max(0, -(input.heliVert ?? 0)), input.sprint, dt, this.colliders(), input.moveX);
+        const heliIn = this.heliCameraInputs(v, input.yaw, input.moveX, input.moveY);
+        stepHelicopter(v, heliIn.forward, turn, Math.max(0, input.heliVert ?? 0),
+          Math.max(0, -(input.heliVert ?? 0)), input.sprint, dt, this.colliders(), heliIn.strafe);
       } else {
         stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders());
       }
@@ -8647,6 +8676,11 @@ export class Match {
       (this.mirrorState?.self as Record<string, unknown> | undefined)?.driving);
     if (mirrorDriving) {
       // Parte 14: convidado dirigindo — sem previsão a pé; câmera atrás do veículo
+      const mirrorKind = (this.mirrorState?.self as Record<string, unknown> | undefined)
+        ?.driving as { kind?: string } | undefined;
+      // v51: no caça do convidado o joystick p/ lado gira a câmera
+      // junto (mesma correção do piloto local, sem curva que para).
+      if (mirrorKind?.kind === 'fighter') this.yaw -= this.moveX * 0.62 * dt;
       hero.group.rotation.x = 0.1;
       hero.group.position.y = -0.32;
       hero.group.scale.set(1, 1, 1);
@@ -8655,10 +8689,12 @@ export class Match {
       this.playerGroup.position.copy(this.playerPos);
       this.playerGroup.rotation.y = this.facing;
       this.playerWeapon.visible = false;
+      const camDistV = mirrorKind?.kind === 'fighter' ? 21
+        : mirrorKind?.kind === 'helicopter' ? 15.5 : 9.5;
       const camPosV = new THREE.Vector3(
-        this.playerPos.x + Math.sin(this.yaw) * 9.5,
-        this.playerPos.y + 3.8,
-        this.playerPos.z + Math.cos(this.yaw) * 9.5);
+        this.playerPos.x + Math.sin(this.yaw) * camDistV,
+        this.playerPos.y + (camDistV > 10 ? 5.6 : 3.8),
+        this.playerPos.z + Math.cos(this.yaw) * camDistV);
       this.host.camera.position.lerp(camPosV, Math.min(1, dt * 8));
       this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z);
       return;
