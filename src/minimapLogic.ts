@@ -12,6 +12,27 @@ export const BERMUDA_WHOLE_MAP_BOUNDS: MapBounds = {
 /** Tiro inimigo marca bolinha vermelha até esta distância (m). */
 export const MINIMAP_SHOT_RANGE_M = 150;
 
+/** Minimapa: zoom focado na região do jogador (~200 m de largura). */
+export const MINIMAP_LOCAL_VIEW_M = 200;
+
+/**
+ * Região do minimapa centrada no jogador, acompanhando ele andando
+ * (ex.: no parque, mostra só o quadradinho do parque). O mapa todo
+ * só aparece no mapa grande, ao apertar no minimapa.
+ */
+export function localMinimapBounds(
+  playerX: number, playerZ: number, canvasW: number, canvasH: number,
+  viewM = MINIMAP_LOCAL_VIEW_M,
+): MapBounds {
+  const viewH = viewM * (canvasH / canvasW);
+  return {
+    minX: playerX - viewM / 2,
+    maxX: playerX + viewM / 2,
+    minZ: playerZ - viewH / 2,
+    maxZ: playerZ + viewH / 2,
+  };
+}
+
 export interface WholeMapFit {
   scale: number; // px por metro
   offsetX: number; offsetY: number; // canto da imagem no canvas
@@ -46,6 +67,24 @@ export function worldToMinimap(
     x: fit.offsetX + (x - bounds.minX) * fit.scale,
     y: fit.offsetY + (z - bounds.minZ) * fit.scale,
   };
+}
+
+/**
+ * Telhados/estruturas na vista de cima: sempre amarelo/areia.
+ * Vermelho no mapa é só aviso (tiro inimigo/dano), nunca a base —
+ * a cor real do telhado (terracota) NÃO entra no minimapa.
+ */
+export const STRUCTURE_TOP_PALETTE = [
+  '#e8cf8a', '#dec27a', '#d6b96f', '#e2cfa0', '#cdb26e',
+] as const;
+
+export function structureTopColor(
+  roofColor: number, width = 0, depth = 0,
+): string {
+  // estruturas enormes (porto/navio/plataforma): areia clara, sem blocão
+  if (width * depth > 900) return '#d8c690';
+  const idx = Math.abs((roofColor >>> 0) % STRUCTURE_TOP_PALETTE.length);
+  return STRUCTURE_TOP_PALETTE[idx];
 }
 
 /** Cor de cima (tipo foto) pela altura real do terreno. */

@@ -14,10 +14,13 @@ import {
 } from './modesLogic';
 import { POIS, STRUCTURES } from './map/worldData';
 import {
-  BERMUDA_WHOLE_MAP_BOUNDS, fitWholeMap, terrainTopColor, worldToMinimap,
+  BERMUDA_WHOLE_MAP_BOUNDS, fitWholeMap, localMinimapBounds,
+  structureTopColor, terrainTopColor, worldToMinimap,
   type MapBounds,
 } from './minimapLogic';
-import { getTerrainHeight, ROAD_SEGMENTS } from './map/terrain';
+import {
+  getTerrainHeight, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS,
+} from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
 // jogador abre a tela Online. Se o aparelho não suportar, o jogo offline
 // abre normalmente (antes o import quebrava a abertura inteira).
@@ -48,7 +51,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v43.0 · Minimapa Ilha Inteira';
+const VERSION = 'v44.0 · Minimapa Local Amarelo';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -3585,7 +3588,7 @@ function showMatchHud(): void {
     <div class="match-banner" data-testid="match-banner"></div>
 
     <div class="hud-top-left">
-      <canvas class="minimap" data-testid="minimap" width="720" height="591" title="Ilha Bermuda inteira vista de cima — toque para abrir o mapa grande"></canvas>
+      <canvas class="minimap" data-testid="minimap" width="720" height="591" title="Sua região vista de cima — toque para abrir o mapa grande com a ilha inteira"></canvas>
       <div class="hud-side-icons">
         <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
         <button class="side-icon" data-testid="hud-sound-btn" aria-label="Som">🔊</button>
@@ -4449,6 +4452,50 @@ function updateModePanels(s: MatchSnapshot, hud: Element): void {
   }
 }
 
+/* Parque Estrela do Sul na vista de cima (minimapa local + mapa grande):
+   praça, brinquedos e barracas em amarelo/areia — vermelho é só tiro. */
+function drawParkTop(
+  octx: CanvasRenderingContext2D,
+  px: (x: number) => number, pz: (z: number) => number, scale: number,
+): void {
+  const cx = PARK_CENTER.x; const cz = PARK_CENTER.z; const L = PARK_LAYOUT;
+  const disc = (lx: number, lz: number, r: number, fill: string): void => {
+    octx.fillStyle = fill;
+    octx.beginPath();
+    octx.arc(px(cx + lx), pz(cz + lz), Math.max(2, r * scale), 0, Math.PI * 2);
+    octx.fill();
+  };
+  const rect = (lx: number, lz: number, w: number, d: number, fill: string): void => {
+    octx.fillStyle = fill;
+    octx.fillRect(px(cx + lx - w / 2), pz(cz + lz - d / 2),
+      Math.max(2, w * scale), Math.max(2, d * scale));
+  };
+  disc(0, 0, PARK_CENTER.radius, 'rgba(222,194,122,.35)'); // chão do parque
+  octx.strokeStyle = 'rgba(120,90,40,.8)';
+  octx.lineWidth = Math.max(1.5, 1.2 * scale);
+  octx.beginPath();
+  octx.arc(px(cx), pz(cz), PARK_CENTER.radius * scale, 0, Math.PI * 2);
+  octx.stroke(); // cerca
+  disc(L.plaza.x, 0, 30, '#e2cfa0'); // praça
+  disc(L.plaza.x, 0, 12.9, '#2e8bb8'); // fonte
+  rect(L.gate.x + 3.5, -11.5, 5, 4, '#dec27a'); // bilheterias
+  rect(L.gate.x + 3.5, 11.5, 5, 4, '#dec27a');
+  rect(L.ferris.x, L.ferris.z, 10, 26, '#e8cf8a'); // roda-gigante (vista de cima)
+  disc(L.carousel.x, L.carousel.z, 12, '#e8cf8a'); // carrossel
+  disc(L.carousel.x, L.carousel.z, 4, '#d6b96f');
+  octx.strokeStyle = '#8a6d2f'; // trilho da montanha-russa
+  octx.lineWidth = Math.max(2, 2.4 * scale);
+  octx.beginPath();
+  octx.ellipse(px(cx + L.coaster.x), pz(cz + L.coaster.z),
+    38 * scale, 17 * scale, 0, 0, Math.PI * 2);
+  octx.stroke();
+  rect(L.coaster.x - 34, L.coaster.z + 6.5, 16, 7, '#dec27a'); // estação
+  rect(L.bumper.x, L.bumper.z, 32, 22, '#e2cfa0'); // bate-bate
+  disc(L.dropTower.x, L.dropTower.z, 6, '#d6b96f'); // torre de queda
+  rect(L.pirateShip.x, L.pirateShip.z, 15, 9, '#dec27a'); // barco viking
+  for (let i = 0; i < 5; i++) rect(-26 + i * 15, L.stallsZ, 9, 5, '#e8cf8a'); // barracas
+}
+
 function drawBigMap(s: MatchSnapshot): void {
   const canvas = app.querySelector('[data-testid="big-map-canvas"]') as HTMLCanvasElement | null;
   const ctx = canvas?.getContext('2d');
@@ -4504,6 +4551,23 @@ function drawBigMap(s: MatchSnapshot): void {
         octx.stroke();
       }
       octx.setLineDash([]);
+      // telhados/estruturas amarelo/areia também no mapa grande (v44):
+      // vermelho só para tiro inimigo/dano, nunca na base do mapa
+      for (const st of STRUCTURES) {
+        if (st.x < minX || st.x > maxX || st.z < minZ || st.z > maxZ) continue;
+        octx.save();
+        octx.translate(px(st.x), pz(st.z));
+        octx.rotate(-st.rotY);
+        octx.fillStyle = structureTopColor(st.roofColor, st.width, st.depth);
+        octx.strokeStyle = 'rgba(0,0,0,.35)';
+        octx.lineWidth = 1;
+        const w = Math.max(3, st.width * scaleX);
+        const d = Math.max(3, st.depth * scaleX);
+        octx.fillRect(-w / 2, -d / 2, w, d);
+        octx.strokeRect(-w / 2, -d / 2, w, d);
+        octx.restore();
+      }
+      drawParkTop(octx, px, pz, scaleX);
       holder.cache = off; holder.key = cacheKey;
     }
     ctx.drawImage(holder.cache, 0, 0);
@@ -4632,10 +4696,9 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     octx.save();
     octx.translate(px(st.x), pz(st.z));
     octx.rotate(-st.rotY);
-    // estruturas enormes (porto/navio/plataforma) em tom de concreto,
-    // senão viram um blocão vermelho na imagem de cima
-    octx.fillStyle = st.width * st.depth > 900 ? 'rgba(100,116,139,.85)'
-      : `#${(st.roofColor >>> 0).toString(16).padStart(6, '0')}`;
+    // v44: telhado/estrutura sempre amarelo/areia na vista de cima.
+    // Vermelho no mapa é só tiro inimigo/dano — nada de telhado vermelho.
+    octx.fillStyle = structureTopColor(st.roofColor, st.width, st.depth);
     octx.strokeStyle = 'rgba(0,0,0,.35)';
     octx.lineWidth = 1;
     const w = Math.max(3, st.width * fit.scale);
@@ -4644,6 +4707,7 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     octx.strokeRect(-w / 2, -d / 2, w, d);
     octx.restore();
   }
+  drawParkTop(octx, px, pz, fit.scale);
   if (minimapBaseCache.size > 6) minimapBaseCache.clear();
   minimapBaseCache.set(key, off);
   return off;
@@ -4655,8 +4719,9 @@ function drawMinimap(s: MatchSnapshot): void {
   if (!canvas || !ctx) return;
   const W = canvas.width;
   const H = canvas.height;
-  // v43: no Battle Royale o minimapa mostra a Ilha Bermuda INTEIRA
-  // vista de cima (costa, estradas, locais e parque), sem zoom local.
+  // v44: minimapa com zoom focado na região onde o jogador está
+  // (~200 m), acompanhando ele andando — no parque, só o parque.
+  // Apertar no minimapa abre o mapa grande com a ilha inteira.
   // Nos modos de arena, mostra a arena inteira do mesmo jeito.
   const bounds: MapBounds = s.gameMode === 'zombies'
     ? { minX: -186, maxX: -110, minZ: 156, maxZ: 196 }
@@ -4668,7 +4733,7 @@ function drawMinimap(s: MatchSnapshot): void {
         : { minX: 140, maxX: 270, minZ: 36, maxZ: 188 })
     : s.gameMode === 'training'
       ? { minX: 0, maxX: 100, minZ: 264, maxZ: 380 }
-      : BERMUDA_WHOLE_MAP_BOUNDS;
+      : localMinimapBounds(s.player.x, s.player.z, W, H);
   const fit = fitWholeMap(bounds, W, H);
   const px = (x: number): number => worldToMinimap(bounds, fit, x, bounds.minZ).x;
   const pz = (z: number): number => worldToMinimap(bounds, fit, bounds.minX, z).y;
@@ -4677,7 +4742,35 @@ function drawMinimap(s: MatchSnapshot): void {
     x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
 
   ctx.clearRect(0, 0, W, H);
-  ctx.drawImage(minimapBaseImage(bounds, W, H), 0, 0);
+  if (s.gameMode === 'br') {
+    // recorta a região do jogador da imagem em cache da ilha inteira
+    // (com margem de mar ao redor), sem redesenhar o terreno por frame
+    const margin = 130;
+    const whole: MapBounds = {
+      minX: BERMUDA_WHOLE_MAP_BOUNDS.minX - margin,
+      maxX: BERMUDA_WHOLE_MAP_BOUNDS.maxX + margin,
+      minZ: BERMUDA_WHOLE_MAP_BOUNDS.minZ - margin,
+      maxZ: BERMUDA_WHOLE_MAP_BOUNDS.maxZ + margin,
+    };
+    const pxPerM = 2;
+    const base = minimapBaseImage(
+      whole,
+      Math.round((whole.maxX - whole.minX) * pxPerM),
+      Math.round((whole.maxZ - whole.minZ) * pxPerM),
+    );
+    ctx.fillStyle = '#14557f';
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(
+      base,
+      (bounds.minX - whole.minX) * pxPerM,
+      (bounds.minZ - whole.minZ) * pxPerM,
+      (bounds.maxX - bounds.minX) * pxPerM,
+      (bounds.maxZ - bounds.minZ) * pxPerM,
+      fit.offsetX, fit.offsetY, fit.width, fit.height,
+    );
+  } else {
+    ctx.drawImage(minimapBaseImage(bounds, W, H), 0, 0);
+  }
   // locais nomeados (nome curto legível no tamanho do HUD)
   const shortName = (name: string): string => name
     .replace('Parque Estrela do Sul', 'PARQUE')
@@ -4703,7 +4796,7 @@ function drawMinimap(s: MatchSnapshot): void {
       ctx.fillText(label, lx, pz(poi.z) - 10);
     }
   }
-  if (s.gameMode === 'br') {
+  if (s.gameMode === 'br' && inside(408, 346)) {
     ctx.font = '30px sans-serif';
     ctx.fillText('🎡', px(408), pz(346) + 10);
   }

@@ -454,3 +454,13 @@ testes. Não testado no Ace 2 Pro.
 - Imagem base em cache (só marcadores por frame), sem pesar no FPS.
 - APK v43, versionCode 48, mesmo package/assinatura, 293 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v44 (minimapa local amarelo)
+- Minimapa volta a ser zoom focado na região do jogador (~200 m),
+  acompanhando ele andando (no parque, só o quadradinho do parque),
+  imagem de cima recortada do cache da ilha inteira. Apertar abre o
+  mapa grande com a ilha toda, marcação e zoom.
+- Telhados/estruturas (incl. parque) amarelo/areia no minimapa e no
+  mapa grande; vermelho só para tiro inimigo/dano.
+- APK v44, versionCode 49, mesmo package/assinatura, 298 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

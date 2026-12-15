@@ -50,14 +50,14 @@ test('cor de cima vem da altura real: mar, areia, grama e pedra', () => {
   assert.ok(getTerrainHeight(-16, -102) > 1.1, 'Peak é terra');
 });
 
-test('código: imagem de cima em cache, sem zoom local no BR', () => {
+test('código: imagem de cima em cache, zoom local no BR (v44)', () => {
   const main = read('src/main.ts');
   assert.match(main, /BERMUDA_WHOLE_MAP_BOUNDS/);
   assert.match(main, /minimapBaseImage/);
   assert.match(main, /terrainTopColor\(getTerrainHeight\(wx, wz\)\)/);
   assert.match(main, /ROAD_SEGMENTS/);
   assert.match(main, /telhados das construções/);
-  assert.doesNotMatch(main, /zoom local: ~200m/);
+  assert.match(main, /localMinimapBounds\(s\.player\.x, s\.player\.z, W, H\)/);
   assert.match(main, /width="720" height="591"/);
   assert.match(main, /cone do ângulo de visão/);
   assert.match(main, /tiro inimigo \(até 150m\): bolinha vermelha/);
@@ -73,12 +73,12 @@ test('mapa grande continua abrindo, marcando e com zoom', () => {
   assert.match(main, /Toque para abrir o mapa grande|abrir o mapa grande/);
 });
 
-test('identidade v43: versionCode 48, landscape, mesmo package', () => {
+test('identidade v43: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="48"/);
-  assert.match(manifest, /android:versionName="43.0-minimapa-ilha-inteira"/);
+  assert.match(manifest, /android:versionCode="49"/);
+  assert.match(manifest, /android:versionName="44.0-minimapa-local-amarelo"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /43.0.0-minimapa-ilha-inteira/);
-  assert.match(read('src/main.ts'), /v43\.0 · Minimapa Ilha Inteira/);
+  assert.match(read('package.json'), /44.0.0-minimapa-local-amarelo/);
+  assert.match(read('src/main.ts'), /v44\.0 · Minimapa Local Amarelo/);
 });
