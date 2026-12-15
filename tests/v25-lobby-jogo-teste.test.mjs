@@ -57,8 +57,8 @@ test('partida/personagem v34 e identidade de instalação preservada', () => {
   assert.match(main, /scene\.hero\.setCharacter\(profile\.character\)/);
   assert.match(main, /applyOutfit\(\)/);
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="53"/);
-  assert.match(manifest, /48.0-estradas-rotatorias-velocidade/);
+  assert.match(manifest, /android:versionCode="54"/);
+  assert.match(manifest, /49.0-base-aerea-aguia-do-sul-caca/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
+  assert.match(main, /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
 });

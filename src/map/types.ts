@@ -76,7 +76,7 @@ export interface LaunchPadDef {
   flightTime: number;
 }
 
-export type VehicleKind = 'jeep' | 'pickup' | 'sports' | 'tuktuk' | 'truck' | 'moto' | 'helicopter' | 'boat';
+export type VehicleKind = 'jeep' | 'pickup' | 'sports' | 'tuktuk' | 'truck' | 'moto' | 'helicopter' | 'fighter' | 'boat';
 
 export interface VehicleDef {
   id: string;

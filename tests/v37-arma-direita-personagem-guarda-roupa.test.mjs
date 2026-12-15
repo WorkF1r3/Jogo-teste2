@@ -143,7 +143,7 @@ test('identidade v37 instala por cima da v36 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
   assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 42);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v48\.0/);
+  assert.match(read('src/main.ts'), /v49\.0/);
 });
 
 test('minimapa: zoom local de cima, cone e tiro inimigo (v44)', () => {
@@ -154,7 +154,7 @@ test('minimapa: zoom local de cima, cone e tiro inimigo (v44)', () => {
   assert.match(main, /ROAD_SEGMENTS/);
   assert.match(main, /cone do ângulo de visão/);
   assert.match(main, /tiro inimigo \(até 150m\): bolinha vermelha/);
-  assert.match(read('src/style.css'), /aspect-ratio: 975 \/ 800/);
+  assert.match(read('src/style.css'), /aspect-ratio: 1145 \/ 800/);
   const match = read('src/match.ts');
   assert.match(match, /enemy: bot\.team === 'enemy'/);
   assert.match(match, /<= 150/);

@@ -5,6 +5,9 @@ import {
   OIL_RIG_CENTER,
   PARK_CENTER,
   PARK_LAYOUT,
+  AIRPORT_CENTER,
+  AIRPORT_LAYOUT,
+  AIRPORT_NAME,
   RENAN_BRIDGES,
   RENAN_ISLAND_CENTER,
   WATER_LEVEL,
@@ -242,6 +245,15 @@ export const BERMUDA_POIS: POIDef[] = [
     category: 'urban',
   },
   {
+    id: 'base-aerea',
+    name: AIRPORT_NAME,
+    subtitle: 'Ponta Oeste · Aeroporto Militar, Hangares Enormes e Caça Pilotável',
+    x: AIRPORT_CENTER.x + 18,
+    z: AIRPORT_CENTER.z,
+    spawnYaw: Math.PI * 0.5,
+    category: 'industrial',
+  },
+  {
     id: 'farol',
     name: 'Vila do Farol',
     subtitle: 'Sudeste · Casas costeiras e praça',
@@ -275,6 +287,7 @@ const VEHICLE_COLORS: Record<VehicleKind, number[]> = {
   truck: [0xb8762c, 0x4b5c49, 0x5c6a78],
   moto: [0xd93829, 0x1c7ed6, 0xebb305, 0x2b2f36],
   helicopter: [0x3b4d3b],
+  fighter: [0x59636e],
   boat: [0x1e7e91, 0xc92525, 0xe8ecef],
 };
 
@@ -645,6 +658,12 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     },
     { id: 'veh-ponte-parque-moto', kind: 'moto', name: 'Moto da Saída do Parque', x: 362, z: 286, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
     { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 462, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
+    // v49: Base Aérea Águia do Sul — caça pilotável na pista + apoio
+    { id: 'fighter-base-aerea', kind: 'fighter', name: 'Caça Águia Furtivo', x: AIRPORT_CENTER.x + AIRPORT_LAYOUT.runway.x, z: AIRPORT_CENTER.z + 72, rotY: Math.PI, color: 0x59636e, seats: 1, overrideY: AIRPORT_CENTER.groundY + 0.16 },
+    { id: 'heli-base-aerea', kind: 'helicopter', name: 'Helicóptero da Base Aérea', x: AIRPORT_CENTER.x + 22, z: AIRPORT_CENTER.z - 104, rotY: Math.PI * 0.5, color: 0x3b4d3b, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.18 },
+    { id: 'veh-base-jeep', kind: 'jeep', name: 'Jipe Militar da Base', x: AIRPORT_CENTER.x + 70, z: AIRPORT_CENTER.z + 14, rotY: -Math.PI * 0.5, color: 0x4c5e3a, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
+    { id: 'veh-base-truck', kind: 'truck', name: 'Caminhão Militar da Base', x: AIRPORT_CENTER.x + 64, z: AIRPORT_CENTER.z - 58, rotY: Math.PI, color: 0x4b5c49, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
+    { id: 'veh-base-moto', kind: 'moto', name: 'Moto da Base Aérea', x: AIRPORT_CENTER.x + 84, z: AIRPORT_CENTER.z + 8, rotY: Math.PI * 0.5, color: 0x2b2f36, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
   ];
 
   // 9 Long-Range Functional Ziplines (verified clear of all buildings, roofs, fences & roads!)
@@ -1078,7 +1097,7 @@ export function buildWorldColliders(
   }
 
   // v30: colisores do parque (só Bermuda)
-  if (ACTIVE_MAP_ID === 'bermuda') addParkColliders(walls, cylinders, slabs, ramps);
+  if (ACTIVE_MAP_ID === 'bermuda') { addParkColliders(walls, cylinders, slabs, ramps); addAirportColliders(walls, cylinders, slabs); }
 
   return { walls, cylinders, slabs, ramps, dynamicVehicles };
 }
@@ -1174,6 +1193,67 @@ function addParkColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: W
   for (let i = 0; i < 5; i++) {
     const sx = -26 + i * 15;
     wall(sx - 4.5, L.stallsZ - 2.5, sx + 4.5, L.stallsZ + 2.5, 3.6, 'parque-barraca');
+  }
+}
+
+/** v49: colisores da Base Aérea — cerca com portão, hangares abertos p/
+ *  entrar/loot, aviões decorativos, tanque, torre, quartéis e combustível. */
+function addAirportColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: WalkableSlab[]): void {
+  const cx = AIRPORT_CENTER.x; const cz = AIRPORT_CENTER.z; const gy = AIRPORT_CENTER.groundY;
+  const L = AIRPORT_LAYOUT;
+  const wall = (lx1: number, lz1: number, lx2: number, lz2: number, h: number, tag: string, y0 = -0.6) => {
+    walls.push({ minX: cx + Math.min(lx1, lx2), maxX: cx + Math.max(lx1, lx2),
+      minY: gy + y0, maxY: gy + h, minZ: cz + Math.min(lz1, lz2), maxZ: cz + Math.max(lz1, lz2), tag });
+  };
+  const cyl = (lx: number, lz: number, radius: number, h: number, tag: string) => {
+    cylinders.push({ x: cx + lx, z: cz + lz, radius, minY: gy - 0.6, maxY: gy + h, tag });
+  };
+  const slab = (lx1: number, lz1: number, lx2: number, lz2: number, top: number, label: string) => {
+    slabs.push({ minX: cx + Math.min(lx1, lx2), maxX: cx + Math.max(lx1, lx2),
+      minZ: cz + Math.min(lz1, lz2), maxZ: cz + Math.max(lz1, lz2),
+      topY: gy + top, thickness: 0.7, surface: 'concrete', floorLabel: label });
+  };
+  // pisos firmes: pista, taxiway, pátio e hangares
+  slab(L.runway.x - L.runway.width / 2, -L.runway.length / 2, L.runway.x + L.runway.width / 2, L.runway.length / 2, 0.16, 'Pista da Base Aérea');
+  slab(L.apron.x - L.apron.width / 2, -L.apron.length / 2, L.apron.x + L.apron.width / 2, L.apron.length / 2, 0.14, 'Pátio da Base Aérea');
+  slab(-15.5, -121, -0.5, 121, 0.14, 'Taxiway da Base Aérea');
+  // cerca perimetral (vão do portão leste em z -9..9)
+  const F = L.fence;
+  wall(F.minX, F.minZ - 0.35, F.maxX, F.minZ + 0.35, 3.4, 'base-aerea-cerca');
+  wall(F.minX, F.maxZ - 0.35, F.maxX, F.maxZ + 0.35, 3.4, 'base-aerea-cerca');
+  wall(F.minX - 0.35, F.minZ, F.minX + 0.35, F.maxZ, 3.4, 'base-aerea-cerca');
+  wall(F.maxX - 0.35, F.minZ, F.maxX + 0.35, -9, 3.4, 'base-aerea-cerca');
+  wall(F.maxX - 0.35, 9, F.maxX + 0.35, F.maxZ, 3.4, 'base-aerea-cerca');
+  cyl(F.maxX, -9.5, 0.9, 5.2, 'base-aerea-portao'); cyl(F.maxX, 9.5, 0.9, 5.2, 'base-aerea-portao');
+  wall(F.maxX - 8.8, 12.2, F.maxX - 3.2, 17.8, 4.4, 'base-aerea-guarita');
+  // hangares: fundo/laterais/teto sólidos, boca oeste aberta
+  for (const h of L.hangars) {
+    const hw = h.w / 2; const hd = h.d / 2;
+    slab(h.x - hw, h.z - hd, h.x + hw, h.z + hd, 0.18, 'Hangar da Base Aérea');
+    wall(h.x + hw - 0.4, h.z - hd, h.x + hw + 0.4, h.z + hd, h.h * 0.72, 'base-aerea-hangar');
+    wall(h.x - hw, h.z - hd - 0.4, h.x + hw, h.z - hd + 0.4, h.h * 0.72, 'base-aerea-hangar');
+    wall(h.x - hw, h.z + hd - 0.4, h.x + hw, h.z + hd + 0.4, h.h * 0.72, 'base-aerea-hangar');
+    wall(h.x - hw - 0.8, h.z - hd, h.x - hw + 0.8, h.z - hd + 1.6, h.h * 0.72, 'base-aerea-hangar-pilar');
+    wall(h.x - hw - 0.8, h.z + hd - 1.6, h.x - hw + 0.8, h.z + hd, h.h * 0.72, 'base-aerea-hangar-pilar');
+    wall(h.x - hw, h.z - hd, h.x + hw, h.z + hd, h.h + 0.4, 'base-aerea-hangar-teto', h.h * 0.72);
+  }
+  // aviões decorativos dentro dos hangares (corpo sólido, dá p/ andar ao redor)
+  wall(58 - 13, -76 - 3.4, 58 + 13, -76 + 3.4, 6.8, 'base-aerea-aviao-hangar');
+  wall(58 - 10, -4.6, 58 + 10, 4.6, 4.4, 'base-aerea-caca-hangar');
+  wall(58 - 9, 76 - 2.6, 58 + 9, 76 + 2.6, 5.2, 'base-aerea-aviao-hangar');
+  // aviões do pátio + tanques decorativos
+  wall(8 - 15, -88 - 4.2, 8 + 15, -88 + 4.2, 8.6, 'base-aerea-cargueiro-patio');
+  wall(18 - 8.5, 58 - 3, 18 + 8.5, 58 + 3, 4.6, 'base-aerea-aviao-patio');
+  wall(24 - 6.5, 84 - 2.6, 24 + 6.5, 84 + 2.6, 4.2, 'base-aerea-aviao-patio');
+  wall(2 - 8, 104 - 4.4, 2 + 8, 104 + 4.4, 4.2, 'base-aerea-caca-patio');
+  wall(82 - 4.8, 24 - 3.2, 82 + 4.8, 24 + 3.2, 3.4, 'base-aerea-tanque');
+  wall(76 - 4.8, -24 - 3.2, 76 + 4.8, -24 + 3.2, 3.4, 'base-aerea-tanque');
+  // torre, quartéis, combustível, torres de guarda
+  cyl(L.tower.x, L.tower.z, 4.2, 31, 'base-aerea-torre');
+  for (const b of L.barracks) wall(b.x - 15, b.z - 7.5, b.x + 15, b.z + 7.5, 9.3, 'base-aerea-quartel');
+  for (let i = 0; i < 3; i++) cyl(L.fuel.x, L.fuel.z + i * 13, 5.4, 8, 'base-aerea-combustivel');
+  for (const [tx, tz] of [[F.minX + 6, F.minZ + 6], [F.minX + 6, F.maxZ - 6], [F.maxX - 6, F.minZ + 6], [F.maxX - 6, F.maxZ - 6]] as const) {
+    cyl(tx, tz, 3.1, 13.5, 'base-aerea-torre-guarda');
   }
 }
 
@@ -2197,6 +2277,8 @@ export function getVehicleMaxHp(kind: VehicleKind): number {
       return 400;
     case 'helicopter':
       return 480;
+    case 'fighter':
+      return 620;
     case 'boat':
       return 340;
     case 'truck':
@@ -2234,6 +2316,7 @@ export function getVehicleColliderDims(kind: VehicleKind): { hw: number; hl: num
     case 'moto': return { hw: 0.55, hl: 1.25, h: 1.25 };
     case 'boat': return { hw: 1.15, hl: 2.9, h: 1.5 };
     case 'helicopter': return { hw: 1.55, hl: 3.2, h: 3.0 };
+    case 'fighter': return { hw: 3.4, hl: 5.6, h: 2.8 };
   }
 }
 
@@ -2263,6 +2346,8 @@ export function getVehicleSpecs(kind: VehicleKind): {
       return { topSpeed: 17, reverseSpeed: 5, accel: 6.5, brake: 12, turnRate: 1.15, radius: 1.8, maxLean: 0.1 };
     case 'helicopter':
       return { topSpeed: 24, reverseSpeed: 11, accel: 9, brake: 13, turnRate: 1.3, radius: 2.35, maxLean: 0.28 };
+    case 'fighter':
+      return { topSpeed: 58, reverseSpeed: 6, accel: 13, brake: 18, turnRate: 0.85, radius: 3.2, maxLean: 0.85 };
   }
 }
 
@@ -2333,7 +2418,7 @@ export function findNearbyVehicle(
   for (let i = 0; i < vehicles.length; i++) {
     const v = vehicles[i];
     if (v.destroyed || v.sunkInWater) continue;
-    const radiusBoost = v.def.kind === 'helicopter' ? 1.4 : v.def.kind === 'truck' ? 0.9 : 0;
+    const radiusBoost = v.def.kind === 'fighter' ? 3.2 : v.def.kind === 'helicopter' ? 1.4 : v.def.kind === 'truck' ? 0.9 : 0;
     const d = Math.hypot(px - v.x, (py - v.y) * 0.6, pz - v.z);
     if (d < maxDist + radiusBoost && (!best || d < best.dist)) {
       best = { vehicle: v, dist: d };
@@ -2347,7 +2432,7 @@ export function findSafeVehicleExitPoint(
   colliders: WorldColliders,
 ): { x: number; y: number; z: number } {
   const dims = getVehicleColliderDims(v.def.kind);
-  const sideDist = dims.hw + (v.def.kind === 'helicopter' ? 1.5 : 1.05);
+  const sideDist = dims.hw + (v.def.kind === 'helicopter' || v.def.kind === 'fighter' ? 1.8 : 1.05);
   const cos = Math.cos(v.yaw);
   const sin = Math.sin(v.yaw);
   const candidates = [
@@ -2544,12 +2629,12 @@ export function stepGroundVehicle(
 }
 
 export function canExitHelicopter(v: VehicleState, colliders: WorldColliders): boolean {
-  if (v.def.kind !== 'helicopter') return true;
+  if (v.def.kind !== 'helicopter' && v.def.kind !== 'fighter') return true;
   const sup = sampleSupportHeight(v.x, v.y + 1.0, v.z, colliders, 1.2);
   const aboveSupport = v.y - sup.y;
   const overDryOrDeck = sup.onStructure || sup.y > WATER_LEVEL + 0.08;
   return overDryOrDeck && aboveSupport <= 1.65
-    && Math.hypot(v.speed, v.strafeSpeed ?? 0) < 6.5 && Math.abs(v.vy) < 4.5;
+    && Math.hypot(v.speed, v.strafeSpeed ?? 0) < (v.def.kind === 'fighter' ? 9 : 6.5) && Math.abs(v.vy) < 4.5;
 }
 
 export function stepHelicopter(
@@ -2832,3 +2917,112 @@ generateWorldBlueprint(DEFAULT_MAP_SEED);
 
 export { HARBOR_CENTER, OIL_RIG_CENTER, RENAN_BRIDGES };
 
+
+/** v49: caça furtivo pilotável — taxa na pista, decola com velocidade,
+ *  voa pelo mapa inteiro, curva inclinando e pousa reduzindo. */
+export const FIGHTER_TAKEOFF_SPEED = 24;
+export const MAX_FIGHTER_ALTITUDE = 150;
+export function stepFighterJet(
+  v: VehicleState, throttleInput: number, turnInput: number,
+  climbInput: number, boost: boolean, dt: number, colliders: WorldColliders,
+): void {
+  const clampedDt = Math.min(dt, 0.05);
+  v.lastCollisionDamage = 0;
+  if (v.damageFlashTimer > 0) v.damageFlashTimer = Math.max(0, v.damageFlashTimer - clampedDt);
+  const support = sampleSupportHeight(v.x, v.y + 1.0, v.z, colliders, 1.4);
+  const floorY = Math.max(WATER_LEVEL + 0.35, support.y + 0.16);
+  const airborne = v.y > floorY + 1.1;
+  if (v.destroyed || v.sunkInWater) {
+    v.speed *= Math.exp(-2.6 * clampedDt);
+    v.vy -= 16 * clampedDt;
+    v.y = Math.max(floorY, v.y + v.vy * clampedDt);
+    if (v.y <= floorY + 0.05) v.vy = 0;
+    v.pitch += (0 - v.pitch) * Math.min(1, clampedDt * 2);
+    v.roll += (0 - v.roll) * Math.min(1, clampedDt * 2);
+    return;
+  }
+  const canPilot = v.occupied && v.seatIndex === 0;
+  const throttle = canPilot ? Math.max(-1, Math.min(1, throttleInput)) : 0;
+  const turn = canPilot ? Math.max(-1.4, Math.min(1.4, turnInput)) : 0;
+  const climb = canPilot ? Math.max(-1, Math.min(1, climbInput)) : 0;
+  v.rotorSpeed += ((v.occupied ? 1 : 0) - v.rotorSpeed) * (1 - Math.exp(-2.2 * clampedDt));
+  const maxSpeed = boost ? 72 : 58;
+  if (throttle > 0.05) {
+    v.speed = Math.min(maxSpeed, v.speed + (10 + throttle * 9) * clampedDt);
+  } else if (throttle < -0.05) {
+    v.speed = Math.max(airborne ? 15 : -6, v.speed + throttle * 17 * clampedDt);
+  } else {
+    v.speed *= Math.exp(-(airborne ? 0.16 : 0.85) * clampedDt);
+    if (!airborne && Math.abs(v.speed) < 0.08) v.speed = 0;
+  }
+  // curva: no chão devagar, no ar inclina (bank) e gira com a velocidade
+  const turnAuthority = airborne ? 0.62 : Math.min(1, Math.abs(v.speed) / 14) * 0.5;
+  v.yaw += -turn * turnAuthority * clampedDt;
+  const targetRoll = airborne ? -turn * 0.78 : -turn * 0.08;
+  v.roll += (targetRoll - v.roll) * (1 - Math.exp(-4.5 * clampedDt));
+  // subida/descida: só decola com velocidade; SUBIR/DESCER do HUD + joystick
+  let targetVy = 0;
+  if (airborne) {
+    targetVy = climb * 17 + Math.max(0, throttle) * 2.2;
+    if (v.speed < 19) targetVy -= (19 - v.speed) * 0.85; // stall suave
+  } else if (climb > 0 && v.speed >= FIGHTER_TAKEOFF_SPEED) {
+    targetVy = 8.5;
+  }
+  v.vy += (targetVy - v.vy) * (1 - Math.exp(-3.6 * clampedDt));
+  let ny = v.y + v.vy * clampedDt;
+  if (ny >= MAX_FIGHTER_ALTITUDE) { ny = MAX_FIGHTER_ALTITUDE; v.vy = Math.min(0, v.vy); v.atAltitudeCeiling = true; }
+  else v.atAltitudeCeiling = ny >= MAX_FIGHTER_ALTITUDE - 0.6;
+  const hardLanding = !airborne && ny <= floorY && v.vy < -11;
+  if (ny <= floorY) {
+    ny = floorY;
+    if (v.vy < 0) v.vy = 0;
+    if (hardLanding) {
+      v.lastCollisionDamage = 90;
+      v.hp = Math.max(0, v.hp - 90);
+      v.damageFlashTimer = 0.4;
+      if (v.hp <= 0) v.destroyed = true;
+    }
+  }
+  const targetPitch = airborne ? -climb * 0.42 : (climb > 0 && v.speed >= FIGHTER_TAKEOFF_SPEED ? -0.2 : 0);
+  v.pitch += (targetPitch - v.pitch) * (1 - Math.exp(-3.8 * clampedDt));
+  v.vx = Math.sin(v.yaw) * v.speed;
+  v.vz = Math.cos(v.yaw) * v.speed;
+  const limit = WORLD_HALF_SIZE - 24;
+  let nx = Math.max(-limit, Math.min(limit, v.x + v.vx * clampedDt));
+  let nz = Math.max(-limit, Math.min(limit, v.z + v.vz * clampedDt));
+  // colisão com estruturas altas / hangares (não atravessa)
+  const bottom = ny + 0.25; const top = ny + 2.9; const radius = 3.1;
+  const speedBefore = Math.abs(v.speed);
+  let hit = false;
+  for (const w of colliders.walls) {
+    if (top <= w.minY || bottom >= w.maxY) continue;
+    const cx = Math.max(w.minX, Math.min(nx, w.maxX));
+    const cz = Math.max(w.minZ, Math.min(nz, w.maxZ));
+    const dx = nx - cx; const dz = nz - cz; const dSq = dx * dx + dz * dz;
+    if (dSq < radius * radius && dSq > 1e-6) {
+      const d = Math.sqrt(dSq); const push = radius - d;
+      nx += (dx / d) * push; nz += (dz / d) * push; hit = true;
+    }
+  }
+  for (const c of colliders.cylinders) {
+    if (top <= c.minY || bottom >= c.maxY) continue;
+    const dx = nx - c.x; const dz = nz - c.z;
+    const minDist = radius + c.radius; const dSq = dx * dx + dz * dz;
+    if (dSq < minDist * minDist && dSq > 1e-6) {
+      const d = Math.sqrt(dSq); const push = minDist - d;
+      nx += (dx / d) * push; nz += (dz / d) * push; hit = true;
+    }
+  }
+  if (hit) {
+    if (speedBefore > 13) {
+      const dmg = Math.round((speedBefore - 10) * 7);
+      v.lastCollisionDamage = dmg;
+      v.hp = Math.max(0, v.hp - dmg);
+      v.damageFlashTimer = 0.4;
+      if (v.hp <= 0) v.destroyed = true;
+    }
+    v.speed *= 0.42;
+  }
+  v.x = nx; v.z = nz; v.y = ny;
+  v.wheelSpin += (v.speed / 0.42) * clampedDt;
+}

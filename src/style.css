@@ -1358,9 +1358,9 @@ button { font-family: inherit; cursor: pointer; }
    direita, fogo grande translúcido, HP fino embaixo no centro. */
 .match-hud { font-family: "Segoe UI", Roboto, system-ui, sans-serif; }
 .hud-top-left { top: 0; left: 0; gap: 0; }
-/* v43: minimapa retangular na proporção da ilha inteira (975x800m),
+/* v43: minimapa retangular na proporção da ilha inteira (1145x800m),
    maior e legível, sem cortar costa/parque/plataforma. */
-.match-hud .minimap { width: min(27vw, 44vh); height: auto; aspect-ratio: 975 / 800;
+.match-hud .minimap { width: min(27vw, 44vh); height: auto; aspect-ratio: 1145 / 800;
   border-radius: 0; border: 1px solid rgba(255,255,255,.75); box-shadow: none; }
 .hud-side-icons { position: absolute; left: calc(min(27vw, 44vh) + 10px); top: 6px;
   display: flex; flex-direction: column; gap: 7px; }

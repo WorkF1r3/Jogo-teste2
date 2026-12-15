@@ -19,7 +19,7 @@ import {
   type MapBounds,
 } from './minimapLogic';
 import {
-  getTerrainHeight, getRoadRoundabouts, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS,
+  getTerrainHeight, getRoadRoundabouts, PARK_CENTER, PARK_LAYOUT, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
 } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
 // jogador abre a tela Online. Se o aparelho não suportar, o jogo offline
@@ -51,7 +51,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v48.0 · Estradas, Rotatórias e Velocidade Controlada';
+const VERSION = 'v49.0 · Base Aérea Águia do Sul + Caça Pilotável';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -3800,7 +3800,7 @@ function showMatchHud(): void {
       if (Math.hypot(dx, dy) > 7) drag.moved = true;
       if (drag.moved) {
         const r = bigCanvas.getBoundingClientRect();
-        const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+        const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
         bigMapCenter.x -= (dx / r.width) * viewW;
         bigMapCenter.z -= (dy / r.height) * viewH;
         drag.x = e.clientX; drag.y = e.clientY;
@@ -3813,7 +3813,7 @@ function showMatchHud(): void {
       drag = null;
       if (wasDrag) return;
       const r = bigCanvas.getBoundingClientRect();
-      const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+      const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
       const x = bigMapCenter.x + (((e.clientX - r.left) / r.width) - 0.5) * viewW;
       const z = bigMapCenter.z + (((e.clientY - r.top) / r.height) - 0.5) * viewH;
       mapMarker = { x: Math.round(x), z: Math.round(z) };
@@ -4010,10 +4010,10 @@ function showMatchHud(): void {
   window.onkeydown = (e) => {
     keys.add(e.code);
     if (e.code === 'Space') {
-      if (lastSnapshot?.driving?.kind === 'helicopter') match.setHeliVert(1);
+      if ((lastSnapshot?.driving?.kind === 'helicopter' || lastSnapshot?.driving?.kind === 'fighter')) match.setHeliVert(1);
       else { match.queueJump(); match.jumpFromPlane(); }
     }
-    if (e.code === 'KeyC' && lastSnapshot?.driving?.kind === 'helicopter') match.setHeliVert(-1);
+    if (e.code === 'KeyC' && (lastSnapshot?.driving?.kind === 'helicopter' || lastSnapshot?.driving?.kind === 'fighter')) match.setHeliVert(-1);
     if (e.code === 'KeyF') match.setFiring(true);
     if (e.code === 'KeyE') {
       if (lastSnapshot?.zombie?.nearStation) {
@@ -4235,18 +4235,20 @@ function updateMatchHud(s: MatchSnapshot): void {
   if (vehicleChip) {
     vehicleChip.style.display = s.driving ? 'block' : 'none';
     if (s.driving) {
-      vehicleChip.textContent = s.driving.kind === 'helicopter'
+      vehicleChip.textContent = s.driving.kind === 'fighter'
+        ? `✈️ ${s.driving.name} · ${s.driving.speedKmh} km/h · altitude ${s.driving.altitude ?? 0}m · canhão no botão de atirar · ❤️ ${s.driving.hp}/${s.driving.maxHp}`
+        : s.driving.kind === 'helicopter'
         ? `🚁 ${s.driving.name} · ${s.driving.speedKmh} km/h · altitude ${s.driving.altitude ?? 0}m · rotor ${s.driving.rotor ?? 0}% · ❤️ ${s.driving.hp}/${s.driving.maxHp}`
         : `${s.driving.kind === 'boat' ? '🚤' : s.driving.kind === 'moto' ? '🏍️' : '🚗'} ${s.driving.name} · ${s.driving.speedKmh} km/h · ❤️ ${s.driving.hp}/${s.driving.maxHp}`;
     }
   }
   const heliControls = hud.querySelector('[data-testid="heli-controls"]') as HTMLDivElement | null;
   if (heliControls) {
-    const flying = s.driving?.kind === 'helicopter';
+    const flying = s.driving?.kind === 'helicopter' || s.driving?.kind === 'fighter';
     heliControls.style.display = flying ? 'flex' : 'none';
     if (flying) {
       const alt = hud.querySelector('[data-testid="heli-alt"]');
-      if (alt) alt.textContent = `🚁 ${s.driving?.altitude ?? 0}m · rotor ${s.driving?.rotor ?? 0}%`;
+      if (alt) alt.textContent = s.driving?.kind === 'fighter' ? `✈️ ${s.driving?.altitude ?? 0}m · ${s.driving?.speedKmh ?? 0} km/h` : `🚁 ${s.driving?.altitude ?? 0}m · rotor ${s.driving?.rotor ?? 0}%`;
     }
   }
 
@@ -4538,12 +4540,52 @@ function drawParkTop(
   for (let i = 0; i < 5; i++) rect(-26 + i * 15, L.stallsZ, 9, 5, '#e8cf8a'); // barracas
 }
 
+/* v49: Base Aérea Águia do Sul de cima — pista, pátio, hangares amarelos,
+   torre e aviões; vermelho continua só tiro/dano. */
+function drawAirportTop(
+  octx: CanvasRenderingContext2D,
+  px: (x: number) => number, pz: (z: number) => number, scale: number,
+): void {
+  const cx = AIRPORT_CENTER.x; const cz = AIRPORT_CENTER.z; const L = AIRPORT_LAYOUT;
+  const rect = (lx: number, lz: number, w: number, d: number, fill: string): void => {
+    octx.fillStyle = fill;
+    octx.fillRect(px(cx + lx - w / 2), pz(cz + lz - d / 2),
+      Math.max(2, w * scale), Math.max(2, d * scale));
+  };
+  rect(12, 0, 190, 286, 'rgba(190,198,178,.42)'); // chão da base
+  rect(L.apron.x, 0, L.apron.width, L.apron.length, '#8b949a'); // pátio
+  rect(-8, 0, 15, 242, '#3a4148'); // taxiway
+  rect(L.runway.x, 0, L.runway.width, L.runway.length, '#2e3338'); // pista
+  octx.strokeStyle = '#f8fafc'; octx.lineWidth = Math.max(1.4, 1.1 * scale);
+  octx.setLineDash([Math.max(4, 7 * scale), Math.max(4, 7 * scale)]);
+  octx.beginPath(); octx.moveTo(px(cx + L.runway.x), pz(cz - 122));
+  octx.lineTo(px(cx + L.runway.x), pz(cz + 122)); octx.stroke(); octx.setLineDash([]);
+  for (const h of L.hangars) rect(h.x, h.z, h.w, h.d, '#e8cf8a'); // hangares enormes
+  for (const b of L.barracks) rect(b.x, b.z, 30, 15, '#dec27a');
+  octx.fillStyle = '#e8cf8a';
+  octx.beginPath(); octx.arc(px(cx + L.tower.x), pz(cz + L.tower.z), Math.max(3, 7 * scale), 0, Math.PI * 2); octx.fill();
+  for (let i = 0; i < 3; i++) {
+    octx.fillStyle = '#cfd6dc';
+    octx.beginPath(); octx.arc(px(cx + L.fuel.x), pz(cz + L.fuel.z + i * 13), Math.max(2, 5.2 * scale), 0, Math.PI * 2); octx.fill();
+  }
+  // silhuetas dos aviões parados + tanque
+  const plane = (lx: number, lz: number, len: number, wing: number): void => {
+    rect(lx, lz, len, Math.max(2.4, len * 0.16), '#e5e7eb');
+    rect(lx, lz, Math.max(2.4, len * 0.18), wing, '#d1d5db');
+  };
+  plane(8, -88, 34, 34); plane(18, 58, 17, 18); plane(2, 104, 17, 15);
+  rect(82, 24, 10, 5.5, '#5d6b4a'); rect(76, -24, 10, 5.5, '#5d6b4a');
+  octx.strokeStyle = 'rgba(63,74,58,.95)'; octx.lineWidth = Math.max(1.6, 1.4 * scale);
+  octx.strokeRect(px(cx + L.fence.minX), pz(cz + L.fence.minZ),
+    (L.fence.maxX - L.fence.minX) * scale, (L.fence.maxZ - L.fence.minZ) * scale);
+}
+
 function drawBigMap(s: MatchSnapshot): void {
   const canvas = app.querySelector('[data-testid="big-map-canvas"]') as HTMLCanvasElement | null;
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
   const W = canvas.width; const H = canvas.height;
-  const viewW = 975 / bigMapZoom; const viewH = 800 / bigMapZoom;
+  const viewW = 1145 / bigMapZoom; const viewH = 800 / bigMapZoom;
   const minX = bigMapCenter.x - viewW / 2; const maxX = bigMapCenter.x + viewW / 2;
   const minZ = bigMapCenter.z - viewH / 2; const maxZ = bigMapCenter.z + viewH / 2;
   const px = (x: number): number => ((x - minX) / (maxX - minX)) * W;
@@ -4629,6 +4671,7 @@ function drawBigMap(s: MatchSnapshot): void {
         octx.restore();
       }
       drawParkTop(octx, px, pz, scaleX);
+      drawAirportTop(octx, px, pz, scaleX);
       holder.cache = off; holder.key = cacheKey;
     }
     ctx.drawImage(holder.cache, 0, 0);
@@ -4788,6 +4831,7 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     octx.restore();
   }
   drawParkTop(octx, px, pz, fit.scale);
+  drawAirportTop(octx, px, pz, fit.scale);
   if (minimapBaseCache.size > 6) minimapBaseCache.clear();
   minimapBaseCache.set(key, off);
   return off;
@@ -4913,9 +4957,9 @@ function drawMinimap(s: MatchSnapshot): void {
   ctx.textAlign = 'center';
   for (const v of s.vehicles) {
     if (v.destroyed || !inside(v.x, v.z)) continue;
-    if (v.kind === 'helicopter' || v.kind === 'boat') {
+    if (v.kind === 'helicopter' || v.kind === 'fighter' || v.kind === 'boat') {
       ctx.font = '24px sans-serif';
-      ctx.fillText(v.kind === 'helicopter' ? '🚁' : '🚤', px(v.x), pz(v.z) + 8);
+      ctx.fillText(v.kind === 'fighter' ? '✈️' : v.kind === 'helicopter' ? '🚁' : '🚤', px(v.x), pz(v.z) + 8);
     } else {
       ctx.fillStyle = 'rgba(255,255,255,.85)';
       ctx.strokeStyle = 'rgba(0,0,0,.6)';

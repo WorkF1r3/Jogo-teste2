@@ -328,10 +328,10 @@ test('v46 seletor no formato do print: partida, editor e toque p/ trocar', () =>
 
 test('identidade v46: versionCode 51, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="53"/);
-  assert.match(manifest, /48\.0-estradas-rotatorias-velocidade/);
+  assert.match(manifest, /versionCode="54"/);
+  assert.match(manifest, /49\.0-base-aerea-aguia-do-sul-caca/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /48\.0\.0-estradas-rotatorias-velocidade/);
-  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
+  assert.match(read('package.json'), /49\.0\.0-base-aerea-aguia-do-sul-caca/);
+  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
 });

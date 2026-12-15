@@ -13,8 +13,8 @@ export interface BrMapDef {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
 export const BR_MAPS: BrMapDef[] = [
-  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'O mapa principal: vilas, Peak, porto, plataforma, Sentosa e o Parque Estrela do Sul na ponta leste. 50 jogadores.',
-    center: { x: 35, z: 80 }, zoneRadius: 490, bounds: { minX: -430, maxX: 545, minZ: -330, maxZ: 470 } },
+  { id: 'bermuda', icon: '🏝️', name: 'Ilha Bermuda', desc: 'O mapa principal: vilas, Peak, porto, plataforma, Sentosa, Parque Estrela do Sul na ponta leste e Base Aérea Águia do Sul na ponta oeste. 50 jogadores.',
+    center: { x: -25, z: 70 }, zoneRadius: 575, bounds: { minX: -600, maxX: 545, minZ: -330, maxZ: 470 } },
 ];
 export function brMapById(_id?: unknown): BrMapDef {
   void _id;

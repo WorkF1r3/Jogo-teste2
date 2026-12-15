@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "48.0.0-estradas-rotatorias-velocidade",
+  "version": "49.0.0-base-aerea-aguia-do-sul-caca",
   "type": "module",
   "scripts": {
     "dev": "vite",

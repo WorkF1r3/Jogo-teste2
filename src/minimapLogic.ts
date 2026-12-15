@@ -6,7 +6,7 @@ export interface MapBounds { minX: number; maxX: number; minZ: number; maxZ: num
 
 /** Limites oficiais da Ilha Bermuda (mesmos do Battle Royale). */
 export const BERMUDA_WHOLE_MAP_BOUNDS: MapBounds = {
-  minX: -430, maxX: 545, minZ: -330, maxZ: 470,
+  minX: -600, maxX: 545, minZ: -330, maxZ: 470,
 };
 
 /** Tiro inimigo marca bolinha vermelha até esta distância (m). */

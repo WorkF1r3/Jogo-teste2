@@ -4,6 +4,8 @@ import {
   BRIDGE_CONFIG,
   OIL_RIG_CENTER,
   PARK_CENTER,
+  AIRPORT_CENTER,
+  AIRPORT_LAYOUT,
   getTerrainMapId,
   RENAN_BRIDGES,
   ROAD_NODES,
@@ -193,6 +195,13 @@ export function buildEnvironmentProps(
     }
     // v30: dentro do parque não nasce árvore/pedra no meio dos brinquedos
     if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 8) {
+      return false;
+    }
+    // v49: nada nasce dentro da base aérea (pista/hangares/pátio livres)
+    if (x > AIRPORT_CENTER.x + AIRPORT_LAYOUT.fence.minX - 6
+      && x < AIRPORT_CENTER.x + AIRPORT_LAYOUT.fence.maxX + 6
+      && z > AIRPORT_CENTER.z + AIRPORT_LAYOUT.fence.minZ - 6
+      && z < AIRPORT_CENTER.z + AIRPORT_LAYOUT.fence.maxZ + 6) {
       return false;
     }
     for (const node of ROAD_NODES) {

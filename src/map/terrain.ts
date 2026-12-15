@@ -42,6 +42,28 @@ export const PARK_LAYOUT = {
   stallsZ: 70,
 } as const;
 
+/** v49: Base Aérea Águia do Sul — aeroporto militar GRANDE na nova ponta
+ *  oeste da ilha (expansão do mapa). Pista de 260 m, três hangares enormes,
+ *  torre, quartéis e cerca militar. Nome original, sem copiar base real. */
+export const AIRPORT_CENTER = { x: -492, z: -118, groundY: 5.6 } as const;
+export const AIRPORT_NAME = 'Base Aérea Águia do Sul';
+export const AIRPORT_LAYOUT = {
+  runway: { x: -36, z: 0, width: 34, length: 260 },
+  apron: { x: 14, z: 0, width: 54, length: 238 },
+  hangars: [
+    { x: 58, z: -76, w: 56, d: 44, h: 17 },
+    { x: 58, z: 0, w: 62, d: 48, h: 19 },
+    { x: 58, z: 76, w: 56, d: 44, h: 17 },
+  ],
+  tower: { x: 30, z: -104 },
+  barracks: [
+    { x: 76, z: -116 }, { x: 76, z: 116 }, { x: 42, z: 116 },
+  ],
+  fuel: { x: 82, z: -38 },
+  gate: { x: 96, z: 0 },
+  fence: { minX: -72, maxX: 96, minZ: -140, maxZ: 140 },
+} as const;
+
 /** v34: mapa único — Ilha Bermuda (com a expansão do parque). */
 export type TerrainMapId = 'bermuda';
 export function setTerrainMapId(_id: TerrainMapId): void { void _id; }
@@ -182,6 +204,10 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'parkBridgeNorth', x: 356, z: 124, padRadius: 7.0 },
   { id: 'parkBridgeSouth', x: 356, z: 278, padRadius: 7.0 },
   { id: 'parkNorth', x: 338, z: 314, padRadius: 6.6 },
+  // v49: acesso à Base Aérea Águia do Sul (nova ponta oeste)
+  { id: 'airportCauseway', x: -356, z: -92, padRadius: 7.0 },
+  { id: 'airportGate', x: -388, z: -118, padRadius: 7.4 },
+  { id: 'airportApron', x: -446, z: -118, padRadius: 7.0 },
 ];
 
 const NODE_LOOKUP = new Map<string, RoadNode>(ROAD_NODES.map((n) => [n.id, n]));
@@ -271,6 +297,11 @@ const BASE_ROADS: RoadSegment[] = [
   roadEdge('parkBridgeNorth', 'parkBridgeSouth', 4.8, true),
   roadEdge('parkBridgeSouth', 'parkNorth', 4.6),
   roadEdge('parkNorth', 'parkPlaza', 4.4),
+  // 10. v49: rodovia oeste até a base aérea grande (aterramento/ponte baixa)
+  roadEdge('nwCoast', 'airportCauseway', 4.8),
+  roadEdge('observatory', 'airportCauseway', 4.4),
+  roadEdge('airportCauseway', 'airportGate', 5.0),
+  roadEdge('airportGate', 'airportApron', 5.0),
 ];
 
 export let ROAD_SEGMENTS: RoadSegment[] = [...BASE_ROADS];
@@ -329,6 +360,13 @@ export const TERRAIN_PADS: FlatPad[] = [
   { x: 356, z: -24, radius: 26, blend: 26, height: 6.0 },
   { x: 160, z: -24, radius: 24, blend: 24, height: 6.5 },
   { x: -304, z: -64, radius: 22, blend: 24, height: 9.2 },
+  // 15. v49: platô enorme da base aérea + aterramento de acesso oeste.
+  // Círculos sobrepostos fazem a ponta oeste alongada norte-sul da pista.
+  { x: AIRPORT_CENTER.x, z: AIRPORT_CENTER.z, radius: 132, blend: 48, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
+  { x: AIRPORT_CENTER.x, z: AIRPORT_CENTER.z - 92, radius: 96, blend: 42, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
+  { x: AIRPORT_CENTER.x, z: AIRPORT_CENTER.z + 92, radius: 96, blend: 42, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
+  { x: -356, z: -92, radius: 58, blend: 34, height: 6.4, bermudaOnly: true },
+  { x: -404, z: -110, radius: 52, blend: 30, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
 ];
 
 export function configureTerrainSeed(seed: number): void {
@@ -857,6 +895,12 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
 export function getZoneInfo(x: number, z: number): { name: string; subtitle: string } {
   if (Math.abs(x - 356) <= 14 && z >= 104 && z <= 286) {
     return { name: 'PONTE DO PARQUE', subtitle: 'Saída Alternativa · Cabo Leste ↔ Parque Estrela do Sul' };
+  }
+  if (x >= AIRPORT_CENTER.x + AIRPORT_LAYOUT.fence.minX - 12
+    && x <= AIRPORT_CENTER.x + AIRPORT_LAYOUT.fence.maxX + 12
+    && z >= AIRPORT_CENTER.z + AIRPORT_LAYOUT.fence.minZ - 12
+    && z <= AIRPORT_CENTER.z + AIRPORT_LAYOUT.fence.maxZ + 12) {
+    return { name: 'BASE AÉREA ÁGUIA DO SUL', subtitle: 'Aeroporto Militar · Pista, Hangares Enormes e Torre' };
   }
   if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
     return { name: 'PARQUE ESTRELA DO SUL', subtitle: 'Roda-Gigante, Carrossel, Montanha-Russa e Bate-Bate' };

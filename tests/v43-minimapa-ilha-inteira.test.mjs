@@ -14,14 +14,14 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('limites do minimapa são os oficiais da ilha inteira', () => {
   assert.deepEqual(BERMUDA_WHOLE_MAP_BOUNDS, BR_MAPS[0].bounds);
-  assert.equal(BERMUDA_WHOLE_MAP_BOUNDS.maxX - BERMUDA_WHOLE_MAP_BOUNDS.minX, 975);
+  assert.equal(BERMUDA_WHOLE_MAP_BOUNDS.maxX - BERMUDA_WHOLE_MAP_BOUNDS.minX, 1145);
   assert.equal(BERMUDA_WHOLE_MAP_BOUNDS.maxZ - BERMUDA_WHOLE_MAP_BOUNDS.minZ, 800);
 });
 
 test('encaixe pega o mapa todo sem cortar nem deformar', () => {
   const fit = fitWholeMap(BERMUDA_WHOLE_MAP_BOUNDS, 720, 591);
   assert.ok(fit.width <= 720 && fit.height <= 591);
-  assert.ok(Math.abs(fit.width / fit.height - 975 / 800) < 0.01, 'sem deformar');
+  assert.ok(Math.abs(fit.width / fit.height - 1145 / 800) < 0.01, 'sem deformar');
   const corners = [
     [BERMUDA_WHOLE_MAP_BOUNDS.minX, BERMUDA_WHOLE_MAP_BOUNDS.minZ],
     [BERMUDA_WHOLE_MAP_BOUNDS.maxX, BERMUDA_WHOLE_MAP_BOUNDS.minZ],
@@ -62,7 +62,7 @@ test('código: imagem de cima em cache, zoom local no BR (v44)', () => {
   assert.match(main, /cone do ângulo de visão/);
   assert.match(main, /tiro inimigo \(até 150m\): bolinha vermelha/);
   assert.equal(MINIMAP_SHOT_RANGE_M, 150);
-  assert.match(read('src/style.css'), /aspect-ratio: 975 \/ 800/);
+  assert.match(read('src/style.css'), /aspect-ratio: 1145 \/ 800/);
 });
 
 test('mapa grande continua abrindo, marcando e com zoom', () => {
@@ -75,10 +75,10 @@ test('mapa grande continua abrindo, marcando e com zoom', () => {
 
 test('identidade v43: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="53"/);
-  assert.match(manifest, /android:versionName="48.0-estradas-rotatorias-velocidade"/);
+  assert.match(manifest, /android:versionCode="54"/);
+  assert.match(manifest, /android:versionName="49.0-base-aerea-aguia-do-sul-caca"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
-  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
+  assert.match(read('package.json'), /49.0.0-base-aerea-aguia-do-sul-caca/);
+  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
 });

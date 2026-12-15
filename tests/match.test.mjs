@@ -203,6 +203,9 @@ test('mira que gruda: erra com 0% e acerta com 100% no mesmo ângulo', () => {
 test('bots atiram no jogador e zona causa dano fora do círculo', () => {
   const { match } = makeMatch({ seed: 123 });
   landPlayer(match);
+  // v49: seed pousa na base aérea (hangar bloqueia a linha); teste é do
+  // tiro do bot, então põe os dois em campo aberto de Pochinok.
+  match.playerPos.set(205, Math.max(getTerrainHeight(205, 86), 0.15), 86);
   const shooter = match.bots.find((b) => b.team === 'enemy');
   for (const bot of match.bots) {
     bot.pos.set(match.playerPos.x + 420, 5, match.playerPos.z + 420);
@@ -215,6 +218,8 @@ test('bots atiram no jogador e zona causa dano fora do círculo', () => {
   shooter.zonePoint.copy(shooter.pos);
   match['botGainWeapon'](shooter);
   shooter.reaction = 0;
+  shooter.skill = 1;
+  match.shield = 0;
   const hpBefore = match.hp;
   run(match, 18);
   assert.ok(match.hp < hpBefore, `bot acertou o jogador (hp ${hpBefore} -> ${Math.round(match.hp)})`);

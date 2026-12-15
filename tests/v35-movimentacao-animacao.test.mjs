@@ -185,8 +185,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="53"/);
+  assert.match(manifest, /android:versionCode="54"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
-  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
+  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
+  assert.match(read('package.json'), /49.0.0-base-aerea-aguia-do-sul-caca/);
 });

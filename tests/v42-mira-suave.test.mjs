@@ -142,12 +142,12 @@ test('código: câmera sem perseguição, coalescidos e fireDrag ligados', () =>
 
 test('identidade v42: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="53"/);
-  assert.match(manifest, /android:versionName="48.0-estradas-rotatorias-velocidade"/);
+  assert.match(manifest, /android:versionCode="54"/);
+  assert.match(manifest, /android:versionName="49.0-base-aerea-aguia-do-sul-caca"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /48.0.0-estradas-rotatorias-velocidade/);
-  assert.match(read('src/main.ts'), /v48\.0 · Estradas, Rotatórias e Velocidade Controlada/);
+  assert.match(read('package.json'), /49.0.0-base-aerea-aguia-do-sul-caca/);
+  assert.match(read('src/main.ts'), /v49\.0 · Base Aérea Águia do Sul \+ Caça Pilotável/);
 });
 
 function placeEnemy(match, camera) {

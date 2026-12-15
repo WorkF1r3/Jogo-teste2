@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, getTerrainNormal } from '../terrain';
+import { buildFighterJetMesh } from './airportBuilder.ts';
 import type { ProceduralTextures } from '../textures';
 import type { VehicleDef, VehicleKind } from '../types';
 import type { VehicleState } from '../worldData';
@@ -533,6 +534,11 @@ export function buildVehicles(
       mainRotor = heliRes.mainRotor;
       tailRotor = heliRes.tailRotor;
 
+    } else if (v.kind === 'fighter') {
+      const jet = buildFighterJetMesh(v.color);
+      jet.scale.setScalar(1.12);
+      staticGroup.add(jet);
+      seats = [{ x: 0, y: 1.55, z: 3.2 }, { x: 0, y: 1.55, z: 3.2 }] as typeof seats;
     } else if (v.kind === 'boat') {
       const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 5.6), bodyMat);
       hull.position.y = 0.45; staticGroup.add(hull);
@@ -572,7 +578,7 @@ export function buildVehicles(
     }
 
     const shW =
-      v.kind === 'helicopter'
+      v.kind === 'fighter' ? 15 : v.kind === 'helicopter'
         ? 5.8
         : v.kind === 'truck'
           ? 3.6
@@ -582,7 +588,7 @@ export function buildVehicles(
               ? 2.2
               : 2.9;
     const shL =
-      v.kind === 'helicopter'
+      v.kind === 'fighter' ? 18 : v.kind === 'helicopter'
         ? 8.8
         : v.kind === 'truck'
           ? 7.3
@@ -653,7 +659,7 @@ export function buildVehicles(
 
     rig.group.position.set(state.x, state.y, state.z);
 
-    if (state.def.kind === 'helicopter') {
+    if (state.def.kind === 'helicopter' || state.def.kind === 'fighter') {
       rig.group.rotation.order = 'YXZ';
       rig.group.rotation.set(state.pitch, state.yaw, state.roll);
       if (rig.mainRotor) {
@@ -715,7 +721,7 @@ export function buildVehicles(
 
     if (destroyed) {
       // Slump chassis slightly onto popped tires / bent landing skids
-      rig.wreckPivot.position.y = rig.kind === 'helicopter' ? -0.14 : -0.12;
+      rig.wreckPivot.position.y = rig.kind === 'helicopter' || rig.kind === 'fighter' ? -0.14 : -0.12;
       rig.wreckPivot.rotation.set(0.035, 0, -0.075);
       if (rig.mainRotor) {
         rig.mainRotor.rotation.z = 0.14;

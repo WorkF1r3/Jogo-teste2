@@ -538,3 +538,18 @@ testes. Não testado no Ace 2 Pro.
   amansa no topo, freio forte, curva mansa em velocidade.
 - APK v48, versionCode 53, mesmo package/assinatura, 327 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v49 (Base Aérea Águia do Sul + caça pilotável)
+- Mapa aumentado na ponta oeste: aeroporto militar GRANDE original,
+  pista de 260 m, taxiway, pátio, 3 hangares enormes abertos com
+  avião decorativo dentro de cada um e loot garantido.
+- Aviões decorativos de vários tipos/tamanhos no pátio, 2 tanques de
+  guerra decorativos, torre com radar, quartéis, combustível, cerca
+  com portão/guarita/torres de guarda, estrada de acesso.
+- Caça furtivo original pilotável na pista: decola, voa pelo mapa,
+  inclina nas curvas, atira com o botão de atirar (canhão), pousa;
+  sair no ar = paraquedas. Helicóptero/jipe/caminhão/moto da base.
+- Minimapa/mapa grande/zona com a base nomeada; colisão completa;
+  LOD de detalhe p/ celular fraco.
+- APK v49, versionCode 54, mesmo package/assinatura, 334 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.
