@@ -222,7 +222,7 @@ test('motor: entra no Porto à noite com 3 aliados, barricadas, estações e 500
   assert.ok(s.zombie.barricades.every((b) => b.alive && b.hp === b.maxHp));
   assert.equal(s.zombie.stations.length, 3, 'três estações');
   assert.equal(match.ranked, false, 'Ranqueada não vale no modo zumbi');
-  assert.ok(s.slots[0]?.name.includes('P9') || s.slots[1], 'começa armado');
+  assert.ok(s.slots[2]?.name.includes('P9'), 'começa armado');
 });
 
 test('motor: onda 1 nasce com teto simultâneo, termina e abre pausa da onda 2', () => {

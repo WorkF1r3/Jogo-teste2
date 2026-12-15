@@ -195,7 +195,7 @@ test('CS online: convidados ocupam vagas, compram, andam, atiram e o round fecha
   assert.ok(enemy.csCoins < coinsBefore, 'cobrou do convidado');
   assert.equal(enemy.shield, 100, 'colete do convidado equipado');
   match.applyRemoteBuy(GUEST_ENEMY.id, 'sniper');
-  assert.equal(enemy.human.slots[0].id, 'pistola', 'sem moedas não compra');
+  assert.equal(enemy.human.slots[2].id, 'pistola', 'sem moedas não compra');
 
   // pronto dos dois convidados começa o round
   match.applyRemoteInput(GUEST_ENEMY.id, input({ seq: 1, actions: ['ready'] }));
@@ -342,7 +342,7 @@ test('zumbi online: humanos juntos compram, atiram, resgatam e a onda avança', 
   const station = { x: -156, z: 183 };
   guest.pos.set(station.x, guest.pos.y, station.z);
   match.applyRemoteBuy(GUEST_ENEMY.id, 'scope');
-  assert.ok(guest.human.slots[0].attachments.includes('scope'),
+  assert.ok(guest.human.slots[2].attachments.includes('scope'),
     'comprou acessório com pontos próprios');
   assert.equal(guest.human.zPoints, 0, 'cobrou os 500 pontos iniciais');
   // longe da estação não compra

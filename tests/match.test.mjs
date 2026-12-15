@@ -112,7 +112,7 @@ test('fluxo: preparação -> avião -> pulo -> paraquedas -> pouso, 50 jogadores
   assert.equal(match.aliveCount(), 50);
   // v34: jogador e bots caem com a Mini Uzi (20 + 100), loot por cima disso.
   assert.deepEqual(
-    { id: match.slots[0].id, ammo: match.slots[0].ammo, reserve: match.slots[0].reserve },
+    { id: match.slots[2].id, ammo: match.slots[2].ammo, reserve: match.slots[2].reserve },
     { id: 'mini-uzi', ammo: 20, reserve: 100 });
   assert.ok(match.bots.every((b) => b.weapon?.id === 'mini-uzi'),
     'bots também caem com a Mini Uzi');

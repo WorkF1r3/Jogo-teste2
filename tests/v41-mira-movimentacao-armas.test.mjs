@@ -113,25 +113,26 @@ test('recuo por arma com teto e recuperação; bloom sobe e desce', () => {
 test('troca rápida: saque curto segura o tiro e depois dispara segurando', () => {
   const { match } = makeMatch();
   match.slots = [
-    { id: 'mini-uzi', ammo: 20, reserve: 100, attachments: [] },
+    { id: 'rifle', ammo: 30, reserve: 90, attachments: [] },
+    { id: 'smg', ammo: 32, reserve: 64, attachments: [] },
     { id: 'pistola', ammo: 12, reserve: 48, attachments: [] },
   ];
   match.activeSlot = 0;
-  match.switchWeapon(1);
+  match.switchWeapon(2);
   let snap = match.snapshot();
-  assert.equal(snap.activeSlot, 1);
+  assert.equal(snap.activeSlot, 2);
   assert.equal(snap.drawing, true, 'saque em andamento aparece no HUD');
-  assert.equal(snap.slots[1].id, 'pistola');
-  assert.equal(snap.slots[1].auto, false, 'barrinha sabe mostrar SEMI');
+  assert.equal(snap.slots[2].id, 'pistola');
+  assert.equal(snap.slots[2].auto, false, 'barrinha sabe mostrar SEMI');
   match.setFiring(true);
   run(match, 0.05);
-  assert.equal(match.slots[1].ammo, 12, 'não atira no meio do saque');
+  assert.equal(match.slots[2].ammo, 12, 'não atira no meio do saque');
   run(match, 0.25);
-  assert.ok(match.slots[1].ammo < 12, 'segurando o botão, atira ao terminar o saque');
+  assert.ok(match.slots[2].ammo < 12, 'segurando o botão, atira ao terminar o saque');
   match.setFiring(false);
-  match.switchWeapon(2);
+  match.switchWeapon(3);
   snap = match.snapshot();
-  assert.equal(snap.activeSlot, 2, 'corpo a corpo entra na barrinha');
+  assert.equal(snap.activeSlot, 3, 'corpo a corpo separado dos 3 slots de arma');
   assert.ok(snap.aimSpread >= 0);
 });
 
@@ -153,14 +154,14 @@ test('partida: joystick no talo corre e snapshot avisa sprint/mira dinâmica', (
     'soltou o joystick, para sem deslizar longe');
 });
 
-test('barrinha formato print: AUTO, silhueta, reserva e infinito melee', () => {
+test('barrinha formato print: AUTO, silhueta, reserva e último slot pistola/Mini Uzi', () => {
   const main = read('src/main.ts');
   const css = read('src/style.css');
   assert.match(main, /data-testid="fire-mode"/);
   assert.match(main, /active\.auto \? 'AUTO' : 'SEMI'/);
   assert.match(main, /weaponSilhouette\(slot\.id\)/);
   assert.match(main, /slot-reserve">\$\{slot\.reserve\}/);
-  assert.match(main, /slot-reserve">∞/);
+  assert.match(main, /slot-reserve">\$\{slot\.reserve\}/);
   assert.match(main, /aimSpread \* 850/, 'crosshair abre com a dispersão real');
   assert.match(css, /\.weapon-slot\.stacked \.slot-reserve/);
   assert.match(css, /touch-action: none/);
@@ -168,10 +169,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e infinito melee', () => {
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="51"/);
-  assert.match(manifest, /android:versionName="46.0-lancador-corrida-seletor-armas"/);
+  assert.match(manifest, /android:versionCode="52"/);
+  assert.match(manifest, /android:versionName="47.0-duas-principais-pistola-mini-uzi"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
-  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
+  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
+  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
 });

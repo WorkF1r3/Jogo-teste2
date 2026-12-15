@@ -98,6 +98,69 @@ export function startingWeaponSlot(): { id: WeaponId; ammo: number; reserve: num
   };
 }
 
+/* ---------------- Slots de arma (v47) ----------------
+ * Dois slots principais (0 e 1) para AR/SMG e armas longas coerentes
+ * (rifle, XM8, MP5, MP40, SMG, escopeta e sniper) e um último slot
+ * secundário (2) só para pistola e Mini Uzi. O soco/corpo a corpo é
+ * separado do seletor, no índice 3, e não ocupa slot de arma. */
+export const PRIMARY_WEAPON_SLOTS = [0, 1] as const;
+export const SIDEARM_SLOT = 2;
+export const MELEE_SLOT = 3;
+export const WEAPON_SLOT_COUNT = 3;
+export type WeaponSlotCategory = 'primary' | 'sidearm';
+
+export function weaponSlotCategory(id: WeaponId): WeaponSlotCategory {
+  return id === 'pistola' || id === 'mini-uzi' ? 'sidearm' : 'primary';
+}
+export function isSidearmWeapon(id: WeaponId): boolean {
+  return weaponSlotCategory(id) === 'sidearm';
+}
+export function isPrimaryWeapon(id: WeaponId): boolean {
+  return weaponSlotCategory(id) === 'primary';
+}
+export function weaponFitsSlot(id: WeaponId, slotIndex: number): boolean {
+  return slotIndex === SIDEARM_SLOT
+    ? isSidearmWeapon(id)
+    : PRIMARY_WEAPON_SLOTS.includes(slotIndex as 0 | 1) && isPrimaryWeapon(id);
+}
+
+/**
+ * Onde uma arma pega/comprada entra:
+ * - pistola/Mini Uzi sempre no último slot (substitui a secundária);
+ * - arma principal no primeiro slot principal livre; se os dois
+ *   estiverem ocupados, substitui a principal ativa (ou o slot 0
+ *   quando o jogador está na secundária/corpo a corpo).
+ */
+export function weaponPickupTarget(
+  slots: ReadonlyArray<{ id: WeaponId } | null>,
+  id: WeaponId,
+  activeSlot: number,
+): number {
+  if (isSidearmWeapon(id)) return SIDEARM_SLOT;
+  const empty = PRIMARY_WEAPON_SLOTS.find((i) => !slots[i]);
+  if (empty !== undefined) return empty;
+  return activeSlot === 0 || activeSlot === 1 ? activeSlot : 0;
+}
+
+/** Normaliza qualquer lista antiga/curta para [principal, principal, secundária]. */
+export function normalizeWeaponSlots<T extends { id: WeaponId }>(
+  input: ReadonlyArray<T | null | undefined>,
+): Array<T | null> {
+  const out: Array<T | null> = [null, null, null];
+  const pending: T[] = [];
+  for (let i = 0; i < WEAPON_SLOT_COUNT; i++) {
+    const slot = input[i];
+    if (!slot) continue;
+    if (weaponFitsSlot(slot.id, i)) out[i] = slot;
+    else pending.push(slot);
+  }
+  for (const slot of pending) {
+    const target = weaponPickupTarget(out, slot.id, MELEE_SLOT);
+    if (!out[target]) out[target] = slot;
+  }
+  return out;
+}
+
 /** RNG determinístico (para loot/testes reproduzíveis). */
 export function makeRng(seed: number): () => number {
   let s = (seed ^ 0x9e3779b9) >>> 0;

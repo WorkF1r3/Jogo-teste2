@@ -158,9 +158,9 @@ test('cores grátis e base vestida continuam; FPS/draw calls sob controle', asyn
 
 test('versão v38 e identidade de instalação', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="51"/);
-  assert.match(manifest, /46.0-lancador-corrida-seletor-armas/);
+  assert.match(manifest, /versionCode="52"/);
+  assert.match(manifest, /47.0-duas-principais-pistola-mini-uzi/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('src/main.ts'), /v46\.0/);
+  assert.match(read('src/main.ts'), /v47\.0/);
 });

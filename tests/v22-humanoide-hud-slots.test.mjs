@@ -105,22 +105,24 @@ test('três slots em cima: primária, secundária e corpo a corpo trocam', () =>
   match.phase = 'ground';
   match.slots = [
     { id: 'rifle', ammo: 30, reserve: 60, attachments: [] },
+    { id: 'smg', ammo: 32, reserve: 64, attachments: [] },
     { id: 'pistola', ammo: 12, reserve: 24, attachments: [] },
   ];
   match.activeSlot = 0;
   match.switchWeapon(1);
   assert.equal(match.activeSlot, 1);
-  match.switchWeapon(2);
-  assert.equal(match.activeSlot, 2, 'corpo a corpo ativo');
-  assert.equal(match.snapshot().activeSlot, 2);
+  match.switchWeapon(3);
+  assert.equal(match.activeSlot, 3, 'corpo a corpo separado ativo');
+  assert.equal(match.snapshot().activeSlot, 3);
   // atirar no corpo a corpo = soco, sem consumir munição
   match.setFiring(true); match.setFiring(false);
   assert.equal(match.slots[0].ammo, 30);
-  assert.equal(match.slots[1].ammo, 12);
+  assert.equal(match.slots[1].ammo, 32);
+  assert.equal(match.slots[2].ammo, 12);
   match.switchWeapon(0);
   assert.equal(match.activeSlot, 0);
   // pegar arma com corpo a corpo ativo não cria slot fantasma
-  assert.equal(match.slots.length, 2);
+  assert.equal(match.slots.length, 3);
 });
 
 test('atirar arrastando pra cima sobe a mira pra capa e continua atirando', () => {

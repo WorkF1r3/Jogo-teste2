@@ -176,9 +176,9 @@ test('v46 pegar arma: slot, ativa, nome e munição mudam; toque troca', () => {
   const match = makeMatch({ seed: 463 });
   land(match);
   teleport(match, 40, 80);
-  assert.equal(match.snapshot().slots[0].id, 'mini-uzi');
-  assert.equal(match.snapshot().slots[0].name, 'Mini Uzi');
-  assert.equal(match.snapshot().activeSlot, 0);
+  assert.equal(match.snapshot().slots[2].id, 'mini-uzi');
+  assert.equal(match.snapshot().slots[2].name, 'Mini Uzi');
+  assert.equal(match.snapshot().activeSlot, 2);
 
   const putWeaponAtPlayer = (id) => {
     for (const item of match.loot) item.taken = true;
@@ -194,31 +194,31 @@ test('v46 pegar arma: slot, ativa, nome e munição mudam; toque troca', () => {
   putWeaponAtPlayer('xm8');
   match.pickup();
   let snap = match.snapshot();
-  assert.equal(snap.slots[0].id, 'mini-uzi', 'Mini Uzi continua no slot 1');
-  assert.equal(snap.slots[1].id, 'xm8', 'XM8 pegou o slot livre');
-  assert.equal(snap.slots[1].name, 'XM8');
-  assert.equal(snap.slots[1].ammo, 30);
-  assert.equal(snap.slots[1].reserve, 60);
-  assert.equal(snap.activeSlot, 1, 'arma pega vira a ativa (silhueta de cima muda)');
+  assert.equal(snap.slots[2].id, 'mini-uzi', 'Mini Uzi continua no último slot');
+  assert.equal(snap.slots[0].id, 'xm8', 'XM8 pegou a principal 1');
+  assert.equal(snap.slots[0].name, 'XM8');
+  assert.equal(snap.slots[0].ammo, 30);
+  assert.equal(snap.slots[0].reserve, 60);
+  assert.equal(snap.activeSlot, 0, 'arma pega vira a ativa (silhueta de cima muda)');
 
-  match.switchWeapon(0);
+  match.switchWeapon(2);
   snap = match.snapshot();
-  assert.equal(snap.activeSlot, 0, 'toque no slot troca p/ Mini Uzi');
+  assert.equal(snap.activeSlot, 2, 'toque no último slot troca p/ Mini Uzi');
   assert.equal(snap.slots[snap.activeSlot].name, 'Mini Uzi');
 
   putWeaponAtPlayer('pistola');
   match.pickup();
   snap = match.snapshot();
-  assert.equal(snap.slots[0].id, 'pistola', 'slots cheios: substitui a ativa');
-  assert.equal(snap.slots[0].name, 'Pistola P9');
-  assert.equal(snap.slots[0].ammo, 12);
-  assert.equal(snap.slots[0].reserve, 24);
-  assert.equal(snap.slots[1].id, 'xm8', 'outro slot não muda');
-  assert.equal(snap.activeSlot, 0);
+  assert.equal(snap.slots[2].id, 'pistola', 'pistola substitui Mini Uzi no último slot');
+  assert.equal(snap.slots[2].name, 'Pistola P9');
+  assert.equal(snap.slots[2].ammo, 12);
+  assert.equal(snap.slots[2].reserve, 24);
+  assert.equal(snap.slots[0].id, 'xm8', 'principal não muda');
+  assert.equal(snap.activeSlot, 2);
 
-  match.switchWeapon(2);
-  assert.equal(match.snapshot().activeSlot, 2, 'slot ∞/corpo a corpo selecionável');
-  match.switchWeapon(1);
+  match.switchWeapon(3);
+  assert.equal(match.snapshot().activeSlot, 3, 'corpo a corpo separado selecionável');
+  match.switchWeapon(0);
   assert.equal(match.snapshot().slots[match.snapshot().activeSlot].id, 'xm8');
 });
 
@@ -249,14 +249,14 @@ test('v46 online: protocolo, convidado pega arma, lançador e corrida automátic
     aimAssist: 70, actions: [], ...over,
   });
   send({ actions: ['pickup'] });
-  assert.equal(g1.human.slots[1]?.id, 'xm8');
-  assert.equal(g1.human.activeSlot, 1);
+  assert.equal(g1.human.slots[0]?.id, 'xm8');
+  assert.equal(g1.human.activeSlot, 0);
   const guest = makeMatch({ online: true, role: 'guest', selfId: G1.id, seed: 464 });
   guest.applyNetSnapshot(host.netSnapshotFor(G1.id, []));
   const guestSnap = guest.snapshot();
-  assert.equal(guestSnap.slots[1].id, 'xm8', 'espelho do convidado vê a XM8 no slot');
-  assert.equal(guestSnap.slots[1].name, 'XM8');
-  assert.equal(guestSnap.activeSlot, 1, 'silhueta ativa do convidado muda');
+  assert.equal(guestSnap.slots[0].id, 'xm8', 'espelho do convidado vê a XM8 no slot');
+  assert.equal(guestSnap.slots[0].name, 'XM8');
+  assert.equal(guestSnap.activeSlot, 0, 'silhueta ativa do convidado muda');
 
   // lançador do convidado: sobe/aponta, depois lança
   const pad = LAUNCH_PADS[0];
@@ -294,13 +294,12 @@ test('v46 seletor no formato do print: partida, editor e toque p/ trocar', () =>
   assert.match(main, /weaponSilhouette\(melee \? 'melee' : active\?\.id \?\? null\)/);
   assert.match(main, /weaponSilhouette\(slot\.id\)/);
   assert.match(main, /class="slot-reserve">\$\{slot\.reserve\}/);
-  assert.match(main, /class="slot-reserve">∞/);
-  assert.doesNotMatch(main, /weaponSilhouette\('melee'\)\}<span class="slot-reserve">∞/,
-    'slot corpo a corpo é só ∞, como no print');
+  assert.doesNotMatch(main, /class="slot-reserve">∞/,
+    'último slot é pistola/Mini Uzi, não corpo a corpo');
   for (const i of [0, 1, 2]) {
     assert.match(main, new RegExp(`bindPress\\('slot-${i}', \\(\\) => match\\.switchWeapon\\(${i}\\)\\)`));
   }
-  assert.match(main, /aria-label.*Toque para trocar/);
+  assert.match(main, /Toque para trocar/);
   // editor: mesmo seletor (20/100, rifle, 80, pistola 50, ∞), arrastável inteiro
   assert.match(main, /data-testid="hud-weapons-deco"/);
   assert.match(main, /<i>20<\/i><small>\/100<\/small>/);
@@ -329,10 +328,10 @@ test('v46 seletor no formato do print: partida, editor e toque p/ trocar', () =>
 
 test('identidade v46: versionCode 51, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="51"/);
-  assert.match(manifest, /46\.0-lancador-corrida-seletor-armas/);
+  assert.match(manifest, /versionCode="52"/);
+  assert.match(manifest, /47\.0-duas-principais-pistola-mini-uzi/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /46\.0\.0-lancador-corrida-seletor-armas/);
-  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
+  assert.match(read('package.json'), /47\.0\.0-duas-principais-pistola-mini-uzi/);
+  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
 });

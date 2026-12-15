@@ -51,7 +51,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v46.0 · Lançador, Corrida Auto e Seletor de Armas';
+const VERSION = 'v47.0 · Duas Principais e Pistola/Mini Uzi';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -1117,8 +1117,8 @@ function openHudEditor(): void {
       <span class="hud-stage-deco weapons-deco" data-testid="hud-weapons-deco" aria-hidden="true">
         <span class="weapon-selector-top"><b><i>20</i><small>/100</small></b><em class="weapon-selector-meta">AUTO<br>Rifle Tempestade</em><span class="weapon-selector-active">${weaponSilhouette('rifle')}</span><span class="weapon-selector-bar"><i style="width:67%"></i></span></span>
         <span class="weapon-selector-slot on">${weaponSilhouette('rifle')}<b>80</b><span class="weapon-selector-bar"><i style="width:67%"></i></span></span>
+        <span class="weapon-selector-slot">${weaponSilhouette('mp5')}<b>64</b><span class="weapon-selector-bar"><i style="width:100%"></i></span></span>
         <span class="weapon-selector-slot">${weaponSilhouette('pistola')}<b>50</b><span class="weapon-selector-bar"><i style="width:100%"></i></span></span>
-        <span class="weapon-selector-slot melee"><b>∞</b><span class="weapon-selector-bar"><i style="width:100%"></i></span></span>
       </span>
       <span class="hud-stage-deco items-deco"><span>Item</span><span>Item</span><span>🔒 Item</span><span>Item</span></span>
       <span class="hud-stage-deco hp-deco">HP 200/200</span>
@@ -3704,7 +3704,7 @@ function showMatchHud(): void {
       </div>
     </div>
 
-    <!-- HUD FF: três negocinhos de arma em cima (primária/secundária/corpo a corpo) -->
+    <!-- HUD: 2 armas principais AR/SMG + último slot pistola/Mini Uzi; soco é botão separado -->
     <div class="weapon-stack" data-testid="weapon-stack" aria-label="Selecionador de armas">
       <div class="ammo-box" data-testid="ammo-box">
         <b data-testid="ammo-text"><i data-testid="ammo-mag">20</i><small data-testid="ammo-reserve">/100</small></b>
@@ -3712,9 +3712,9 @@ function showMatchHud(): void {
         <span class="ammo-weapon" data-testid="ammo-weapon"></span>
         <span class="weapon-selector-bar" aria-hidden="true"><i data-testid="ammo-bar-fill"></i></span>
       </div>
-      <button class="weapon-slot stacked" data-testid="slot-0" aria-label="Arma primária"></button>
-      <button class="weapon-slot stacked" data-testid="slot-1" aria-label="Arma secundária"></button>
-      <button class="weapon-slot stacked melee" data-testid="slot-2" aria-label="Corpo a corpo"></button>
+      <button class="weapon-slot stacked" data-testid="slot-0" aria-label="Arma principal 1: AR ou SMG"></button>
+      <button class="weapon-slot stacked" data-testid="slot-1" aria-label="Arma principal 2: AR ou SMG"></button>
+      <button class="weapon-slot stacked sidearm" data-testid="slot-2" aria-label="Último slot: pistola ou Mini Uzi"></button>
     </div>
     <div class="weapon-bar item-bar">
       <button class="weapon-slot item" data-testid="grenade-btn" aria-label="Granada: segure para mirar o arco, solte para arremessar">💣<span data-testid="grenade-count">0</span><em>Item</em></button>
@@ -3910,9 +3910,9 @@ function showMatchHud(): void {
   hud.addEventListener('wheel', (e) => {
     if (!lastSnapshot || lastSnapshot.phase !== 'ground') return;
     const dir = e.deltaY > 0 ? 1 : -1;
-    for (let step = 1; step <= 3; step++) {
-      const idx = (lastSnapshot.activeSlot + dir * step + 6) % 3;
-      if (idx === 2 || lastSnapshot.slots[idx]) { match.switchWeapon(idx); break; }
+    for (let step = 1; step <= 4; step++) {
+      const idx = (lastSnapshot.activeSlot + dir * step + 8) % 4;
+      if (idx === 3 || lastSnapshot.slots[idx]) { match.switchWeapon(idx); break; }
     }
   }, { passive: true });
   const sprintBtn = app.querySelector('[data-testid="sprint-btn"]') as HTMLButtonElement;
@@ -4035,6 +4035,7 @@ function showMatchHud(): void {
     if (e.code === 'Digit1') match.switchWeapon(0);
     if (e.code === 'Digit2') match.switchWeapon(1);
     if (e.code === 'Digit3') match.switchWeapon(2);
+    if (e.code === 'Digit4') match.switchWeapon(3);
     applyKeys();
   };
   window.onkeyup = (e) => {
@@ -4141,9 +4142,9 @@ function updateMatchHud(s: MatchSnapshot): void {
   if (shieldFill) shieldFill.style.width = `${s.shield}%`;
 
   const active = s.slots[s.activeSlot];
-  const melee = s.activeSlot === 2;
+  const melee = s.activeSlot === 3;
   // Barrinha no formato do print: munição grande, AUTO/SEMI, silhueta
-  // da arma ativa; slots com silhueta + reserva; corpo a corpo com ∞.
+  // da arma ativa; 2 principais + pistola/Mini Uzi; soco separado.
   setText('ammo-mag', melee ? '∞' : active ? String(active.ammo) : '—');
   setText('ammo-reserve', melee ? '' : active ? `/${active.reserve}` : '');
   const ammoBar = hud.querySelector('[data-testid="ammo-bar-fill"]') as HTMLElement | null;
@@ -4172,7 +4173,7 @@ function updateMatchHud(s: MatchSnapshot): void {
       ? 'Corrida automática ligada — toque para parar'
       : 'Corrida automática — toque para correr';
   }
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const slotEl = hud.querySelector(`[data-testid="slot-${i}"]`) as HTMLButtonElement | null;
     if (!slotEl) continue;
     const slot = s.slots[i];
@@ -4183,16 +4184,10 @@ function updateMatchHud(s: MatchSnapshot): void {
     slotEl.classList.toggle('on', s.activeSlot === i && Boolean(slot));
     slotEl.classList.toggle('empty', !slot);
     slotEl.setAttribute('aria-pressed', String(s.activeSlot === i && Boolean(slot)));
+    const slotLabel = i === 2 ? 'Último slot, pistola ou Mini Uzi' : `Arma principal ${i + 1}, AR ou SMG`;
     slotEl.setAttribute('aria-label', slot
-      ? `${i === 0 ? 'Arma primária' : 'Arma secundária'}: ${slot.name}, ${slot.ammo} no pente, ${slot.reserve} de reserva. Toque para trocar`
-      : `${i === 0 ? 'Arma primária' : 'Arma secundária'} vazia`);
-  }
-  const meleeEl = hud.querySelector('[data-testid="slot-2"]') as HTMLButtonElement | null;
-  if (meleeEl) {
-    setHudHtml(meleeEl, `<span class="slot-reserve">∞</span><span class="weapon-selector-bar" aria-hidden="true"><i style="width:100%"></i></span>`);
-    meleeEl.classList.toggle('on', melee);
-    meleeEl.setAttribute('aria-pressed', String(melee));
-    meleeEl.setAttribute('aria-label', 'Corpo a corpo: soco, munição infinita. Toque para trocar');
+      ? `${slotLabel}: ${slot.name}, ${slot.ammo} no pente, ${slot.reserve} de reserva. Toque para trocar`
+      : `${slotLabel} vazio`);
   }
   const fireBtn = hud.querySelector('[data-testid="fire-btn"]') as HTMLButtonElement | null;
   if (fireBtn) {

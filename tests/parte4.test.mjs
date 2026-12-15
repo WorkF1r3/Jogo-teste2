@@ -100,7 +100,7 @@ test('Contra Squad: compra, round por eliminação, placar, respawn e equipament
   assert.equal(snap.gameMode, 'cs');
   assert.equal(snap.cs.phase, 'buy');
   assert.equal(snap.cs.coins, 800);
-  assert.equal(match.slots[0].id, 'pistola');
+  assert.equal(match.slots[2].id, 'pistola', 'pistola no último slot');
 
   assert.equal(match.csBuy('smg'), false, 'sem moedas para SMG no round 1');
   assert.equal(match.csBuy('vest'), true, 'comprou colete');
@@ -130,7 +130,7 @@ test('Contra Squad: compra, round por eliminação, placar, respawn e equipament
   assert.equal(match.slots[0].id, 'rifle');
   assert.deepEqual(match.slots[0].attachments.sort(), ['mag', 'scope4']);
   assert.equal(match.slots[0].ammo, 45, 'carregador estendido aplicado');
-  assert.equal(match.slots[1].id, 'pistola', 'pistola vira secundária');
+  assert.equal(match.slots[2].id, 'pistola', 'pistola continua no último slot');
 });
 
 test('Contra Squad: vitória 4 rounds, MVP, recompensas e missões salvas', () => {
@@ -172,7 +172,7 @@ test('Contra Squad: morte perde equipamento, derrota 0x4 e empate por tempo', ()
   run(match, 4);
   assert.equal(match.hp, 200, 'volta no round seguinte');
   assert.equal(match.shield, 0, 'morreu: perdeu o colete');
-  assert.equal(match.slots[0].id, 'pistola', 'morreu: volta de pistola');
+  assert.equal(match.slots[2].id, 'pistola', 'morreu: volta de pistola no último slot');
 
   for (let round = 0; round < 3; round++) {
     match.csReady();

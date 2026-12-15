@@ -48,11 +48,11 @@ test('lobby: arte da arena do repo atrás do personagem, com recorte cover', () 
 
 test('identidade atual v34 instala por cima da v33 preservando progresso', () => {
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="51"/);
-  assert.match(manifest, /android:versionName="46.0-lancador-corrida-seletor-armas"/);
+  assert.match(manifest, /android:versionCode="52"/);
+  assert.match(manifest, /android:versionName="47.0-duas-principais-pistola-mini-uzi"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(main, /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
-  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
+  assert.match(main, /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

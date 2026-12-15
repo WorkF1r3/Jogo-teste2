@@ -105,7 +105,7 @@ test('partida com id antigo terra: 50 jogadores na Bermuda, zona, loot e snapsho
     'capacete nv1/2/3 no loot');
   assert.ok(match.vehicles.length >= 12);
   assert.equal(match.wallItems, 1, 'parede de gel começa com 1');
-  assert.equal(match.slots[0].id, 'mini-uzi', 'cai com a Mini Uzi inicial');
+  assert.equal(match.slots[2].id, 'mini-uzi', 'cai com a Mini Uzi inicial');
   const snap = match.snapshot();
   assert.equal(snap.brMap.id, 'bermuda');
   assert.ok(snap.brMap.pois.some((p) => p.name === 'Clock Tower'));

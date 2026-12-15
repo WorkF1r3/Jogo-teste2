@@ -122,14 +122,15 @@ test('BR online: esquadrão de humanos + bots = 50, avião, pulo e pouso', () =>
   assert.ok(humans.every((b) => b.human.wallItems === 1), 'começam com 1 parede de gel');
   // v34: cai de Mini Uzi fraca — 20 no pente + 100 de reserva = 120
   for (const b of humans) {
-    assert.equal(b.human.slots[0].id, 'mini-uzi', 'convidado cai de Mini Uzi');
-    assert.equal(b.human.slots[0].ammo, 20, 'pente de 20');
-    assert.equal(b.human.slots[0].reserve, 100, 'reserva de 100');
-    assert.equal(b.human.slots[0].ammo + b.human.slots[0].reserve, 120, '120 no total');
-    assert.equal(b.human.slots[1], null, 'segundo slot livre p/ loot');
+    assert.equal(b.human.slots[2].id, 'mini-uzi', 'convidado cai de Mini Uzi');
+    assert.equal(b.human.slots[2].ammo, 20, 'pente de 20');
+    assert.equal(b.human.slots[2].reserve, 100, 'reserva de 100');
+    assert.equal(b.human.slots[2].ammo + b.human.slots[2].reserve, 120, '120 no total');
+    assert.equal(b.human.slots[0], null, 'principal 1 livre p/ AR/SMG');
+    assert.equal(b.human.slots[1], null, 'principal 2 livre p/ AR/SMG');
   }
-  assert.equal(match.slots[0].id, 'mini-uzi', 'anfitrião também cai de Mini Uzi');
-  assert.equal(match.slots[0].ammo + match.slots[0].reserve, 120);
+  assert.equal(match.slots[2].id, 'mini-uzi', 'anfitrião também cai de Mini Uzi');
+  assert.equal(match.slots[2].ammo + match.slots[2].reserve, 120);
   assert.equal(match.aliveCount(), 50);
   run(match, 26); // pré-jogo cabine -> avião
   assert.equal(match.phase, 'plane');
@@ -176,8 +177,9 @@ test('BR online: convidado pega loot, gel recarrega e espelho vê zona/loot', ()
   assert.ok(weaponLoot, 'há arma no loot');
   g1.pos.set(weaponLoot.pos.x, weaponLoot.pos.y, weaponLoot.pos.z);
   host.applyRemoteInput(G1.id, input({ seq: 10, actions: ['pickup'] }));
-  assert.equal(g1.human.slots[1]?.id, weaponLoot.weapon, 'arma do loot vai p/ slot livre');
-  assert.equal(g1.human.slots[0].id, 'mini-uzi', 'Mini Uzi inicial continua no slot 0');
+  const lootSlot = ['pistola', 'mini-uzi'].includes(weaponLoot.weapon) ? 2 : 0;
+  assert.equal(g1.human.slots[lootSlot]?.id, weaponLoot.weapon, 'arma do loot vai p/ slot da categoria');
+  if (lootSlot === 0) assert.equal(g1.human.slots[2].id, 'mini-uzi', 'Mini Uzi continua no último slot');
   assert.equal(weaponLoot.taken, true);
   // parede de gel recarrega sozinha para o convidado (v34: 50s, máx 4)
   assert.equal(WALL_RECHARGE_SECONDS, 50, 'recarga do gel é 50s');

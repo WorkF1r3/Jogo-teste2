@@ -142,20 +142,20 @@ test('Mini Uzi fraca inicial: 20 + 100 = 120, recarga consome reserva, loot cont
   const slot = startingWeaponSlot();
   assert.equal(slot.ammo + slot.reserve, 120);
   const match = makeMatch();
-  assert.equal(match.slots[0].id, 'mini-uzi');
-  assert.equal(match.slots[0].ammo, 20);
-  assert.equal(match.slots[0].reserve, 100);
+  assert.equal(match.slots[2].id, 'mini-uzi');
+  assert.equal(match.slots[2].ammo, 20);
+  assert.equal(match.slots[2].reserve, 100);
   assert.ok(match.bots.every((b) => b.weapon?.id === 'mini-uzi'), 'bots caem de Mini Uzi');
   assert.ok(match.loot.some((l) => l.kind === 'weapon'), 'loot de arma continua');
   const rng = makeRng(9);
   for (let i = 0; i < 200; i++) assert.notEqual(rollWeapon(rng), 'mini-uzi');
   // recarga consome a reserva (sem munição infinita)
   match.phase = 'ground';
-  match.slots[0].ammo = 5;
+  match.slots[2].ammo = 5;
   match.reload();
   for (let i = 0; i < 90; i++) match.update(1 / 30, match.time);
-  assert.equal(match.slots[0].ammo, 20);
-  assert.equal(match.slots[0].reserve, 85);
+  assert.equal(match.slots[2].ammo, 20);
+  assert.equal(match.slots[2].reserve, 85);
   // modelo e som próprios, poucas meshes
   const mesh = buildWeaponMesh(WEAPONS['mini-uzi']);
   let meshes = 0;
@@ -231,8 +231,8 @@ test('mapa grande: abrir, marcar ponto, zoom, equipe/rota/zona', () => {
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="51"/);
+  assert.match(manifest, /android:versionCode="52"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
-  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
+  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
+  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
 });

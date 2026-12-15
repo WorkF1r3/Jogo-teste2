@@ -499,3 +499,23 @@ testes. Não testado no Ace 2 Pro.
   silhueta/nome/munição mudam imediatamente; toque no slot troca.
 - APK v46, versionCode 51, mesmo package/assinatura, 312 testes.
   Não testado no Ace 2 Pro nem entre dois celulares reais.
+
+
+## Feito na v47 (duas principais e pistola/Mini Uzi)
+- Slots 1 e 2: armas principais AR/SMG (e categorias longas coerentes:
+  rifle, escopeta, sniper, XM8, MP5, MP40). Último slot: só pistola
+  ou Mini Uzi. Corpo a corpo/soco separado (botão próprio, tecla 4,
+  roda do mouse e ação online slot3), fora dos 3 slots de arma.
+- Spawn Battle Royale/explorar: Mini Uzi 20+100=120 no último slot,
+  principais livres. CS/zumbi: pistola no último slot. Treino: rifle
+  na principal 1, principal 2 livre, pistola no último slot.
+- Pickup/loja: principal entra na primeira principal livre; com as
+  duas cheias substitui a principal ativa (ou a principal 1 se o
+  jogador estiver na secundária/corpo a corpo) e a substituída cai
+  como loot. Pistola/Mini Uzi sempre substituem só o último slot.
+  Pegar/comprar a mesma arma não duplica: vira munição/recarga.
+- HUD/editor rotulam Principal 1/2 (AR ou SMG) e Último slot
+  (pistola ou Mini Uzi); seletor muda silhueta/nome/munição ao pegar
+  ou trocar. Online convidado/espelho usam os mesmos 3 slots + melee.
+- APK v47, versionCode 52, mesmo package/assinatura, 319 testes.
+  Não testado no Ace 2 Pro nem entre dois celulares reais.

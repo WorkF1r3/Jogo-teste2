@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "46.0.0-lancador-corrida-seletor-armas",
+  "version": "47.0.0-duas-principais-pistola-mini-uzi",
   "type": "module",
   "scripts": {
     "dev": "vite",

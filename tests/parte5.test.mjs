@@ -240,7 +240,7 @@ test('perfil: migração da Parte 4 sem perda + campos da Parte 5', () => {
 test('arma sem skin: id antigo não pinta a arma equipada nem muda o dano', () => {
   const neon = makeMatch({ weaponSkins: { pistola: 'neon' } });
   const snap = neon.getSnapshot();
-  assert.equal(snap.slots[0].skinName, 'Arma Original',
+  assert.equal(snap.slots[2].skinName, 'Arma Original',
     'skin neon antiga resolve para a arma original');
   // material do corpo da arma usa a cor original, não a da skin removida
   const colors = [];
@@ -253,8 +253,8 @@ test('arma sem skin: id antigo não pinta a arma equipada nem muda o dano', () =
   assert.ok(damageAtDistance(WEAPONS.rifle, 30) > 0);
   assert.equal(damageAtDistance(WEAPONS.rifle, 30), damageAtDistance(WEAPONS.rifle, 30));
   const padrao = makeMatch({});
-  assert.equal(padrao.getSnapshot().slots[0].skin, 'padrao');
-  assert.equal(padrao.getSnapshot().slots[0].skinName, 'Arma Original');
+  assert.equal(padrao.getSnapshot().slots[2].skin, 'padrao');
+  assert.equal(padrao.getSnapshot().slots[2].skinName, 'Arma Original');
   // bots também só usam a arma original, sem skin variada
   const botSkins = new Set(neon.match.bots.map((b) => b.weaponSkin));
   assert.deepEqual([...botSkins], ['padrao'], 'bots sem skin de arma');
@@ -410,7 +410,7 @@ test('regressão: Treino sem skin e Battle Royale com 50 jogadores de Mini Uzi',
   assert.equal(br.match.phase, 'prep');
   assert.equal(br.match.brMap.id, 'bermuda', 'BR sempre na Ilha Bermuda');
   assert.deepEqual(
-    { id: br.match.slots[0].id, ammo: br.match.slots[0].ammo, reserve: br.match.slots[0].reserve },
+    { id: br.match.slots[2].id, ammo: br.match.slots[2].ammo, reserve: br.match.slots[2].reserve },
     { id: 'mini-uzi', ammo: 20, reserve: 100 },
     'cai com a Mini Uzi e 120 munições');
   assert.ok(br.match.bots.every((b) => b.weapon?.id === 'mini-uzi'),

@@ -129,9 +129,9 @@ test('ADS: snapshot mostra luneta equipada; recarregar/trocar sai da mira', () =
   assert.match(snap.scopeLabel, /4x/);
   match.reload();
   assert.equal(match.scoped, false, 'recarregar sai da mira');
-  match.slots[1] = { id: 'pistola', ammo: 12, reserve: 999, attachments: [] };
+  match.slots[2] = { id: 'pistola', ammo: 12, reserve: 999, attachments: [] };
   match.toggleScope();
-  match.switchWeapon(1);
+  match.switchWeapon(2);
   assert.equal(match.scoped, false, 'trocar de arma sai da mira');
 });
 

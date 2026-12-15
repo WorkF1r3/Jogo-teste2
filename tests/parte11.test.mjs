@@ -268,9 +268,9 @@ test('simulação completa: perfil/HUD salvos -> partida -> trocar arma/soco -> 
   for (let i = 0; i < 1800 && match.phase !== 'ground'; i++) match.update(1 / 30, match.time);
   assert.equal(match.phase, 'ground');
   match.slots[0] = { id: 'rifle', ammo: 30, reserve: 90, attachments: [] };
-  match.slots[1] = { id: 'pistola', ammo: 12, reserve: 36, attachments: [] };
-  match.switchWeapon(1);
-  assert.equal(match.snapshot().activeSlot, 1);
+  match.slots[2] = { id: 'pistola', ammo: 12, reserve: 36, attachments: [] };
+  match.switchWeapon(2);
+  assert.equal(match.snapshot().activeSlot, 2);
   match.punch();
   assert.ok(match.punchLeft > 0);
   match.quit();

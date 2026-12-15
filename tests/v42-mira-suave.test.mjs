@@ -142,12 +142,12 @@ test('código: câmera sem perseguição, coalescidos e fireDrag ligados', () =>
 
 test('identidade v42: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="51"/);
-  assert.match(manifest, /android:versionName="46.0-lancador-corrida-seletor-armas"/);
+  assert.match(manifest, /android:versionCode="52"/);
+  assert.match(manifest, /android:versionName="47.0-duas-principais-pistola-mini-uzi"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /46.0.0-lancador-corrida-seletor-armas/);
-  assert.match(read('src/main.ts'), /v46\.0 · Lançador, Corrida Auto e Seletor de Armas/);
+  assert.match(read('package.json'), /47.0.0-duas-principais-pistola-mini-uzi/);
+  assert.match(read('src/main.ts'), /v47\.0 · Duas Principais e Pistola\/Mini Uzi/);
 });
 
 function placeEnemy(match, camera) {

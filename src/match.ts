@@ -38,6 +38,7 @@ import {
   damageAtDistance, helmetHeadshotReduction, helmetLevelOfKind, makeRng, resultPlacement, rollLootKind, rollWeapon,
   vestDamageReduction, vestLevelOfKind, vestShieldOfLevel,
   STARTING_WEAPON_ID, startingWeaponSlot,
+  MELEE_SLOT, SIDEARM_SLOT, normalizeWeaponSlots, weaponPickupTarget,
   type LootKind, type MatchResult, type Vec3Like, type WeaponDef, type WeaponId,
 } from './matchLogic.ts';
 import { botDifficultyForPoints } from './meta.ts';
@@ -434,8 +435,8 @@ export class Match {
   character: CharacterDef = characterById('nina');
   mainOutfitEquipped = true;
   coinsCollected = 0;
-  slots: Array<WeaponSlot | null> = [null, null];
-  activeSlot = 0;
+  slots: Array<WeaponSlot | null> = [null, null, null];
+  activeSlot = SIDEARM_SLOT;
   stance: Stance = 'stand';
 
   bots: Bot[] = [];
@@ -746,8 +747,8 @@ export class Match {
       this.plane.visible = false;
       this.cabin.group.visible = false;
       this.host.hero.group.visible = true;
-      this.slots = [startingWeaponSlot(), null];
-      this.activeSlot = 0;
+      this.slots = [null, null, startingWeaponSlot()];
+      this.activeSlot = SIDEARM_SLOT;
       this.refreshPlayerWeapon();
       this.playerPos.set(205, Math.max(this.host.supportHeight(205, 20, 86), 0.15), 86);
       this.yaw = Math.PI;
@@ -757,8 +758,8 @@ export class Match {
       this.banner('🧭 Explorar Bermuda', 'Sem inimigos e sem zona · veículos, helicóptero e parque livres');
     } else if (this.gameMode === 'br') {
       // Cai já com a Mini Uzi fraca: 20 no pente + 100 de reserva = 120.
-      this.slots = [startingWeaponSlot(), null];
-      this.activeSlot = 0;
+      this.slots = [null, null, startingWeaponSlot()];
+      this.activeSlot = SIDEARM_SLOT;
       this.refreshPlayerWeapon();
       this.spawnBots();
       this.seatCabinPassengers();
@@ -2237,13 +2238,14 @@ export class Match {
     this.emitSnapshot();
   }
 
-  /** Slots do HUD: 0 arma de cima, 1 arma de baixo, 2 corpo a corpo. */
+  /** Slots: 0/1 principais AR/SMG, 2 pistola/Mini Uzi, 3 corpo a corpo. */
   switchWeapon(index: number): void {
-    if (index < 0 || index > 2 || index === this.activeSlot) return;
-    if (index !== 2 && !this.slots[index]) return;
-    const draw = index === 2 ? 0.12 : WEAPONS[this.slots[index]!.id].drawTime;
+    this.slots = normalizeWeaponSlots(this.slots);
+    if (index < 0 || index > MELEE_SLOT || index === this.activeSlot) return;
+    if (index !== MELEE_SLOT && !this.slots[index]) return;
+    const draw = index === MELEE_SLOT ? 0.12 : WEAPONS[this.slots[index]!.id].drawTime;
     if (this.netRole === 'guest') {
-      this.pendingActions.push(index === 0 ? 'slot0' : index === 1 ? 'slot1' : 'slot2');
+      this.pendingActions.push(`slot${index}`);
       this.activeSlot = index; // espelho local imediato; host confirma
       this.scoped = false;
       this.reloadLeft = 0;
@@ -4389,17 +4391,23 @@ export class Match {
 
     const giveWeapon = (id: WeaponId): void => {
       const def = WEAPONS[id];
-      const empty = this.slots.findIndex((s) => s === null);
-      if (empty >= 0) {
-        this.slots[empty] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
-        this.activeSlot = empty;
-      } else {
-        const target = this.activeSlot <= 1 ? this.activeSlot : 0;
-        const old = this.slots[target];
-        if (old) this.addLoot('weapon', this.playerPos.x + 1, this.playerPos.z + 0.5, old.id);
-        this.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
-        this.activeSlot = target;
+      this.slots = normalizeWeaponSlots(this.slots);
+      const ownedIndex = this.slots.findIndex((sl) => sl?.id === id);
+      if (ownedIndex >= 0) {
+        const owned = this.slots[ownedIndex]!;
+        owned.ammo = Math.max(owned.ammo, def.magazine);
+        owned.reserve += def.magazine * 2;
+        this.activeSlot = ownedIndex;
+        this.refreshPlayerWeapon();
+        return;
       }
+      const target = weaponPickupTarget(this.slots, id, this.activeSlot);
+      const old = this.slots[target];
+      if (old && old.id !== id) {
+        this.addLoot('weapon', this.playerPos.x + 1, this.playerPos.z + 0.5, old.id);
+      }
+      this.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+      this.activeSlot = target;
       this.refreshPlayerWeapon();
     };
 
@@ -4669,10 +4677,10 @@ export class Match {
     const playerDied = !first && this.hp <= 0;
     if (first || playerDied) {
       this.slots = [
+        null, null,
         { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
-        null,
       ];
-      this.activeSlot = 0;
+      this.activeSlot = SIDEARM_SLOT;
       this.medkits = 0;
       this.grenades = 0;
       this.wallItems = WALL_START;
@@ -4759,6 +4767,7 @@ export class Match {
     }
     if (item.kind === 'weapon') {
       const wid = id as WeaponId;
+      this.slots = normalizeWeaponSlots(this.slots);
       const owned = this.slots.find((sl) => sl?.id === wid);
       if (owned) {
         owned.ammo = magazineCapacity(wid, owned.attachments);
@@ -4770,19 +4779,13 @@ export class Match {
       const fresh: WeaponSlot = {
         id: wid, ammo: WEAPONS[wid].magazine, reserve: 999, attachments: [],
       };
-      if (wid === 'pistola') {
-        this.slots[1] = fresh;
-        this.activeSlot = 1;
-      } else {
-        // primária nova no slot 0; pistola (se houver) vai para o slot 1
-        const pistol = this.slots.find((sl) => sl?.id === 'pistola');
-        this.slots[0] = fresh;
-        this.slots[1] = pistol && pistol !== fresh ? pistol : this.slots[1]?.id === 'pistola' ? this.slots[1] : null;
-        this.activeSlot = 0;
-      }
+      this.slots = normalizeWeaponSlots(this.slots);
+      const target = weaponPickupTarget(this.slots, wid, this.activeSlot);
+      this.slots[target] = fresh;
+      this.activeSlot = target;
       this.refreshPlayerWeapon();
     } else if (item.kind === 'attachment') {
-      const slot = this.slots[0] ?? this.slots[this.activeSlot];
+      const slot = this.slots[this.activeSlot] ?? this.slots[0] ?? this.slots[1] ?? this.slots[SIDEARM_SLOT];
       if (!slot) { this.toast('Compre uma arma antes do acessório.'); return false; }
       if (slot.attachments.includes(id as AttachmentId)) {
         this.toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
@@ -4972,6 +4975,7 @@ export class Match {
     this.wallItems = 3;
     this.slots = [
       { id: 'rifle', ammo: WEAPONS.rifle.magazine, reserve: 9999, attachments: [] },
+      null,
       { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 9999, attachments: [] },
     ];
     this.activeSlot = 0;
@@ -5077,11 +5081,16 @@ export class Match {
   /** Bancada do treino: troca a arma principal com munição infinita. */
   trainingGiveWeapon(id: WeaponId): void {
     if (this.gameMode !== 'training') return;
-    const keep = this.slots[0]?.attachments ?? [];
-    this.slots[0] = {
+    this.slots = normalizeWeaponSlots(this.slots);
+    const pickupTarget = weaponPickupTarget(this.slots, id, this.activeSlot);
+    // Bancada: principal troca a principal ativa; pistola/Mini Uzi vão ao último slot.
+    const target = pickupTarget !== SIDEARM_SLOT && this.activeSlot < SIDEARM_SLOT
+      ? this.activeSlot : pickupTarget;
+    const keep = this.slots[target]?.attachments ?? this.slots[0]?.attachments ?? [];
+    this.slots[target] = {
       id, ammo: magazineCapacity(id, keep), reserve: 9999, attachments: [...keep],
     };
-    this.activeSlot = 0;
+    this.activeSlot = target;
     this.reloadLeft = 0;
     this.refreshPlayerWeapon();
     this.host.sfx('click');
@@ -5272,10 +5281,10 @@ export class Match {
     this.grenades = 1;
     this.wallItems = 1;
     this.slots = [
+      null, null,
       { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
-      null,
     ];
-    this.activeSlot = 0;
+    this.activeSlot = SIDEARM_SLOT;
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.refreshPlayerWeapon();
@@ -5719,6 +5728,7 @@ export class Match {
     }
     if (item.kind === 'weapon') {
       const wid = id as WeaponId;
+      this.slots = normalizeWeaponSlots(this.slots);
       const owned = this.slots.find((sl) => sl?.id === wid);
       if (owned) {
         owned.ammo = magazineCapacity(wid, owned.attachments);
@@ -5730,19 +5740,16 @@ export class Match {
         id: wid, ammo: WEAPONS[wid].magazine,
         reserve: WEAPONS[wid].magazine * 6, attachments: [],
       };
-      if (wid === 'pistola' || !this.slots[1]) {
-        this.slots[1] = fresh;
-        this.activeSlot = 1;
-      } else {
-        this.slots[0] = fresh;
-        this.activeSlot = 0;
-      }
+      this.slots = normalizeWeaponSlots(this.slots);
+      const target = weaponPickupTarget(this.slots, wid, this.activeSlot);
+      this.slots[target] = fresh;
+      this.activeSlot = target;
       this.refreshPlayerWeapon();
       this.toast(`${item.icon} ${item.name} equipada!`);
       return true;
     }
     if (item.kind === 'attachment') {
-      const slot = this.slots[0] ?? this.slots[this.activeSlot];
+      const slot = this.slots[this.activeSlot] ?? this.slots[0] ?? this.slots[1] ?? this.slots[SIDEARM_SLOT];
       if (!slot) { this.toast('Compre uma arma antes do acessório.'); return false; }
       if (slot.attachments.includes(id as AttachmentId)) {
         this.toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
@@ -6184,6 +6191,7 @@ export class Match {
 
   /* ================= snapshot p/ HUD ================= */
   snapshot(): MatchSnapshot {
+    this.slots = normalizeWeaponSlots(this.slots);
     if (this.netRole === 'guest' && this.mirrorState) return this.mirrorSnapshot();
     const groundY = Math.max(getTerrainHeight(this.playerPos.x, this.playerPos.z), 0);
     const near = this.nearestLoot();
@@ -6378,7 +6386,7 @@ export class Match {
       connected: true,
       input: { ...EMPTY_REMOTE_INPUT, actions: [] },
       lastSeq: -1,
-      slots: [null, null], activeSlot: 0,
+      slots: [null, null, null], activeSlot: SIDEARM_SLOT,
       medkits: 0, grenades: 0, wallItems: 0,
       stance: 'stand', scoped: false, pitch: 0.22,
       vy: 0, grounded: true, jumpQueued: false,
@@ -6439,10 +6447,10 @@ export class Match {
       } else if (this.gameMode === 'zombies') {
         const human = bot.human;
         human.slots = [
+          null, null,
           { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
-          null,
         ];
-        human.activeSlot = 0;
+        human.activeSlot = SIDEARM_SLOT;
         human.medkits = 1;
         human.grenades = 1;
         human.wallItems = 1;
@@ -6455,8 +6463,8 @@ export class Match {
         // Convidado entra no esquadrão e cai com a Mini Uzi (20 + 100),
         // com 1 parede de gel (recarrega igual ao anfitrião).
         const human = bot.human;
-        human.slots = [startingWeaponSlot(), null];
-        human.activeSlot = 0;
+        human.slots = [null, null, startingWeaponSlot()];
+        human.activeSlot = SIDEARM_SLOT;
         human.medkits = 0;
         human.grenades = 0;
         human.wallItems = WALL_START;
@@ -6477,10 +6485,10 @@ export class Match {
     const died = !first && !bot.alive;
     if (first || died) {
       human.slots = [
+        null, null,
         { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
-        null,
       ];
-      human.activeSlot = 0;
+      human.activeSlot = SIDEARM_SLOT;
       human.medkits = 0;
       human.grenades = 0;
       human.wallItems = 0;
@@ -6568,13 +6576,15 @@ export class Match {
       }
       case 'slot0':
       case 'slot1':
-      case 'slot2': {
-        const idx = action === 'slot0' ? 0 : action === 'slot1' ? 1 : 2;
-        if ((idx === 2 || human.slots[idx]) && idx !== human.activeSlot) {
+      case 'slot2':
+      case 'slot3': {
+        const idx = Number(action.slice(4));
+        human.slots = normalizeWeaponSlots(human.slots);
+        if ((idx === MELEE_SLOT || human.slots[idx]) && idx !== human.activeSlot) {
           human.activeSlot = idx;
           human.scoped = false;
           human.reloadLeft = 0;
-          human.drawLeft = idx === 2 ? 0.12 : WEAPONS[human.slots[idx]!.id].drawTime;
+          human.drawLeft = idx === MELEE_SLOT ? 0.12 : WEAPONS[human.slots[idx]!.id].drawTime;
           human.bloom = 0;
           this.syncHumanWeapon(bot);
         }
@@ -6745,17 +6755,22 @@ export class Match {
     const toast = (text: string): void => this.netEventTo(human, { type: 'toast', text });
     const giveWeapon = (id: WeaponId): void => {
       const def = WEAPONS[id];
-      const empty = human.slots.findIndex((sl) => sl === null);
-      if (empty >= 0) {
-        human.slots[empty] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
-        human.activeSlot = empty;
-      } else {
-        const target = human.activeSlot <= 1 ? human.activeSlot : 0;
-        const old = human.slots[target];
-        if (old) this.addLoot('weapon', bot.pos.x + 1, bot.pos.z + 0.5, old.id);
-        human.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
-        human.activeSlot = target;
+      human.slots = normalizeWeaponSlots(human.slots);
+      const ownedIndex = human.slots.findIndex((sl) => sl?.id === id);
+      if (ownedIndex >= 0) {
+        const owned = human.slots[ownedIndex]!;
+        owned.ammo = Math.max(owned.ammo, def.magazine);
+        owned.reserve += def.magazine * 2;
+        human.activeSlot = ownedIndex;
+        human.scoped = false;
+        this.syncHumanWeapon(bot);
+        return;
       }
+      const target = weaponPickupTarget(human.slots, id, human.activeSlot);
+      const old = human.slots[target];
+      if (old && old.id !== id) this.addLoot('weapon', bot.pos.x + 1, bot.pos.z + 0.5, old.id);
+      human.slots[target] = { id, ammo: def.magazine, reserve: def.magazine * 2, attachments: [] };
+      human.activeSlot = target;
       human.scoped = false;
       this.syncHumanWeapon(bot);
     };
@@ -6997,6 +7012,7 @@ export class Match {
     }
     if (item.kind === 'weapon') {
       const wid = id as WeaponId;
+      human.slots = normalizeWeaponSlots(human.slots);
       const owned = human.slots.find((sl) => sl?.id === wid);
       if (owned) {
         owned.ammo = magazineCapacity(wid, owned.attachments);
@@ -7007,18 +7023,13 @@ export class Match {
       const fresh: WeaponSlot = {
         id: wid, ammo: WEAPONS[wid].magazine, reserve: 999, attachments: [],
       };
-      if (wid === 'pistola') {
-        human.slots[1] = fresh;
-        human.activeSlot = 1;
-      } else {
-        const pistol = human.slots.find((sl) => sl?.id === 'pistola');
-        human.slots[0] = fresh;
-        human.slots[1] = pistol && pistol !== fresh ? pistol : null;
-        human.activeSlot = 0;
-      }
+      human.slots = normalizeWeaponSlots(human.slots);
+      const target = weaponPickupTarget(human.slots, wid, human.activeSlot);
+      human.slots[target] = fresh;
+      human.activeSlot = target;
       this.syncHumanWeapon(bot);
     } else if (item.kind === 'attachment') {
-      const slot = human.slots[0] ?? human.slots[human.activeSlot];
+      const slot = human.slots[human.activeSlot] ?? human.slots[0] ?? human.slots[1] ?? human.slots[SIDEARM_SLOT];
       if (!slot) { toast('Compre uma arma antes do acessório.'); return; }
       if (slot.attachments.includes(id as AttachmentId)) {
         toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
@@ -7098,6 +7109,7 @@ export class Match {
     }
     if (item.kind === 'weapon') {
       const wid = id as WeaponId;
+      human.slots = normalizeWeaponSlots(human.slots);
       const owned = human.slots.find((sl) => sl?.id === wid);
       if (owned) {
         owned.ammo = magazineCapacity(wid, owned.attachments);
@@ -7109,19 +7121,16 @@ export class Match {
         id: wid, ammo: WEAPONS[wid].magazine,
         reserve: WEAPONS[wid].magazine * 6, attachments: [],
       };
-      if (wid === 'pistola' || !human.slots[1]) {
-        human.slots[1] = fresh;
-        human.activeSlot = 1;
-      } else {
-        human.slots[0] = fresh;
-        human.activeSlot = 0;
-      }
+      human.slots = normalizeWeaponSlots(human.slots);
+      const target = weaponPickupTarget(human.slots, wid, human.activeSlot);
+      human.slots[target] = fresh;
+      human.activeSlot = target;
       this.syncHumanWeapon(bot);
       toast(`${item.icon} ${item.name} equipada!`);
       return true;
     }
     if (item.kind === 'attachment') {
-      const slot = human.slots[0] ?? human.slots[human.activeSlot];
+      const slot = human.slots[human.activeSlot] ?? human.slots[0] ?? human.slots[1] ?? human.slots[SIDEARM_SLOT];
       if (!slot) { toast('Compre uma arma antes do acessório.'); return false; }
       if (slot.attachments.includes(id as AttachmentId)) {
         toast(`${item.name} já está na sua ${WEAPONS[slot.id].name}.`);
@@ -7865,6 +7874,7 @@ export class Match {
 
   private netPersonalFor(bot: Bot): Record<string, unknown> {
     const human = bot.human!;
+    human.slots = normalizeWeaponSlots(human.slots);
     const ability = human.character.activeAbility;
     const revealed = human.pulseLeft > 0 && ability
       ? this.bots
@@ -8044,7 +8054,8 @@ export class Match {
       // 1 parede de gel.
       this.phase = 'prep';
       this.mirrorBrPhase = 'prep';
-      this.slots = [startingWeaponSlot(), null];
+      this.slots = [null, null, startingWeaponSlot()];
+      this.activeSlot = SIDEARM_SLOT;
       this.medkits = 0;
       this.grenades = 0;
       this.wallItems = WALL_START;
@@ -8052,18 +8063,20 @@ export class Match {
     } else if (this.gameMode === 'cs') {
       this.phase = 'ground';
       this.slots = [
+        null, null,
         { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 999, attachments: [] },
-        null,
       ];
+      this.activeSlot = SIDEARM_SLOT;
       this.playerPos.copy(this.csSpawnPos('us', 1));
       this.facing = csFacingYaw(this.csMap, 'us');
       this.yaw = this.facing - Math.PI;
     } else {
       this.phase = 'ground';
       this.slots = [
+        null, null,
         { id: 'pistola', ammo: WEAPONS.pistola.magazine, reserve: 120, attachments: [] },
-        null,
       ];
+      this.activeSlot = SIDEARM_SLOT;
       this.medkits = 1;
       this.grenades = 1;
       this.wallItems = 1;
@@ -8072,7 +8085,6 @@ export class Match {
       this.yaw = Math.PI / 2;
     }
     this.pitch = 0.22;
-    this.activeSlot = 0;
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.refreshPlayerWeapon();
@@ -8196,7 +8208,7 @@ export class Match {
     this.playerDowned = Boolean(self.downed);
     this.playerDownTimer = Number(self.downTimer ?? 0);
     const slotsRaw = Array.isArray(self.slots) ? self.slots : [];
-    const newSlots: Array<WeaponSlot | null> = [0, 1].map((i) => {
+    const parsedSlots: Array<WeaponSlot | null> = [0, 1, 2].map((i) => {
       const raw = slotsRaw[i] as Record<string, unknown> | null;
       if (!raw || typeof raw.id !== 'string' || !(raw.id in WEAPONS)) return null;
       return {
@@ -8207,12 +8219,17 @@ export class Match {
           ? (raw.attachments as AttachmentId[]) : [],
       };
     });
+    const newSlots = normalizeWeaponSlots(parsedSlots);
     const slotKey = JSON.stringify(newSlots.map((s) => s?.id ?? null))
       + String(self.activeSlot);
     const prevKey = JSON.stringify(this.slots.map((s) => s?.id ?? null))
       + String(this.activeSlot);
     this.slots = newSlots;
-    this.activeSlot = Number(self.activeSlot ?? 0);
+    this.activeSlot = Math.max(0, Math.min(MELEE_SLOT, Number(self.activeSlot ?? SIDEARM_SLOT)));
+    if (this.activeSlot !== MELEE_SLOT && !this.slots[this.activeSlot]) {
+      const first = this.slots.findIndex((sl) => sl !== null);
+      this.activeSlot = first >= 0 ? first : MELEE_SLOT;
+    }
     if (slotKey !== prevKey) this.refreshPlayerWeapon();
     // paredes de gelo espelhadas
     const wallSeen = new Set<number>();
@@ -8720,6 +8737,7 @@ export class Match {
   }
 
   private mirrorSnapshot(): MatchSnapshot {
+    this.slots = normalizeWeaponSlots(this.slots);
     const snap = this.mirrorState!;
     const self = snap.self;
     const ability = this.character.activeAbility;
