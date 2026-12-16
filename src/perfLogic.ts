@@ -176,6 +176,8 @@ export function readDeviceSignals(): DeviceSignals {
     const gl = canvas.getContext('webgl') as WebGLRenderingContext | null;
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     if (gl && ext) gpu = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '');
+    // v53: solta o contexto de sondagem (contexto WebGL é recurso escasso)
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { /* sem GPU legível: decide pelos outros sinais */ }
   return {
     cores: nav.hardwareConcurrency,

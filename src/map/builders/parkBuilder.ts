@@ -275,13 +275,38 @@ export function buildAmusementPark(): ParkVisuals {
     foam.position.set(Math.cos(a) * 7.6, 0.42, Math.sin(a) * 7.6);
     fountainJets.add(foam);
   }
-  // caminho principal entrada -> praça -> roda-gigante e ramais
+  // v54: piso do parque refeito organizado — o asfalto da rua para no
+  // portão (fora da cerca) e dentro só existe caminho do parque: eixo
+  // entrada -> praça, ramais alinhados a cada brinquedo e caminho do
+  // portal norte (Ponte do Parque) descendo até a praça em L.
   const pathMat = std(PALETTE.path, 0.92, 0); // concreto fosco (balde matte)
-  box(statik, 96, 0.1, 7, pathMat, -48, 0.06, 0);
-  box(statik, 60, 0.1, 6, pathMat, 24, 0.06, -20, Math.atan2(40, 62));
-  box(statik, 52, 0.1, 6, pathMat, -28, 0.06, 24, -Math.atan2(44, 24));
-  box(statik, 56, 0.1, 6, pathMat, 18, 0.06, 26, Math.atan2(44, 68));
-  box(statik, 70, 0.1, 6, pathMat, 6, 0.06, 66);
+  const pathEdge = std(0x9a8a6d, 0.9, 0);
+  const pathBetween = (x1: number, z1: number, x2: number, z2: number, w = 6): void => {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const rot = -Math.atan2(z2 - z1, x2 - x1);
+    box(statik, len, 0.1, w, pathMat, (x1 + x2) / 2, 0.06, (z1 + z2) / 2, rot);
+    const px = -(z2 - z1) / len; const pz = (x2 - x1) / len;
+    for (const side of [-1, 1]) {
+      box(detail, len, 0.16, 0.45, pathEdge,
+        (x1 + x2) / 2 + px * side * (w / 2 + 0.2), 0.1,
+        (z1 + z2) / 2 + pz * side * (w / 2 + 0.2), rot);
+    }
+  };
+  // eixo principal e ramais (praça = PARK_LAYOUT.plaza)
+  pathBetween(-96, 0, PARK_LAYOUT.plaza.x + 26, 0, 7.5);
+  pathBetween(PARK_LAYOUT.plaza.x + 14, -10, PARK_LAYOUT.ferris.x - 16, PARK_LAYOUT.ferris.z, 6);
+  pathBetween(PARK_LAYOUT.plaza.x - 12, 14, PARK_LAYOUT.carousel.x + 8, PARK_LAYOUT.carousel.z - 8, 6);
+  pathBetween(PARK_LAYOUT.plaza.x + 16, 12, PARK_LAYOUT.bumper.x - 18, PARK_LAYOUT.bumper.z, 6);
+  pathBetween(PARK_LAYOUT.plaza.x, 24, 4, PARK_LAYOUT.stallsZ - 12, 6);
+  pathBetween(-30, -18, PARK_LAYOUT.coaster.x - 34, PARK_LAYOUT.coaster.z + 14, 5.5);
+  pathBetween(-44, -14, PARK_LAYOUT.pirateShip.x + 8, PARK_LAYOUT.pirateShip.z + 6, 5.5);
+  pathBetween(30, 6, PARK_LAYOUT.dropTower.x - 8, PARK_LAYOUT.dropTower.z, 5.5);
+  // portal norte -> praça (L alinhado, sem diagonal cortando a grama)
+  pathBetween(-52, -82, -52, -26, 6.5);
+  pathBetween(-52, -26, PARK_LAYOUT.plaza.x - 24, -26, 6);
+  pathBetween(PARK_LAYOUT.plaza.x - 24, -26, PARK_LAYOUT.plaza.x - 24, -8, 6);
+  // calçada das barracas alinhada à fileira
+  pathBetween(-34, PARK_LAYOUT.stallsZ - 11, 42, PARK_LAYOUT.stallsZ - 11, 5);
   // anéis coloridos da praça
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
@@ -326,8 +351,6 @@ export function buildAmusementPark(): ParkVisuals {
     box(detail, 0.28, 0.06, 20, glow(i % 2 ? PALETTE.blue : PALETTE.yellow, 0.6),
       PARK_LAYOUT.bumper.x - 14 + i * 3.5, 0.71, PARK_LAYOUT.bumper.z);
   }
-  // calçada das barracas
-  box(statik, 78, 0.12, 9, std(0xcbbfa5, 0.9, 0), 4, 0.08, PARK_LAYOUT.stallsZ - 7.5);
 
   /* ---------- cerca do parque (com entrada a oeste) ---------- */
   const fenceMat = std(0xf1f5f9, 0.5, 0.3);

@@ -36,7 +36,7 @@ export type { CharacterId, MatchStats, PassState };
 export { CHARACTERS, MISSIONS, PASS_REWARDS, PASS_LEVEL_XP, characterById, ensurePassPeriods, migrateCharacterId, missionClaimId, passLevel } from './progression.ts';
 import {
   LEAGUES, applyRankedDelta, applyToClan, claimClanMission, clanChatMessages, clanLevel,
-  clanMembers, createClanState, emptyRankedState, ensureClanWeek, ensureSeason,
+  clanMembers, createClanState, emptyRankedState, ensureClanWeek, ensureSeason, sanitizeClanName,
   joinPresetClan, leagueForPoints, rankedDeltaBR, rankedDeltaCS,
   seasonDaysLeft, seasonEndsAt,
   type ClanState, type RankedApplyResult, type RankedState,
@@ -152,22 +152,39 @@ const SETTINGS_KEY = 'ilha_bermuda_settings_v2';
 const TERMS_KEY = 'ilha_bermuda_terms_v2';
 
 function readJson<T>(key: string): Partial<T> | null {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Partial<T>) : null;
-  } catch {
-    return null;
+  // v53: se o save principal estiver corrompido (app morto no meio da
+  // escrita), tenta o backup em vez de zerar o progresso em silêncio.
+  for (const k of [key, `${key}_backup`]) {
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<T>;
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch { /* tenta o backup */ }
   }
+  return null;
 }
 function writeJson(key: string, value: unknown): void {
   try {
+    // guarda a versão anterior válida como backup antes de sobrescrever
+    const prev = localStorage.getItem(key);
+    if (prev) {
+      try { JSON.parse(prev); localStorage.setItem(`${key}_backup`, prev); }
+      catch { /* anterior já estava quebrado: não vira backup */ }
+    }
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    /* armazenamento indisponível: segue sem salvar */
+    // sem espaço: solta o backup e tenta gravar o principal uma vez
+    try {
+      localStorage.removeItem(`${key}_backup`);
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* armazenamento indisponível: segue sem salvar */ }
   }
 }
+// v53: inteiro sempre (jacket 2.5 de save quebrado quebrava o lobby)
 const clamp = (v: unknown, min: number, max: number, fb: number): number =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fb;
+  typeof v === 'number' && Number.isFinite(v)
+    ? Math.floor(Math.min(max, Math.max(min, v))) : fb;
 
 export function sanitizeNickname(raw: string): string {
   const clean = raw.replace(/[^\p{L}\p{N}_ .-]/gu, '').trim().slice(0, 16);
@@ -275,7 +292,7 @@ function sanitizeClan(raw: unknown): ClanState | null {
   }
   const clan: ClanState = {
     clanId: typeof r.clanId === 'string' ? r.clanId : 'proprio',
-    name: r.name.slice(0, 24),
+    name: sanitizeClanName(r.name), // v53: sem HTML
     tag: r.tag.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'CLA',
     icon: typeof r.icon === 'string' ? r.icon : '🛡️',
     xp: clamp(r.xp, 0, 9_999_999, 0),

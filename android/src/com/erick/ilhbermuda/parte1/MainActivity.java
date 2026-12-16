@@ -70,6 +70,9 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
+        // v53: assets locais nunca vêm do cache velho (senão, ao atualizar
+        // o APK, o index antigo pede um JS que não existe mais e não abre)
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         // Online WebRTC (data channel) a partir da origem local https.
@@ -78,14 +81,10 @@ public class MainActivity extends Activity {
         view.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
-                // PermissionRequest existe desde a API 21.
-                // Só a origem do jogo pode pedir recursos WebRTC.
-                if (request.getOrigin() != null
-                        && ORIGIN.equals(request.getOrigin().toString())) {
-                    request.grant(request.getResources());
-                } else {
-                    request.deny();
-                }
+                // v53: o microfone ainda é só visual e o data channel do
+                // online não precisa de câmera/microfone — nega tudo em
+                // vez de conceder todos os recursos pedidos.
+                request.deny();
             }
         });
         view.setWebViewClient(new LocalAssetClient());
@@ -253,7 +252,12 @@ public class MainActivity extends Activity {
             }
             try {
                 InputStream stream = getAssets().open("public" + path);
-                return new WebResourceResponse(mimeType(path), "UTF-8", stream);
+                WebResourceResponse response =
+                        new WebResourceResponse(mimeType(path), "UTF-8", stream);
+                java.util.Map<String, String> headers = new java.util.HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                response.setResponseHeaders(headers);
+                return response;
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "UTF-8", null);
             }
@@ -278,6 +282,10 @@ public class MainActivity extends Activity {
                 rendererRecoveries = true;
                 try {
                     createWebView();
+                    // v53: se ficar estável, libera uma nova recuperação
+                    // futura (antes era uma vez na vida do app)
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(() -> rendererRecoveries = false, 60000);
                     return true;
                 } catch (Throwable t) {
                     // cai para a tela de erro abaixo

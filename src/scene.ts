@@ -13,6 +13,7 @@ import { buildBermudaBridge } from './map/builders/bridgeBuilder';
 import { buildZiplines } from './map/builders/ziplinesBuilder';
 import { buildLaunchPads } from './map/builders/launchpadsBuilder';
 import { buildAmusementPark, type ParkVisuals } from './map/builders/parkBuilder';
+import { buildDamAndBeach, type DamVisuals } from './map/builders/damBuilder';
 import { buildMilitaryAirport, type AirportVisuals } from './map/builders/airportBuilder';
 import { buildVehicles, type VehiclesVisuals } from './map/builders/vehiclesBuilder';
 import { buildWorldColliders, generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight, DEFAULT_SPAWN, type WorldColliders } from './map/worldData';
@@ -74,6 +75,7 @@ export class GameScene {
   private propsVisuals: ReturnType<typeof buildEnvironmentProps> | null = null;
   private parkVisuals: ParkVisuals | null = null;
   private airportVisuals: AirportVisuals | null = null;
+  private damVisuals: DamVisuals | null = null;
   private player = { x: DEFAULT_SPAWN.x, y: 0, z: DEFAULT_SPAWN.z, vy: 0, yaw: DEFAULT_SPAWN.spawnYaw, pitch: 0.32, grounded: true };
   private sun: THREE.DirectionalLight | null = null;
   private mapHemi: THREE.HemisphereLight | null = null;
@@ -100,6 +102,27 @@ export class GameScene {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 2400);
+    // v54: ambiente IBL gerado do céu/chão da ilha (sem arquivo, sem trocar
+    // de motor): metal/vidro/água ganham reflexo coerente com a cena.
+    // Trocar Three.js por outro motor exigiria reescrever render de todos
+    // os sistemas (personagem, veículos, HUD 3D, online espelho) sem ganho
+    // garantido no WebView — o ganho real aqui é luz/material/LOD.
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.add(makeSkyDome(0x2b6cb0, 0xd9ecf7));
+      const ground = new THREE.Mesh(
+        new THREE.CircleGeometry(60, 24),
+        new THREE.MeshBasicMaterial({ color: 0x3d5a34 }),
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -4;
+      envScene.add(ground);
+      const envTex = pmrem.fromScene(envScene, 0.04).texture;
+      this.mapScene.environment = envTex;
+      this.lobbyScene.environment = envTex;
+      pmrem.dispose();
+    } catch { /* WebView antigo sem PMREM: segue com luz direta */ }
     this.hero = buildHero(jacket);
     this.buildLobbyStage();
     this.applySettings(settings);
@@ -136,8 +159,18 @@ export class GameScene {
     const q = qualityStepFor(s.quality, this.autoStep, s.batterySaver, maxStepForProfile(this.deviceProfile));
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = this.deviceProfile === 'fraco' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.toneMappingExposure = q.id === 'ultra' ? 1.16 : q.id === 'alto' ? 1.14 : q.id === 'medio' ? 1.12 : 1.08;
+    this.mapScene.environmentIntensity = this.night ? 0.12 : q.id === 'minimo' || q.id === 'baixo' ? 0.25 : 0.5;
+    this.lobbyScene.environmentIntensity = 0.35;
     if (this.sun) {
       this.sun.castShadow = q.shadows;
+      const shadowExtent = q.id === 'ultra' ? 110 : 85;
+      const sc = this.sun.shadow.camera;
+      if (sc.right !== shadowExtent) {
+        sc.left = -shadowExtent; sc.right = shadowExtent;
+        sc.top = shadowExtent; sc.bottom = -shadowExtent;
+        sc.updateProjectionMatrix();
+      }
       if (this.sun.shadow.mapSize.x !== q.shadowMapSize) {
         this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
         this.sun.shadow.map?.dispose();
@@ -303,7 +336,7 @@ export class GameScene {
     this.sun = sun;
 
     await step(12, 'Gerando texturas da ilha...');
-    const textures = createProceduralTextures(this.renderer, this.deviceProfile === 'fraco' ? 2 : this.deviceProfile === 'medio' ? 4 : 8);
+    const textures = createProceduralTextures(this.renderer, this.deviceProfile === 'fraco' ? 2 : this.deviceProfile === 'medio' ? 8 : 16);
     await step(30, 'Montando terreno e oceano...');
     this.terrainVisuals = buildTerrainAndOcean(textures, false, new THREE.Vector3(0.55, 0.8, 0.35).normalize(), 'bermuda');
     group.add(this.terrainVisuals.group);
@@ -318,6 +351,8 @@ export class GameScene {
     group.add(this.parkVisuals.group);
     this.airportVisuals = buildMilitaryAirport();
     group.add(this.airportVisuals.group);
+    this.damVisuals = buildDamAndBeach();
+    group.add(this.damVisuals.group);
     group.add(buildZiplines().group);
     group.add(buildLaunchPads().group);
     await step(90, 'Estacionando veículos...');
@@ -373,7 +408,11 @@ export class GameScene {
   paintVehicle(id: string, paint: { body: number; emissive: number; emissiveIntensity: number } | null): void {
     const previous = this.paintedVehicles.get(id);
     if (previous) {
-      for (const { mesh, original } of previous) mesh.material = original;
+      for (const { mesh, original } of previous) {
+        const clone = mesh.material as THREE.Material;
+        mesh.material = original;
+        if (clone !== original) clone.dispose(); // v53: clone não vaza na GPU
+      }
       this.paintedVehicles.delete(id);
     }
     if (!paint || !this.vehicleVisuals) return;
@@ -440,6 +479,18 @@ export class GameScene {
     const sens = lookSensitivity(this.settings.sensitivity);
     this.player.yaw -= dx * sens;
     this.player.pitch = THREE.MathUtils.clamp(this.player.pitch + dy * sens, -0.25, 1.15);
+  }
+
+  /** Sol segue a câmera com alvo preso à grade de texels da sombra:
+   *  sem tremulação de borda (shimmer) ao andar, custo zero. */
+  private updateSun(x: number, y: number, z: number): void {
+    if (!this.sun) return;
+    const extent = this.sun.shadow.camera.right || 85;
+    const texel = (extent * 2) / Math.max(1, this.sun.shadow.mapSize.x);
+    const sx = Math.round(x / texel) * texel;
+    const sz = Math.round(z / texel) * texel;
+    this.sun.position.set(sx + 180, y + 260, sz + 120);
+    this.sun.target.position.set(sx, 0, sz);
   }
 
   private frame(): void {
@@ -520,11 +571,8 @@ export class GameScene {
       }
       this.parkVisuals?.update(t, this.camera.position);
       this.airportVisuals?.update(t, this.camera.position);
-      if (this.sun) {
-        const p = this.camera.position;
-        this.sun.position.set(p.x + 180, p.y + 260, p.z + 120);
-        this.sun.target.position.set(p.x, 0, p.z);
-      }
+      this.damVisuals?.update(t, this.camera.position);
+      this.updateSun(this.camera.position.x, this.camera.position.y, this.camera.position.z);
       this.renderer.render(this.mapScene, this.camera);
       return;
     }
@@ -587,14 +635,12 @@ export class GameScene {
     const floorY = getTerrainHeight(camX, camZ) + 0.5;
     this.camera.position.set(camX, Math.max(camY, floorY), camZ);
     this.camera.lookAt(p.x, p.y + 1.55, p.z);
-    if (this.sun) {
-      this.sun.position.set(p.x + 180, p.y + 260, p.z + 120);
-      this.sun.target.position.set(p.x, p.y, p.z);
-    }
+    this.updateSun(p.x, p.y, p.z);
     this.terrainVisuals?.updateWater(t);
     this.propsVisuals?.updateFoliage(t);
     this.parkVisuals?.update(t, this.camera.position);
       this.airportVisuals?.update(t, this.camera.position);
+      this.damVisuals?.update(t, this.camera.position);
     this.renderer.render(this.mapScene, this.camera);
   }
 }

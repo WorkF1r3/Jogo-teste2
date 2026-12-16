@@ -149,7 +149,7 @@ export interface SmallBridgeDef {
   z2: number;
   width: number;
   deckY: number;
-  style?: 'coastal' | 'offshore' | 'park';
+  style?: 'coastal' | 'offshore' | 'park' | 'dam';
 }
 
 export interface POIDef {

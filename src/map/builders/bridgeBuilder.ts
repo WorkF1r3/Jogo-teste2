@@ -274,6 +274,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
   // 2. CENTRAL ISLAND (RENAN VILLAGE) BRIDGES + OFFSHORE OIL RIG STEEL BRIDGE!
   // ============================================================================
   for (const b of RENAN_BRIDGES) {
+    if (b.style === 'dam') continue; // v54: a barragem tem builder próprio
     const bridgeGroup = new THREE.Group();
     bridgeGroup.name = b.id;
 

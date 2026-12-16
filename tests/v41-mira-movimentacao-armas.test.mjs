@@ -169,10 +169,10 @@ test('barrinha formato print: AUTO, silhueta, reserva e último slot pistola/Min
 
 test('identidade v41: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /android:versionName="52.0-marcador-mapa-squad-distancia"/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /android:versionName="54.0-mapa-organizado-barragem"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
-  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
+  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
+  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
 });

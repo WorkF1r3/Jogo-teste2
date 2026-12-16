@@ -13,7 +13,7 @@ import {
   findNearbyVehicle, findNearbyZipline, findNearbyLaunchPad,
   findSafeVehicleExitPoint, sampleZiplinePoint, getZiplineLength,
   applyVehicleWeaponDamage, getVehicleColliderDims,
-  cameraClearFraction, moveWithWorldCollision,
+  cameraClearFraction, moveWithWorldCollision, collidersInBox,
   vehicleHitsPoint, vehicleRunOverDamage,
   type VehicleState, type WorldColliders,
 } from './map/worldData.ts';
@@ -1314,8 +1314,8 @@ export class Match {
     // reposiciona em água aberta logo ao sul para poder navegar.
     const canalBoat = this.vehicles.find((v) => v.def.id === 'boat-sentosa');
     if (canalBoat) {
-      canalBoat.x = -168;
-      canalBoat.z = 218;
+      canalBoat.x = -230;
+      canalBoat.z = 250;
       canalBoat.y = WATER_LEVEL + 0.15;
     }
     const visuals = this.host.vehicleVisuals?.();
@@ -2374,7 +2374,31 @@ export class Match {
     this.disposed = true;
     if (this.driving) { this.driving.occupied = false; this.driving = null; }
     this.host.sfx('heli-rotor', false);
+    this.host.sfx('plane-engine', false);
+    this.clearLauncherAimVisuals();
     this.root.removeFromParent();
+    // v53: libera geometrias/materiais/texturas da partida na GPU.
+    // Antes só removia da cena: cada partida vazava buffers (bots, loot,
+    // sprites de nome, avião, cabine) até o aparelho fraco fechar o jogo.
+    // Recurso compartilhado (template do personagem) só é reenviado à GPU
+    // no próximo uso — dispose não destrói o dado em JS.
+    this.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh || (obj as THREE.Sprite).isSprite) {
+        mesh.geometry?.dispose?.();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+        for (const m of mats) {
+          const withMap = m as THREE.MeshStandardMaterial;
+          withMap.map?.dispose?.();
+          m.dispose?.();
+        }
+      }
+    });
+    this.root.clear();
+    this.bots = [];
+    this.tracers = [];
+    this.iceWalls = [];
     this.host.camera.fov = 58;
     this.host.camera.updateProjectionMatrix();
   }
@@ -2514,13 +2538,23 @@ export class Match {
 
   private wallHitDistance(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
     let best = maxDist;
-    for (const w of [...this.host.walls(),
-      ...this.arenaWalls.filter((x) => !x.barrier || this.csBarrierActive)]) {
-      if ((w as { shootThrough?: boolean }).shootThrough) continue; // barricada: bloqueia passagem, não tiros
-      // descarte rápido por distância do centro
-      const cx = (w.minX + w.maxX) / 2 - origin.x;
-      const cz = (w.minZ + w.maxZ) / 2 - origin.z;
-      if (cx * cx + cz * cz > (best + 30) * (best + 30)) continue;
+    // v53: antes copiava as 2.066 paredes num array novo a cada tiro/visão
+    // de bot. Agora consulta só as paredes da caixa do raio (índice espacial).
+    const cols = this.host.colliders?.();
+    const endX = origin.x + dir.x * maxDist;
+    const endZ = origin.z + dir.z * maxDist;
+    const walls = cols
+      ? collidersInBox(cols,
+        Math.min(origin.x, endX), Math.max(origin.x, endX),
+        Math.min(origin.z, endZ), Math.max(origin.z, endZ)).walls
+      : this.host.walls();
+    for (const w of walls) {
+      const t = this.rayAabb(origin, dir, w);
+      if (t > 0.1 && t < best) best = t;
+    }
+    for (const w of this.arenaWalls) {
+      if (w.barrier && !this.csBarrierActive) continue;
+      if (w.shootThrough) continue; // barricada: bloqueia passagem, não tiros
       const t = this.rayAabb(origin, dir, w);
       if (t > 0.1 && t < best) best = t;
     }
@@ -4020,7 +4054,7 @@ export class Match {
       // LOD p/ 50 jogadores: bot longe atualiza 1 a cada 3 frames (dt compensado)
       // e some do render; perto do jogador, IA cheia todo frame.
       const farDist = Math.hypot(bot.pos.x - this.playerPos.x, bot.pos.z - this.playerPos.z);
-      const lodDist = { baixo: 120, medio: 160, alto: 190, ultra: 240, auto: 180 }[
+      const lodDist = { minimo: 95, baixo: 120, medio: 160, alto: 190, ultra: 240, auto: 180 }[ // v53: minimo faltava
         this.host.getSettings().quality] ?? 190;
       if (this.gameMode === 'br' && farDist > lodDist && !bot.combatPlayer
         && !(bot.human && bot.human.connected)) {
@@ -4190,9 +4224,15 @@ export class Match {
   }
 
   private randomZonePoint(): THREE.Vector3 {
-    const a = this.rng() * Math.PI * 2;
-    const r = Math.sqrt(this.rng()) * Math.max(8, this.zone.tradius * 0.72);
-    return new THREE.Vector3(this.zone.tx + Math.cos(a) * r, 0, this.zone.tz + Math.sin(a) * r);
+    // v54: bot mira terra firme dentro da zona, não o meio da baía/estreito
+    for (let i = 0; i < 16; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const r = Math.sqrt(this.rng()) * Math.max(8, this.zone.tradius * 0.72);
+      const x = this.zone.tx + Math.cos(a) * r;
+      const z = this.zone.tz + Math.sin(a) * r;
+      if (getTerrainHeight(x, z) > 1.2) return new THREE.Vector3(x, 0, z);
+    }
+    return new THREE.Vector3(this.zone.tx, 0, this.zone.tz);
   }
 
   private botThink(bot: Bot): void {
@@ -4393,20 +4433,33 @@ export class Match {
     const z = this.zone;
     const phase = ZONE_PHASES[z.phaseIndex];
     const maxOffset = Math.max(0, z.radius - phase.radius) * 0.72;
-    const a = this.rng() * Math.PI * 2;
-    const r = Math.sqrt(this.rng()) * maxOffset;
     const b = this.brMap.bounds;
-    z.tx = clamp(z.x + Math.cos(a) * r, b.minX + 60, b.maxX - 60);
-    z.tz = clamp(z.z + Math.sin(a) * r, b.minZ + 60, b.maxZ - 60);
+    // v54: centro da próxima zona em terra (não fecha no meio do mar)
+    let bestX = z.x; let bestZ = z.z; let bestH = -Infinity;
+    for (let i = 0; i < 24; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const r = Math.sqrt(this.rng()) * maxOffset;
+      const cx = clamp(z.x + Math.cos(a) * r, b.minX + 60, b.maxX - 60);
+      const cz = clamp(z.z + Math.sin(a) * r, b.minZ + 60, b.maxZ - 60);
+      const h = getTerrainHeight(cx, cz);
+      if (h > bestH) { bestH = h; bestX = cx; bestZ = cz; }
+      if (h > 2.2) break;
+    }
+    z.tx = bestX;
+    z.tz = bestZ;
     z.tradius = phase.radius;
   }
 
   private spawnAirdrop(): void {
     if (!this.airdrop || this.airdrop.spawned) return;
-    const a = this.rng() * Math.PI * 2;
-    const r = this.rng() * this.zone.tradius * 0.5;
-    const x = this.zone.tx + Math.cos(a) * r;
-    const z = this.zone.tz + Math.sin(a) * r;
+    let x = this.zone.tx; let z = this.zone.tz;
+    for (let i = 0; i < 16; i++) { // airdrop em terra, não na água
+      const a = this.rng() * Math.PI * 2;
+      const r = this.rng() * this.zone.tradius * 0.5;
+      x = this.zone.tx + Math.cos(a) * r;
+      z = this.zone.tz + Math.sin(a) * r;
+      if (getTerrainHeight(x, z) > 1.2) break;
+    }
     this.airdrop.pos.set(x, 150, z);
     this.airdrop.group.position.copy(this.airdrop.pos);
     this.airdrop.group.visible = true;

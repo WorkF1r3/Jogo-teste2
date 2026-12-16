@@ -401,9 +401,9 @@ export function buildTerrainAndOcean(
         Math.sin((x + z) * 0.13) * 0.025;
       tmpColor.offsetHSL(mottle * 0.35, 0.04, mottle);
 
-      if (n.y < 0.88 || y > 13.8) {
+      if (n.y < 0.88 || y > 21.5) {
         const slopeT = n.y < 0.88 ? Math.min(1, (0.88 - n.y) / 0.16) : 0;
-        const altT = y > 13.8 ? Math.min(1, (y - 13.8) / 3.5) : 0;
+        const altT = y > 21.5 ? Math.min(1, (y - 21.5) / 3.5) : 0;
         const rockT = Math.max(slopeT * 0.85, altT * 0.45);
         tmpColor.lerp(cMountainRock, rockT);
       }

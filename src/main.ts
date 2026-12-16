@@ -21,7 +21,7 @@ import {
   type MapBounds, type MarkerRoute,
 } from './minimapLogic';
 import {
-  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT,
+  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT, DAM_LAYOUT,
   ROAD_NODES, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
 } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
@@ -54,7 +54,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v52.0 · Marcador do Mapa + Squad com Distância';
+const VERSION = 'v54.0 · Mapa Organizado + Barragem';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
@@ -309,6 +309,9 @@ const LOBBY_SLIDES = [
 function showLobby(): void {
   if (!profile) return;
   const p = profile;
+  audio.setInMatch(false); // v53: clima do lobby volta, teclado da partida limpo
+  window.onkeydown = null;
+  window.onkeyup = null;
   scene.showLobby();
   if (lobbyBannerTimer !== undefined) window.clearInterval(lobbyBannerTimer);
   const slots = p.gameMode === 'cs' || p.gameMode === 'zombies' ? 4
@@ -1224,6 +1227,14 @@ function openHudEditor(): void {
       setTimeout(openPause, 0);
     }
   });
+  // v53: o X do editor também volta pra pausa (antes ficava pausado sem menu)
+  back.querySelectorAll('[data-close]').forEach((el) =>
+    el.addEventListener('click', () => {
+      if (settingsReturnToPause && currentMatch) {
+        settingsReturnToPause = false;
+        openPause();
+      }
+    }));
   back.querySelector('[data-testid="hud-reset"]')?.addEventListener('click', () => {
     layout = defaultHudLayout();
     persist();
@@ -2376,6 +2387,9 @@ function makeMatchHost(): MatchHost {
 
 async function startMatch(explore = false): Promise<void> {
   if (!profile) return;
+  // v53: nada da partida anterior vaza pra nova (loja vazia/HUD velho)
+  buyPanelSignature = ''; lastSnapshot = null; zombieShopOpen = true;
+  audio.setInMatch(true);
   if (currentMatch) {
     currentMatch.dispose();
     currentMatch = null;
@@ -2410,12 +2424,21 @@ async function startMatch(explore = false): Promise<void> {
   const labelEl = app.querySelector('[data-testid="map-load-label"]') as HTMLSpanElement;
   scene.hide();
   scene.setNightMode(gm === 'zombies');
-  await scene.buildMap((pct, label) => {
-    const clamped = Math.max(0, Math.min(100, pct));
-    fill.style.width = `${clamped}%`;
-    pctEl.textContent = `${clamped}%`;
-    labelEl.textContent = label;
-  }, brMap.id);
+  try {
+    await scene.buildMap((pct, label) => {
+      const clamped = Math.max(0, Math.min(100, pct));
+      fill.style.width = `${clamped}%`;
+      pctEl.textContent = `${clamped}%`;
+      labelEl.textContent = label;
+    }, brMap.id);
+  } catch {
+    // v53: mapa falhou (memória/GPU) — volta ao lobby em vez de travar no loading
+    scene.setNightMode(false);
+    audio.setInMatch(false);
+    showLobby();
+    toast('😢 Não consegui montar o mapa neste aparelho. Tente de novo ou baixe a qualidade.');
+    return;
+  }
 
   matchRewardApplied = false;
   mapMarker = null; markerRouteCache = null; // marca nova a cada partida
@@ -2434,7 +2457,6 @@ async function startMatch(explore = false): Promise<void> {
   currentMatch = match;
   scene.enterMatch(match);
   showMatchHud();
-  if (lastSnapshot) updateMatchHud(lastSnapshot);
 }
 
 /* ================= Parte 8: ONLINE COM AMIGOS =================
@@ -2924,6 +2946,8 @@ async function startOnlineMatch(
   matchId: string, config: OnlineConfig, humans: OnlineHumanSetup[], seed: number,
 ): Promise<void> {
   if (!profile || !onlineSession) return;
+  buyPanelSignature = ''; lastSnapshot = null; zombieShopOpen = true; // v53
+  audio.setInMatch(true);
   const session = onlineSession;
   const isResume = onlineMatchId === matchId && currentMatch !== null;
   onlineMatchId = matchId;
@@ -2956,12 +2980,20 @@ async function startOnlineMatch(
   const labelEl = app.querySelector('[data-testid="map-load-label"]') as HTMLSpanElement;
   scene.hide();
   scene.setNightMode(config.mode === 'zombies');
-  await scene.buildMap((pct, label) => {
-    const clamped = Math.max(0, Math.min(100, pct));
-    fill.style.width = `${clamped}%`;
-    pctEl.textContent = `${clamped}%`;
-    labelEl.textContent = label;
-  }, config.mode === 'br' ? config.brMap : 'bermuda');
+  try {
+    await scene.buildMap((pct, label) => {
+      const clamped = Math.max(0, Math.min(100, pct));
+      fill.style.width = `${clamped}%`;
+      pctEl.textContent = `${clamped}%`;
+      labelEl.textContent = label;
+    }, config.mode === 'br' ? config.brMap : 'bermuda');
+  } catch {
+    scene.setNightMode(false);
+    audio.setInMatch(false);
+    showLobby();
+    toast('😢 Não consegui montar o mapa neste aparelho. Tente de novo ou baixe a qualidade.');
+    return;
+  }
   if (onlineSession !== session) return; // saiu durante o carregamento
 
   matchRewardApplied = false;
@@ -2987,7 +3019,6 @@ async function startOnlineMatch(
   syncOnlineNetInfo();
   scene.enterMatch(match);
   showMatchHud();
-  if (lastSnapshot) updateMatchHud(lastSnapshot);
   toast(session.role === 'host'
     ? `🌐 Partida online valendo! Você é o anfitrião da sala ${session.code}.`
     : `🌐 Partida online valendo! Sala ${session.code}.`);
@@ -3203,6 +3234,7 @@ function handleOnlineZombieEnd(matchId: string, result: ZombieResult): void {
       // retoma os snapshots para os convidados
       if (onlineSession?.role === 'host') {
         const session = onlineSession;
+        stopOnlineTimers(); // v53: não duplicar o emissor a cada infinito
         onlineTimers.push(window.setInterval(() => {
           if (!currentMatch || onlineSession !== session) return;
           const tracers = currentMatch.takeNetTracers();
@@ -3495,6 +3527,9 @@ function handleZombieEnd(result: ZombieResult): void {
 
 function leaveMatchToLobby(): void {
   stopOnlineTimers();
+  window.onkeydown = null; // v53: teclado da partida não vaza pro lobby
+  window.onkeyup = null;
+  audio.setInMatch(false);
   if (currentMatch) {
     currentMatch.dispose();
     currentMatch = null;
@@ -3562,6 +3597,9 @@ function openPause(): void {
   back.addEventListener('pointerdown', (e) => {
     if (e.target === back) currentMatch?.setPaused(false);
   });
+  // v53: o X da pausa também continua (antes ficava pausado sem menu)
+  back.querySelectorAll('[data-close]').forEach((el) =>
+    el.addEventListener('click', () => currentMatch?.setPaused(false)));
   back.querySelector('[data-testid="pause-quit-btn"]')?.addEventListener('click', () => {
     closeModal();
     if (isOnline) {
@@ -3627,7 +3665,7 @@ function showMatchHud(): void {
     <div class="match-banner" data-testid="match-banner"></div>
 
     <div class="hud-top-left">
-      <canvas class="minimap" data-testid="minimap" width="720" height="591" title="Sua região vista de cima — toque para abrir o mapa grande com a ilha inteira"></canvas>
+      <canvas class="minimap" data-testid="minimap" width="512" height="512" title="Sua região vista de cima — toque para abrir o mapa grande com a ilha inteira"></canvas>
       <div class="hud-side-icons">
         <button class="mic-btn" data-testid="mic-btn" aria-label="Microfone">🎙️</button>
         <button class="side-icon" data-testid="hud-sound-btn" aria-label="Som">🔊</button>
@@ -4082,6 +4120,8 @@ function showMatchHud(): void {
     match.setSprint(keys.has('ShiftLeft') || keys.has('ShiftRight'));
   };
   window.onkeydown = (e) => {
+    const tgt = e.target as HTMLElement | null; // v53
+    if (currentMatch !== match || tgt?.closest('input, textarea, select')) return;
     keys.add(e.code);
     if (e.code === 'Space') {
       if ((lastSnapshot?.driving?.kind === 'helicopter' || lastSnapshot?.driving?.kind === 'fighter')) match.setHeliVert(1);
@@ -4113,6 +4153,7 @@ function showMatchHud(): void {
     applyKeys();
   };
   window.onkeyup = (e) => {
+    if (currentMatch !== match) return; // v53
     keys.delete(e.code);
     if (e.code === 'KeyF') match.setFiring(false);
     if (e.code === 'KeyV') { match.setReviving(false); match.setRepairing(false); }
@@ -4373,7 +4414,7 @@ function updateMatchHud(s: MatchSnapshot): void {
       .map((a) => `<span class="ally-row${a.downed ? ' downed' : ''}" style="border-left-color:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">`
         + `<b>${a.index + 1}</b>${esc(a.name)}${a.downed ? ' CAÍDO' : ''}`
         + `<small>❤${a.hp} · ${a.distanceM}m</small>`
-        + `<i style="transform:rotate(${a.arrowDeg.toFixed(0)}deg)">⬆</i></span>`)
+        + `<i style="transform:rotate(${Math.round(a.arrowDeg / 6) * 6}deg)">⬆</i></span>`)
       .join(''));
   }
   const squadEl = hud.querySelector('[data-testid="squad-markers"]') as HTMLDivElement | null;
@@ -4383,10 +4424,10 @@ function updateMatchHud(s: MatchSnapshot): void {
     setHudHtml(squadEl, s.phase === 'prep' ? '' : squad
       .filter((a) => a.distanceM >= 4)
       .map((a) => `<span class="squad-marker${a.downed ? ' downed' : ''}" `
-        + `style="left:${a.screenX.toFixed(1)}%;top:${(30 + a.index * 5.5).toFixed(1)}%;border-color:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">`
+        + `style="left:${Math.round(a.screenX)}%;top:${(30 + a.index * 5.5).toFixed(1)}%;border-color:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">`
         + `<b style="background:${SQUAD_COLORS[a.index % SQUAD_COLORS.length]}">${a.index + 1}</b>`
         + `${esc(a.name)} · ${a.distanceM}m${a.downed ? ' 🆘' : ''}`
-        + `<i style="transform:rotate(${a.arrowDeg.toFixed(0)}deg)">⬆</i></span>`)
+        + `<i style="transform:rotate(${Math.round(a.arrowDeg / 6) * 6}deg)">⬆</i></span>`)
       .join(''));
   }
   // Parte 7: chefão, derrubado e botões de ação da noite
@@ -4458,8 +4499,8 @@ function updateMatchHud(s: MatchSnapshot): void {
         ?? mapMarker;
       const deg = markerArrowDeg(s.player, s.player.yaw, next);
       markerChip.style.display = '';
-      markerChip.innerHTML = `<span class="marker-arrow" style="transform:rotate(${deg.toFixed(0)}deg)">⬆</span>`
-        + `📍 ${Math.round(route.straightM)}m · rota ${Math.round(route.routeM)}m`;
+      setHudHtml(markerChip, `<span class="marker-arrow" style="transform:rotate(${Math.round(deg / 6) * 6}deg)">⬆</span>`
+        + `📍 ${Math.round(route.straightM)}m · rota ${Math.round(route.routeM)}m`);
     } else markerChip.style.display = 'none';
   }
 }
@@ -4677,6 +4718,36 @@ function drawAirportTop(
     (L.fence.maxX - L.fence.minX) * scale, (L.fence.maxZ - L.fence.minZ) * scale);
 }
 
+/* v54: Barragem da Lagoa de cima — parede, crista-ponte, torres e o
+   vertedouro azul descendo para a baía (oeste). */
+function drawDamTop(
+  octx: CanvasRenderingContext2D,
+  px: (x: number) => number, pz: (z: number) => number, scale: number,
+): void {
+  const { x, zNorth, zSouth, width, spillwayZ } = DAM_LAYOUT;
+  octx.fillStyle = '#c9ced3'; // parede
+  octx.fillRect(px(x - 5), pz(zNorth), Math.max(3, 10 * scale), (zSouth - zNorth) * scale);
+  octx.fillStyle = '#2e3338'; // crista-asfalto
+  octx.fillRect(px(x - width / 2), pz(zNorth), Math.max(3, width * scale), (zSouth - zNorth) * scale);
+  octx.strokeStyle = '#f5c518'; octx.lineWidth = Math.max(1.4, 1.2 * scale);
+  for (const side of [-1, 1]) {
+    octx.beginPath();
+    octx.moveTo(px(x + side * (width / 2 - 0.8)), pz(zNorth));
+    octx.lineTo(px(x + side * (width / 2 - 0.8)), pz(zSouth));
+    octx.stroke();
+  }
+  for (const sz of spillwayZ) { // vertedouro descendo p/ oeste
+    octx.fillStyle = 'rgba(125,211,252,.9)';
+    octx.fillRect(px(x - 14), pz(sz - 3.2), Math.max(3, 9 * scale), Math.max(2, 6.4 * scale));
+  }
+  for (const tz of [22, 75, 128]) { // torres de comporta (amarelo/areia)
+    octx.fillStyle = '#e8cf8a';
+    octx.beginPath();
+    octx.arc(px(x + width / 2 + 1.6), pz(tz), Math.max(2.5, 3 * scale), 0, Math.PI * 2);
+    octx.fill();
+  }
+}
+
 /** v51: rota do marcador — linha amarela com contorno escuro seguindo
  *  as ruas/pontes até o pin, com a distância escrita no destino. */
 function drawMarkerRoute(
@@ -4801,6 +4872,7 @@ function drawBigMap(s: MatchSnapshot): void {
       }
       drawParkTop(octx, px, pz, scaleX);
       drawAirportTop(octx, px, pz, scaleX);
+      drawDamTop(octx, px, pz, scaleX);
       holder.cache = off; holder.key = cacheKey;
     }
     ctx.drawImage(holder.cache, 0, 0);
@@ -4959,6 +5031,7 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
   }
   drawParkTop(octx, px, pz, fit.scale);
   drawAirportTop(octx, px, pz, fit.scale);
+  drawDamTop(octx, px, pz, fit.scale);
   if (minimapBaseCache.size > 6) minimapBaseCache.clear();
   minimapBaseCache.set(key, off);
   return off;
@@ -5027,7 +5100,9 @@ function drawMinimap(s: MatchSnapshot): void {
     .replace('Parque Estrela do Sul', 'PARQUE')
     .replace('Plataforma de Petróleo', 'PLATAFORMA')
     .replace('Vilarejo ', '').replace('Vila ', '').replace('Ilha ', '')
-    .replace('Mercado da Ilha', 'MERCADO').replace('Do Farol', 'FAROL').toUpperCase();
+    .replace('Mercado da Ilha', 'MERCADO').replace('Do Farol', 'FAROL')
+    .replace('Cidadezinha do Cabo', 'CIDADEZINHA').replace('Barragem da Lagoa', 'BARRAGEM')
+    .replace('Porto de Bermuda', 'PORTO').replace('Praia Azul', 'PRAIA').toUpperCase();
   ctx.textAlign = 'center';
   for (const poi of (s.gameMode === 'br' ? s.brMap.pois : POIS)) {
     if (!inside(poi.x, poi.z)) continue;
@@ -5265,8 +5340,12 @@ window.addEventListener('android-back', () => {
   } else if (app.querySelector('[data-testid="match-end-modal"]')) {
     closeModal();
     leaveMatchToLobby();
+  } else if (app.querySelector('.profile-screen')) {
+    // v53: voltar fecha o perfil (antes não fazia nada)
+    (app.querySelector('[data-testid="close-profile-btn"]') as HTMLButtonElement | null)?.click();
   } else if (app.querySelector('.modal-back')) {
     closeModal();
+    settingsReturnToPause = false;
     if (currentMatch && scene.mode === 'match') currentMatch.setPaused(false);
   } else if (scene.mode === 'match' && currentMatch && currentMatch.phase !== 'ended') {
     openPause();
@@ -5276,3 +5355,6 @@ window.addEventListener('android-back', () => {
 showSplash();
 // Avisa a guarda de abertura (index.html) que o jogo abriu de verdade.
 (window as unknown as { __ilhaBooted?: boolean }).__ilhaBooted = true;
+// v53: aparelho lento pode abrir depois do timeout da guarda — tira o
+// overlay de erro da frente do jogo que abriu.
+document.querySelector('[data-testid="boot-error"]')?.remove();

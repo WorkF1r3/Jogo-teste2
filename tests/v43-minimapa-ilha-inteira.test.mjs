@@ -58,7 +58,7 @@ test('código: imagem de cima em cache, zoom local no BR (v44)', () => {
   assert.match(main, /ROAD_SEGMENTS/);
   assert.match(main, /telhados das construções/);
   assert.match(main, /localMinimapBounds\(s\.player\.x, s\.player\.z, W, H\)/);
-  assert.match(main, /width="720" height="591"/);
+  assert.match(main, /width="512" height="512"/);
   assert.match(main, /cone do ângulo de visão/);
   assert.match(main, /tiro inimigo \(até 150m\): bolinha vermelha/);
   assert.equal(MINIMAP_SHOT_RANGE_M, 150);
@@ -75,10 +75,10 @@ test('mapa grande continua abrindo, marcando e com zoom', () => {
 
 test('identidade v43: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /android:versionName="52.0-marcador-mapa-squad-distancia"/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /android:versionName="54.0-mapa-organizado-barragem"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
-  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
+  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
+  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
 });

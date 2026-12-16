@@ -44,7 +44,7 @@ test('Ilha Bermuda: blueprint único com locais, estruturas, veículos, tirolesa
   assert.deepEqual(b, brMapById('bermuda').bounds, 'vale resolve para os limites da Bermuda');
   for (const poi of bp.pois) {
     assert.ok(poi.x >= b.minX && poi.x <= b.maxX && poi.z >= b.minZ && poi.z <= b.maxZ, poi.name);
-    if (poi.name === 'Plataforma de Petróleo') {
+    if (poi.name === 'Plataforma de Petróleo' || poi.name === 'Barragem da Lagoa') { // sobre água, com deck/crista firme
       assert.ok(getTerrainHeight(poi.x, poi.z) < 0, 'plataforma fica sobre o mar');
     } else {
       assert.ok(getTerrainHeight(poi.x, poi.z) > 1, `${poi.name} em terra firme`);

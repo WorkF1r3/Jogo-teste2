@@ -6,6 +6,34 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v54 (mapa remontado organizado + barragem)
+- Regiões: Serra Norte montanhosa, planalto alto, planície plana/reta,
+  costa baixa (porto/praia), base aérea e parque planos, Cidadezinha
+  do Cabo nova no canto leste.
+- Asfalto por avenidas ligando tudo; sem diagonal aleatória, sem rua
+  na água; pontes no grafo de rota do marcador.
+- Barragem da Lagoa: parede, vertedouro animado, ponte de crista,
+  cruzamento em nível com a Ponte Oceânica, colisão/apoio firmes.
+- Parque: asfalto só até o portão; piso interno refeito e alinhado.
+- Zona/airdrop/bots em terra firme; barcos em água aberta.
+- Gráfico: IBL do céu, sombra estável, exposição/anisotropia por
+  qualidade — sem trocar de motor (ganho real sem regredir sistemas).
+- Auditoria v53 incorporada; vc59, instala por cima preservando tudo.
+
+## Feito na v53 (auditoria geral + otimização)
+- Índice espacial de colisores (células de 24 m): passo de
+  personagem/bot/veículo consulta só a vizinhança; colisão ~5x mais
+  rápida com resultado idêntico (teste de equivalência). Apoio físico
+  com amostragem única de terreno/estrada. Tiro/visão sem copiar a
+  lista de paredes. Dispose da partida libera GPU. Lobby carrega só
+  o personagem em uso. Minimapa 512x512 quadrado sem distorção.
+- Erros: XSS pelo nome do clã fechado; save com backup/recuperação;
+  loja da 2ª partida; X da pausa/editor; timer online duplicado;
+  teclado vazando pro lobby; música do lobby na partida; teto de
+  vozes de tiro; missões no dia local; cache velho da WebView;
+  loading do mapa com volta ao lobby; voltar fecha o perfil.
+- 357 testes automatizados, vc58, instala por cima preservando tudo.
+
 ## Feito na v52 (marcador do mapa + squad com distância)
 - Causa do marcador morto: HUD capturava o ponteiro e roubava o
   pointerup do canvas. Marca agora entra no apertar, qualquer canto,

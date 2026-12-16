@@ -21,7 +21,7 @@ test('ilha maior: parque em terra firme, costa nova e só Ilha Bermuda (v34)', a
   assert.equal(getZoneInfo(PARK_CENTER.x, PARK_CENTER.z).name, 'PARQUE ESTRELA DO SUL');
   // locais antigos continuam em terra
   for (const poi of BERMUDA_POIS) {
-    if (poi.id === 'oilrig') continue;
+    if (poi.id === 'oilrig' || poi.id === 'barragem') continue; // deck/crista sobre a água
     assert.ok(getTerrainHeight(poi.x, poi.z) > 0.4, `${poi.name} em terra`);
   }
   assert.ok(bp.structures.length >= 60, 'estruturas antigas mantidas');
@@ -145,11 +145,11 @@ test('brinquedos animados e fundidos (FPS): roda, carrossel, carrinho, torre, ba
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /android:versionName="52.0-marcador-mapa-squad-distancia"/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /android:versionName="54.0-mapa-organizado-barragem"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
-  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
+  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
+  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
   assert.match(read('src/scene.ts'), /buildAmusementPark/, 'parque na cena da Bermuda');

@@ -316,10 +316,22 @@ export function clanLevel(xp: number): number {
   return Math.min(CLAN_MAX_LEVEL, 1 + Math.floor(Math.max(0, xp) / CLAN_LEVEL_XP));
 }
 
+/** v53: nome de clã sem HTML (antes <svg onload=...> rodava na tela do clã). */
+export function sanitizeClanName(raw: string): string {
+  const clean = String(raw ?? '')
+    .replace(/[<>"'`\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim().slice(0, 24);
+  return clean || 'Meu Clã';
+}
+const escHtml = (v: string): string => v
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
 export function createClanState(name: string, tag: string, now = new Date()): ClanState {
   return {
     clanId: 'proprio',
-    name: name.trim().slice(0, 24) || 'Meu Clã',
+    name: sanitizeClanName(name),
     tag: (tag.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'CLA'),
     icon: '🛡️', xp: 0, week: weekKey(now), progress: {}, claimed: [],
     joinedAt: now.getTime(), frameUnlocked: false,
@@ -429,7 +441,7 @@ export function clanChatMessages(clan: ClanState, nickname: string): string[] {
   const members = preset ? preset.members : ['CapitãRita', 'DJdaIlha', 'SombraVeloz'];
   const done = CLAN_MISSIONS.filter((m) => (clan.progress[m.id] ?? 0) >= m.goal).length;
   const msgs = [
-    `<b>${members[0]}:</b> Bem-vindo ao ${clan.name}, ${nickname}! 🛡️`,
+    `<b>${members[0]}:</b> Bem-vindo ao ${escHtml(clan.name)}, ${escHtml(nickname)}! 🛡️`,
     `<b>${members[1]}:</b> Missões da semana tão andando — ${done}/${CLAN_MISSIONS.length} completas.`,
     `<b>${members[2]}:</b> Quem fecha um CS no Porto hoje? ⚓`,
   ];

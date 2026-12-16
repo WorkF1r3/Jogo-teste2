@@ -10,6 +10,15 @@ class GameAudio {
   private noiseBuffer: AudioBuffer | null = null;
   private planeNodes: { stop(): void } | null = null;
   private heliNodes: { stop(): void; setLevel(level: number): void } | null = null;
+  private inMatch = false; // v53: música do lobby não toca na partida
+  private activeShots = 0; // v53: teto de vozes de tiro simultâneas
+
+  /** Liga/desliga o clima do lobby conforme entra/sai da partida. */
+  setInMatch(v: boolean): void {
+    this.inMatch = v;
+    if (v) this.stopMusic();
+    else this.startMusic();
+  }
 
   apply(s: Settings): void {
     this.settings = s;
@@ -19,7 +28,7 @@ class GameAudio {
     this.musicGain?.gain.setTargetAtTime(s.muted ? 0 : (s.music / 100) * 0.5, t, 0.2);
     // lobby sem zumbido: música ambiente só toca se o jogador deixou ligada
     if (s.muted || s.volume <= 0) { this.planeEngine(false); this.helicopterRotor(false); }
-    if (s.muted || s.music <= 0) this.stopMusic();
+    if (s.muted || s.music <= 0 || this.inMatch) this.stopMusic();
     else this.startMusic();
   }
 
@@ -39,7 +48,7 @@ class GameAudio {
       if (this.settings) this.apply(this.settings);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
-    this.startMusic();
+    if (!this.inMatch) this.startMusic();
   }
 
   click(): void {
@@ -70,6 +79,11 @@ class GameAudio {
     const t = ctx.currentTime;
     const [idPart, distPart] = kind.split('@');
     const dist = distPart ? Math.max(0, Number(distPart) || 0) : 0;
+    // v53: tiroteio com 50 bots não vira centenas de nós/segundo:
+    // tiro longe é descartado quando já há vozes demais (o seu sempre toca)
+    if (dist > 25 && this.activeShots >= 10) return;
+    this.activeShots += 1;
+    window.setTimeout(() => { this.activeShots = Math.max(0, this.activeShots - 1); }, 420);
     const silenced = idPart.endsWith(':sil');
     const base = silenced ? idPart.slice(0, -4) : idPart;
     const P: Record<string, { crack: number; body: number; tail: number; vol: number; mech: number }> = {
@@ -152,16 +166,21 @@ class GameAudio {
     const ctx = this.ctx;
     const t = ctx.currentTime;
     const dur = 0.85;
-    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < data.length; i++) {
-      const white = Math.random() * 2 - 1;
-      last = (last + 0.06 * white) / 1.06;
-      data[i] = last * 3.2 * Math.pow(1 - i / data.length, 1.6);
+    // v53: reusa o buffer de ruído (antes alocava um novo a cada explosão)
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = this.noiseBuffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < d.length; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.16 * white) / 1.16;
+        d[i] = white * 0.72 + last * 1.5;
+      }
     }
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    src.playbackRate.value = 0.5; // grave e longo, cara de explosão
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(1400, t);
@@ -170,7 +189,8 @@ class GameAudio {
     g.gain.setValueAtTime(1.15, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(filter).connect(g).connect(this.sfxGain);
-    src.start(t);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.05);
     const osc = ctx.createOscillator();
     const og = ctx.createGain();
     osc.type = 'sine';
@@ -231,6 +251,7 @@ class GameAudio {
    * barulho/ruído no lobby — removido. Agora são notas curtas e
    * baixinhas a cada poucos segundos, e só com música ligada. */
   private startMusic(): void {
+    if (this.inMatch) return; // v53
     if (!this.ctx || !this.musicGain || this.musicTimer) return;
     if (!this.settings || this.settings.muted || this.settings.music <= 0) return;
     const chords = [
@@ -305,6 +326,7 @@ class GameAudio {
         gain.gain.cancelScheduledValues(now);
         gain.gain.setTargetAtTime(0.0001, now, 0.25);
         src.stop(now + 1); osc.stop(now + 1);
+        window.setTimeout(() => { try { gain.disconnect(); } catch { /* já solto */ } }, 1200);
       },
     };
   }
@@ -370,6 +392,7 @@ class GameAudio {
         gain.gain.cancelScheduledValues(now);
         gain.gain.setTargetAtTime(0.0001, now, 0.22);
         src.stop(now + 0.9); osc.stop(now + 0.9); lfo.stop(now + 0.9);
+        window.setTimeout(() => { try { gain.disconnect(); } catch { /* já solto */ } }, 1100);
       },
     };
   }

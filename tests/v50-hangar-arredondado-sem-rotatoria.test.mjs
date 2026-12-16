@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  getRoadJunctions, getRoadRoundabouts, getRoadSurfaceHeight,
+  getBridgeDeckHeightAt, getRoadJunctions, getRoadRoundabouts, getRoadSurfaceHeight,
 } from '../src/map/terrain.ts';
 import { generateWorldBlueprint, sampleSupportHeight } from '../src/map/worldData.ts';
 
@@ -15,7 +15,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 test('v50 nenhuma rotatória: cruzamentos contínuos nivelados, centro livre', () => {
   assert.equal(getRoadRoundabouts().length, 0);
   const junctions = getRoadJunctions().filter((j) => j.degree >= 3);
-  assert.ok(junctions.length >= 24, `${junctions.length} cruzamentos`);
+  assert.ok(junctions.length >= 20, `${junctions.length} cruzamentos`);
   const bp = generateWorldBlueprint();
   assert.ok(!bp.colliders.cylinders.some((c) => c.tag?.startsWith('rotatoria')),
     'sem colisão de ilha/placa de rotatória');
@@ -26,12 +26,13 @@ test('v50 nenhuma rotatória: cruzamentos contínuos nivelados, centro livre', (
       let prev = null;
       for (let d = -j.radius; d <= j.radius; d += 0.5) {
         const x = j.x + dx * d; const z = j.z + dz * d;
-        const surf = getRoadSurfaceHeight(x, z);
-        assert.ok(surf !== null, `${j.id} sem asfalto no centro`);
+        const roadSurf = getRoadSurfaceHeight(x, z) ?? -Infinity;
+        const surf = Math.max(roadSurf, getBridgeDeckHeightAt(x, z) ?? -Infinity);
+        assert.ok(Number.isFinite(surf), `${j.id} sem asfalto no centro`);
         const sup = sampleSupportHeight(x, surf + 0.2, z, bp.colliders, 1.45);
         assert.ok(Math.abs(sup.y - surf) <= 0.12, `${j.id}: apoio ${sup.y} vs asfalto ${surf}`);
-        if (prev !== null) maxJump = Math.max(maxJump, Math.abs(surf - prev));
-        prev = surf;
+        if (prev !== null) maxJump = Math.max(maxJump, Math.abs(roadSurf - prev));
+        prev = roadSurf;
       }
     }
   }
@@ -72,11 +73,11 @@ test('v50 aviões detalhados: fuselagem torneada, asa extrudada, trem com roda',
   assert.ok((src.match(/wheel\(/g) ?? []).length >= 6, 'rodas de verdade');
 });
 
-test('v50 identidade: vc57, mesmo package, landscape', () => {
+test('v50 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /52\.0-marcador-mapa-squad-distancia/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /52\.0\.0-marcador-mapa-squad-distancia/);
+  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
 });

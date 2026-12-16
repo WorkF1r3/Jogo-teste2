@@ -187,8 +187,8 @@ test('bots/online usam mesma mobilidade e arma acompanha postura', () => {
 test('identidade atual instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="57"/);
+  assert.match(manifest, /android:versionCode="59"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v52\.0 · Marcador do Mapa \+ Squad com Distância/);
-  assert.match(read('package.json'), /52.0.0-marcador-mapa-squad-distancia/);
+  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
+  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
 });

@@ -8,6 +8,7 @@ import {
   AIRPORT_CENTER,
   AIRPORT_LAYOUT,
   AIRPORT_NAME,
+  DAM_LAYOUT,
   RENAN_BRIDGES,
   RENAN_ISLAND_CENTER,
   WATER_LEVEL,
@@ -15,10 +16,8 @@ import {
   configureTerrainSeed,
   setTerrainMapId,
   getBridgeDeckHeightAt,
-  getSurfaceType,
   getTerrainHeight,
-  getRoadInfo,
-  getRoadSurfaceHeight,
+  getTerrainSample,
 } from './terrain.ts';
 import type {
   AABB,
@@ -79,6 +78,125 @@ export interface WorldColliders {
   slabs: WalkableSlab[];
   ramps: StairRamp[];
   dynamicVehicles: DynamicVehicleCollider[];
+}
+
+/* ============================================================================
+ * v53: índice espacial de colisores.
+ * Antes, cada passo de cada personagem/bot varria TODOS os colisores do mapa
+ * (2.066 paredes + 290 cilindros + 608 lajes + 166 rampas), 3 passadas por
+ * subpasso de 0,1 m — era o maior custo de CPU da partida, justamente no
+ * celular fraco. Agora cada colisor entra nas células de 24 m que ele ocupa
+ * (com margem maior que o raio do personagem) e a consulta devolve só a
+ * vizinhança. O resultado é idêntico: quem está longe não empurra ninguém.
+ * O índice é preguiçoso e se reconstrói se alguma lista mudar de tamanho
+ * (ex.: troncos/pedras do propsBuilder entram depois da construção).
+ * ========================================================================== */
+export interface ColliderCell {
+  walls: AABB[];
+  cylinders: CylinderCollider[];
+  slabs: WalkableSlab[];
+  ramps: StairRamp[];
+}
+const EMPTY_CELL: ColliderCell = { walls: [], cylinders: [], slabs: [], ramps: [] };
+const COLLIDER_CELL_M = 24;
+interface ColliderIndex {
+  lens: string;
+  cells: Map<number, ColliderCell>;
+}
+const colliderIndexCache = new WeakMap<WorldColliders, ColliderIndex>();
+
+function cellKey(cx: number, cz: number): number {
+  return (cx + 128) * 512 + (cz + 128);
+}
+
+function colliderIndex(colliders: WorldColliders): ColliderIndex {
+  const lens = `${colliders.walls.length}/${colliders.cylinders.length}`
+    + `/${colliders.slabs.length}/${colliders.ramps.length}`;
+  const hit = colliderIndexCache.get(colliders);
+  if (hit && hit.lens === lens) return hit;
+  const cells = new Map<number, ColliderCell>();
+  const cellFor = (cx: number, cz: number): ColliderCell => {
+    const key = cellKey(cx, cz);
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { walls: [], cylinders: [], slabs: [], ramps: [] };
+      cells.set(key, cell);
+    }
+    return cell;
+  };
+  const insertBox = (
+    minX: number, maxX: number, minZ: number, maxZ: number,
+    add: (cell: ColliderCell) => void,
+  ): void => {
+    const x0 = Math.floor(minX / COLLIDER_CELL_M);
+    const x1 = Math.floor(maxX / COLLIDER_CELL_M);
+    const z0 = Math.floor(minZ / COLLIDER_CELL_M);
+    const z1 = Math.floor(maxZ / COLLIDER_CELL_M);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) add(cellFor(cx, cz));
+    }
+  };
+  // Margem > raio do personagem/veículo pequeno: quem pode encostar no
+  // ponto consultado está garantido na célula dele.
+  for (const w of colliders.walls) {
+    insertBox(w.minX - 3.6, w.maxX + 3.6, w.minZ - 3.6, w.maxZ + 3.6,
+      (cell) => cell.walls.push(w));
+  }
+  for (const c of colliders.cylinders) {
+    const r = c.radius + 3.6;
+    insertBox(c.x - r, c.x + r, c.z - r, c.z + r,
+      (cell) => cell.cylinders.push(c));
+  }
+  for (const s of colliders.slabs) {
+    insertBox(s.minX - 0.8, s.maxX + 0.8, s.minZ - 0.8, s.maxZ + 0.8,
+      (cell) => cell.slabs.push(s));
+  }
+  for (const r of colliders.ramps) {
+    insertBox(r.minX - 0.8, r.maxX + 0.8, r.minZ - 0.8, r.maxZ + 0.8,
+      (cell) => cell.ramps.push(r));
+  }
+  const index: ColliderIndex = { lens, cells };
+  colliderIndexCache.set(colliders, index);
+  return index;
+}
+
+/** Colisores da vizinhança de um ponto (sem alocar: devolve a célula). */
+export function collidersNear(
+  colliders: WorldColliders, x: number, z: number,
+): ColliderCell {
+  const index = colliderIndex(colliders);
+  const key = cellKey(
+    Math.floor(x / COLLIDER_CELL_M), Math.floor(z / COLLIDER_CELL_M));
+  return index.cells.get(key) ?? EMPTY_CELL;
+}
+
+/** Paredes/lajes que cruzam uma caixa (segmento de câmera/tiro), sem duplicar. */
+export function collidersInBox(
+  colliders: WorldColliders,
+  minX: number, maxX: number, minZ: number, maxZ: number,
+): { walls: AABB[]; slabs: WalkableSlab[] } {
+  const index = colliderIndex(colliders);
+  const walls: AABB[] = [];
+  const slabs: WalkableSlab[] = [];
+  const seenW = new Set<AABB>();
+  const seenS = new Set<WalkableSlab>();
+  const x0 = Math.floor(minX / COLLIDER_CELL_M);
+  const x1 = Math.floor(maxX / COLLIDER_CELL_M);
+  const z0 = Math.floor(minZ / COLLIDER_CELL_M);
+  const z1 = Math.floor(maxZ / COLLIDER_CELL_M);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      const cell = index.cells.get(cellKey(cx, cz));
+      if (!cell) continue;
+      for (const w of cell.walls) {
+        if (!seenW.has(w)) { seenW.add(w); walls.push(w); }
+      }
+      for (const s of cell.slabs) {
+        if (!seenS.has(s)) { seenS.add(s); slabs.push(s); }
+      }
+    }
+  }
+  return { walls, slabs };
 }
 
 export interface PlayerPhysicsState {
@@ -251,6 +369,43 @@ export const BERMUDA_POIS: POIDef[] = [
     z: AIRPORT_CENTER.z,
     spawnYaw: Math.PI * 0.5,
     category: 'industrial',
+  },
+  {
+    id: 'porto',
+    name: 'Porto de Bermuda',
+    subtitle: 'Costa Baixa · Navio, Contêineres e Estrada do Cais',
+    x: -116,
+    z: 186,
+    spawnYaw: Math.PI * 0.5,
+    category: 'industrial',
+  },
+  {
+    id: 'barragem',
+    name: 'Barragem da Lagoa',
+    subtitle: 'Ponte de Crista · Vertedouro Descendo para a Baía',
+    x: -158,
+    z: 96,
+    spawnYaw: 0,
+    spawnYOverride: 8.35,
+    category: 'industrial',
+  },
+  {
+    id: 'cidadezinha',
+    name: 'Cidadezinha do Cabo',
+    subtitle: 'Canto Leste · Casinhas em Grade, Praça e Praia',
+    x: 356,
+    z: 86,
+    spawnYaw: Math.PI,
+    category: 'village',
+  },
+  {
+    id: 'praia',
+    name: 'Praia Azul',
+    subtitle: 'Costa Baixa Sul · Areia, Guarda-Sóis e Lancha',
+    x: 48,
+    z: 404,
+    spawnYaw: 0,
+    category: 'village',
   },
   {
     id: 'farol',
@@ -549,6 +704,13 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     // Parte 14: refinamento — posto de resgate e armazém da praça (colisão/loot)
     makeStructure('farol-resgate', 'Posto de Resgate do Farol', 'house-villa', 158, 282, Math.PI, 0xf8fafc, 0xb91c1c, 0x7f1d1d, true),
     makeStructure('mercado-armazem-n', 'Armazém Norte do Mercado', 'house-l', 118, -224, 0, p1.wall, p1.trim, p1.roof),
+    // === 14. CIDADEZINHA DO CABO (canto leste: 6 casinhas em grade) ===
+    makeStructure('cabo-casa-nw', 'Casinha Noroeste · Cabo', 'house-coastal', 330, 56, 0, p2.wall, p2.trim, p2.roof, true),
+    makeStructure('cabo-casa-ne', 'Casinha Nordeste · Cabo', 'house-villa', 382, 56, 0, p0.wall, p0.trim, p0.roof, true),
+    makeStructure('cabo-casa-w', 'Casa da Rua Oeste · Cabo', 'house-l', 330, 116, Math.PI, p3.wall, p3.trim, p3.roof, true),
+    makeStructure('cabo-casa-e', 'Casa da Rua Leste · Cabo', 'house-coastal', 382, 116, Math.PI, p5.wall, p5.trim, p5.roof, true),
+    makeStructure('cabo-mercadinho', 'Mercadinho do Cabo', 'house-villa', 382, 86, -Math.PI * 0.5, 0xf2e8cf, 0x38618c, 0xb23a2e, true),
+    makeStructure('cabo-casa-praca', 'Casa da Pracinha · Cabo', 'house-garden', 330, 86, Math.PI * 0.5, p6.wall, p6.trim, p6.roof, true),
   ];
 
   const pickCarColor = (kind: VehicleKind) => {
@@ -642,7 +804,7 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     { id: 'veh-sentosa-sports', kind: 'sports', name: 'Cupê Costeiro', x: 58, z: 350, rotY: -Math.PI * 0.52, color: 0x1e8394, seats: 2 },
     { id: 'veh-sentosa-moto', kind: 'moto', name: 'Moto Sentosa', x: 54, z: 322, rotY: 0.15, color: pickCarColor('moto'), seats: 2 },
     // Barcos dirigíveis na água (Sentosa sul + canal oeste)
-    { id: 'boat-sentosa', kind: 'boat', name: 'Lancha do Canal Sul', x: -168, z: 200, rotY: 0.2, color: 0x1e7e91, seats: 2, overrideY: WATER_LEVEL + 0.15 },
+    { id: 'boat-sentosa', kind: 'boat', name: 'Lancha do Canal Sul', x: -230, z: 250, rotY: 0.2, color: 0x1e7e91, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     { id: 'boat-oeste', kind: 'boat', name: 'Lancha da Plataforma', x: -300, z: 72, rotY: -0.6, color: 0xc92525, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     // Parte 14: resgate no Farol + picape no Mercado
     { id: 'veh-farol-pickup', kind: 'pickup', name: 'Picape de Resgate', x: 146, z: 272, rotY: 0.3, color: 0xb91c1c, seats: 2 },
@@ -656,13 +818,19 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
       overrideY: getBridgeDeckHeightAt(353.4, 196) ?? 7.6,
     },
     { id: 'veh-ponte-parque-moto', kind: 'moto', name: 'Moto da Saída do Parque', x: 362, z: 286, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
-    { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 462, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
+    { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 478, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     // v49: Base Aérea Águia do Sul — caça pilotável na pista + apoio
     { id: 'fighter-base-aerea', kind: 'fighter', name: 'Caça Águia Furtivo', x: AIRPORT_CENTER.x + AIRPORT_LAYOUT.runway.x, z: AIRPORT_CENTER.z + 72, rotY: Math.PI, color: 0x59636e, seats: 1, overrideY: AIRPORT_CENTER.groundY + 0.16 },
     { id: 'heli-base-aerea', kind: 'helicopter', name: 'Helicóptero da Base Aérea', x: AIRPORT_CENTER.x + 22, z: AIRPORT_CENTER.z - 104, rotY: Math.PI * 0.5, color: 0x3b4d3b, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.18 },
     { id: 'veh-base-jeep', kind: 'jeep', name: 'Jipe Militar da Base', x: AIRPORT_CENTER.x + 70, z: AIRPORT_CENTER.z + 14, rotY: -Math.PI * 0.5, color: 0x4c5e3a, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
     { id: 'veh-base-truck', kind: 'truck', name: 'Caminhão Militar da Base', x: AIRPORT_CENTER.x + 64, z: AIRPORT_CENTER.z - 58, rotY: Math.PI, color: 0x4b5c49, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
     { id: 'veh-base-moto', kind: 'moto', name: 'Moto da Base Aérea', x: AIRPORT_CENTER.x + 84, z: AIRPORT_CENTER.z + 8, rotY: Math.PI * 0.5, color: 0x2b2f36, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
+    // v54: cidadezinha, porto, barragem e praia com transporte próprio
+    { id: 'veh-cabo-pickup', kind: 'pickup', name: 'Picape da Cidadezinha', x: 350, z: 74, rotY: 0.05, color: pickCarColor('pickup'), seats: 2 },
+    { id: 'veh-cabo-moto', kind: 'moto', name: 'Moto do Cabo', x: 362, z: 98, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
+    { id: 'veh-porto-truck', kind: 'truck', name: 'Caminhão do Porto', x: -104, z: 176, rotY: Math.PI * 0.5, color: pickCarColor('truck'), seats: 2 },
+    { id: 'veh-barragem-jeep', kind: 'jeep', name: 'Jipe da Barragem', x: -155, z: 118, rotY: 0.04, color: 0x4c5e3a, seats: 2, overrideY: 8.35 },
+    { id: 'boat-praia', kind: 'boat', name: 'Lancha da Praia Azul', x: 86, z: 462, rotY: -0.25, color: 0x1e7e91, seats: 2, overrideY: WATER_LEVEL + 0.15 },
   ];
 
   // 9 Long-Range Functional Ziplines (verified clear of all buildings, roofs, fences & roads!)
@@ -1081,9 +1249,38 @@ export function buildWorldColliders(
   // v50: cruzamentos sem ilha de rotatória — centro livre p/ carro e a pé.
 
   // v30: colisores do parque (só Bermuda)
-  if (ACTIVE_MAP_ID === 'bermuda') { addParkColliders(walls, cylinders, slabs, ramps); addAirportColliders(walls, cylinders, slabs); }
+  if (ACTIVE_MAP_ID === 'bermuda') { addParkColliders(walls, cylinders, slabs, ramps); addAirportColliders(walls, cylinders, slabs); addDamColliders(walls, cylinders, slabs); }
 
   return { walls, cylinders, slabs, ramps, dynamicVehicles };
+}
+
+/** v54: colisores da Barragem da Lagoa — crista firme, parapetos com vão
+ *  no cruzamento da Ponte Oceânica, torres de comporta sólidas. */
+function addDamColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: WalkableSlab[]): void {
+  const { x, zNorth, zSouth, deckY, width } = DAM_LAYOUT;
+  slabs.push({
+    minX: x - width / 2, maxX: x + width / 2,
+    minZ: zNorth, maxZ: zSouth,
+    topY: deckY, thickness: 1.2, surface: 'concrete', floorLabel: 'Crista da Barragem',
+  });
+  for (const side of [-1, 1]) {
+    const px = x + side * (width / 2 - 0.35);
+    // vão z 62..82: cruzamento com a Ponte Oceânica
+    for (const [z1, z2] of [[zNorth, 62], [82, zSouth]] as const) {
+      walls.push({
+        minX: px - 0.35, maxX: px + 0.35, minY: deckY - 0.4, maxY: deckY + 1.15,
+        minZ: z1, maxZ: z2, tag: 'barragem-parapeto',
+      });
+    }
+  }
+  for (const tz of [22, 75, 128]) {
+    cylinders.push({ x: x + width / 2 + 1.6, z: tz, radius: 2.2, minY: deckY - 2, maxY: deckY + 5.4, tag: 'barragem-torre' });
+  }
+  // parede da barragem sólida abaixo da crista (não atravessa a nado)
+  walls.push({
+    minX: x - 4.6, maxX: x + 4.6, minY: -8, maxY: deckY - 0.55,
+    minZ: zNorth + 4, maxZ: zSouth - 4, tag: 'barragem-parede',
+  });
 }
 
 /** Colisores do Parque Estrela do Sul: cerca com entrada, brinquedos sólidos,
@@ -1715,7 +1912,8 @@ export function resolveWorldCollisions(
   const feetY = pos.y + 0.28;
   const headY = pos.y + PLAYER_HEIGHT - 0.12;
   for (let pass = 0; pass < 3; pass++) {
-    for (const w of colliders.walls) {
+    const near = collidersNear(colliders, pos.x, pos.z); // v53: só a vizinhança
+    for (const w of near.walls) {
       if (headY <= w.minY || feetY >= w.maxY) continue;
       const cx = Math.max(w.minX, Math.min(pos.x, w.maxX));
       const cz = Math.max(w.minZ, Math.min(pos.z, w.maxZ));
@@ -1739,7 +1937,7 @@ export function resolveWorldCollisions(
         else pos.z = w.maxZ + radius;
       }
     }
-    for (const c of colliders.cylinders) {
+    for (const c of near.cylinders) {
       if (headY <= c.minY || feetY >= c.maxY) continue;
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
@@ -1798,19 +1996,20 @@ export function sampleSupportHeight(
   colliders: WorldColliders,
   maxStepUp = 1.05,
 ): { y: number; surface: SurfaceType; floorLabel: string; onStructure: boolean } {
-  let bestY = getTerrainHeight(x, z);
-  let bestSurface: SurfaceType = getSurfaceType(x, z);
+  // v53: uma amostragem só (antes eram 4 cálculos do campo de estrada)
+  const sample = getTerrainSample(x, z);
+  let bestY = sample.height;
+  let bestSurface: SurfaceType = sample.surface;
   let bestLabel = bestY <= WATER_LEVEL + 0.05 ? 'Fundo do Mar' : 'Solo';
   let onStructure = false;
 
   // v36: asfalto visual fica ~0,11m acima do terreno; apoio acompanha
   // para a perna não entrar na estrada/cantos.
-  const road = getRoadInfo(x, z);
-  if (road.edgeBlend > 0 && bestY > WATER_LEVEL + 0.5) {
+  if (sample.roadWeight > 0 && bestY > WATER_LEVEL + 0.5) {
     // v45: apoio na pista nivelada (mesma altura do asfalto visual)
-    const roadY = getRoadSurfaceHeight(x, z) ?? bestY + 0.12 * road.edgeBlend;
+    const roadY = sample.roadSurfaceY ?? bestY + 0.12 * sample.roadWeight;
     if (roadY <= currentY + maxStepUp && roadY > bestY) {
-      bestY = roadY; bestSurface = road.isDirt ? 'sand' : 'road'; bestLabel = 'Estrada';
+      bestY = roadY; bestSurface = 'road'; bestLabel = 'Estrada';
     }
   }
   const bridgeY = getBridgeDeckHeightAt(x, z);
@@ -1828,8 +2027,9 @@ export function sampleSupportHeight(
     onStructure = true;
   }
 
-  for (let i = 0; i < colliders.slabs.length; i++) {
-    const slab = colliders.slabs[i];
+  const nearSupport = collidersNear(colliders, x, z); // v53
+  for (let i = 0; i < nearSupport.slabs.length; i++) {
+    const slab = nearSupport.slabs[i];
     if (
       x >= slab.minX - PLAYER_RADIUS * 0.45 &&
       x <= slab.maxX + PLAYER_RADIUS * 0.45 &&
@@ -1846,8 +2046,8 @@ export function sampleSupportHeight(
     }
   }
 
-  for (let i = 0; i < colliders.ramps.length; i++) {
-    const r = colliders.ramps[i];
+  for (let i = 0; i < nearSupport.ramps.length; i++) {
+    const r = nearSupport.ramps[i];
     if (
       x >= r.minX - 0.15 &&
       x <= r.maxX + 0.15 &&
@@ -1915,11 +2115,14 @@ export function cameraClearFraction(
 ): number {
   const d = { x: desired.x - origin.x, y: desired.y - origin.y, z: desired.z - origin.z };
   let best = 1;
-  for (const w of colliders.walls) {
+  const nearCam = collidersInBox(colliders,
+    Math.min(origin.x, desired.x), Math.max(origin.x, desired.x),
+    Math.min(origin.z, desired.z), Math.max(origin.z, desired.z)); // v53
+  for (const w of nearCam.walls) {
     const t = segmentAabbT(origin, d, w);
     if (t > 0.02 && t < best) best = t;
   }
-  for (const s of colliders.slabs) {
+  for (const s of nearCam.slabs) {
     const t = segmentAabbT(origin, d, {
       minX: s.minX, maxX: s.maxX, minZ: s.minZ, maxZ: s.maxZ,
       minY: s.topY - s.thickness, maxY: s.topY,
@@ -1975,9 +2178,10 @@ export function resolvePlayerStep(
     nz = Math.max(-limit, Math.min(limit, nz + moveZ * subDt));
 
     for (let pass = 0; pass < 3; pass++) {
+      const nearStep = collidersNear(colliders, nx, nz); // v53: só a vizinhança
       // 1. Solid AABB walls, fences, buildings, vehicles & Oil Rig jacket legs
-      for (let i = 0; i < colliders.walls.length; i++) {
-        const w = colliders.walls[i];
+      for (let i = 0; i < nearStep.walls.length; i++) {
+        const w = nearStep.walls[i];
         if (headCheckY <= w.minY || feetCheckY >= w.maxY) continue;
 
         const closestX = Math.max(w.minX, Math.min(nx, w.maxX));
@@ -2007,8 +2211,8 @@ export function resolvePlayerStep(
       }
 
       // 2. Solid Cylindrical Colliders (Tree Trunks, Palm Trunks, Large Coastal Boulders!)
-      for (let i = 0; i < colliders.cylinders.length; i++) {
-        const c = colliders.cylinders[i];
+      for (let i = 0; i < nearStep.cylinders.length; i++) {
+        const c = nearStep.cylinders[i];
         if (headCheckY <= c.minY || feetCheckY >= c.maxY) continue;
         const dx = nx - c.x;
         const dz = nz - c.z;
@@ -2151,8 +2355,9 @@ export function resolvePlayerStep(
   let ny = state.y + state.vy * clampedDt;
 
   if (state.vy > 0) {
-    for (let i = 0; i < colliders.slabs.length; i++) {
-      const slab = colliders.slabs[i];
+    const nearCeil = collidersNear(colliders, nx, nz); // v53
+    for (let i = 0; i < nearCeil.slabs.length; i++) {
+      const slab = nearCeil.slabs[i];
       if (nx >= slab.minX && nx <= slab.maxX && nz >= slab.minZ && nz <= slab.maxZ) {
         const slabBottom = slab.topY - slab.thickness;
         if (state.y + PLAYER_HEIGHT <= slabBottom + 0.25 && ny + PLAYER_HEIGHT > slabBottom) {
@@ -2419,8 +2624,9 @@ export function findSafeVehicleExitPoint(
   for (const cand of candidates) {
     const sup = sampleSupportHeight(cand.x, v.y + 1.5, cand.z, colliders, 1.4);
     let blocked = false;
-    for (let i = 0; i < colliders.walls.length; i++) {
-      const w = colliders.walls[i];
+    const nearExit = collidersNear(colliders, cand.x, cand.z); // v53
+    for (let i = 0; i < nearExit.walls.length; i++) {
+      const w = nearExit.walls[i];
       if (sup.y + 1.6 <= w.minY || sup.y + 0.3 >= w.maxY) continue;
       if (cand.x > w.minX - 0.45 && cand.x < w.maxX + 0.45 && cand.z > w.minZ - 0.45 && cand.z < w.maxZ + 0.45) {
         blocked = true;
@@ -2516,8 +2722,9 @@ export function stepGroundVehicle(
   let hitObstacle = false;
 
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < colliders.walls.length; i++) {
-      const w = colliders.walls[i];
+    const nearVeh = collidersNear(colliders, nx, nz); // v53
+    for (let i = 0; i < nearVeh.walls.length; i++) {
+      const w = nearVeh.walls[i];
       if (topY <= w.minY || feetY >= w.maxY) continue;
       const cx = Math.max(w.minX, Math.min(nx, w.maxX));
       const cz = Math.max(w.minZ, Math.min(nz, w.maxZ));
@@ -2539,8 +2746,8 @@ export function stepGroundVehicle(
       }
     }
 
-    for (let i = 0; i < colliders.cylinders.length; i++) {
-      const c = colliders.cylinders[i];
+    for (let i = 0; i < nearVeh.cylinders.length; i++) {
+      const c = nearVeh.cylinders[i];
       if (topY <= c.minY || feetY >= c.maxY) continue;
       const dx = nx - c.x;
       const dz = nz - c.z;
@@ -2733,8 +2940,9 @@ export function stepHelicopter(
   const heliTop = ny + 3.0;
   const heliRadius = 2.45;
   let hitObstacle = false;
-  for (let i = 0; i < colliders.walls.length; i++) {
-    const w = colliders.walls[i];
+  const nearHeli = collidersNear(colliders, nx, nz); // v53
+  for (let i = 0; i < nearHeli.walls.length; i++) {
+    const w = nearHeli.walls[i];
     if (heliTop <= w.minY || heliBottom >= w.maxY) continue;
     const cx = Math.max(w.minX, Math.min(nx, w.maxX));
     const cz = Math.max(w.minZ, Math.min(nz, w.maxZ));
@@ -2751,8 +2959,8 @@ export function stepHelicopter(
       hitObstacle = true;
     }
   }
-  for (let i = 0; i < colliders.cylinders.length; i++) {
-    const c = colliders.cylinders[i];
+  for (let i = 0; i < nearHeli.cylinders.length; i++) {
+    const c = nearHeli.cylinders[i];
     if (heliTop <= c.minY || heliBottom >= c.maxY) continue;
     const dx = nx - c.x;
     const dz = nz - c.z;
@@ -2809,8 +3017,9 @@ export function sampleCameraFloorY(
     floorY = bridgeY;
   }
 
-  for (let i = 0; i < colliders.slabs.length; i++) {
-    const slab = colliders.slabs[i];
+  const nearFloor = collidersNear(colliders, x, z); // v53
+  for (let i = 0; i < nearFloor.slabs.length; i++) {
+    const slab = nearFloor.slabs[i];
     if (
       anchorY >= slab.topY - 0.15 &&
       x >= slab.minX - 0.4 &&
@@ -2978,7 +3187,8 @@ export function stepFighterJet(
   const bottom = ny + 0.25; const top = ny + 2.9; const radius = 3.1;
   const speedBefore = Math.abs(v.speed);
   let hit = false;
-  for (const w of colliders.walls) {
+  const nearJet = collidersNear(colliders, nx, nz); // v53
+  for (const w of nearJet.walls) {
     if (top <= w.minY || bottom >= w.maxY) continue;
     const cx = Math.max(w.minX, Math.min(nx, w.maxX));
     const cz = Math.max(w.minZ, Math.min(nz, w.maxZ));
@@ -2988,7 +3198,7 @@ export function stepFighterJet(
       nx += (dx / d) * push; nz += (dz / d) * push; hit = true;
     }
   }
-  for (const c of colliders.cylinders) {
+  for (const c of nearJet.cylinders) {
     if (top <= c.minY || bottom >= c.maxY) continue;
     const dx = nx - c.x; const dz = nz - c.z;
     const minDist = radius + c.radius; const dSq = dx * dx + dz * dz;

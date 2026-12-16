@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ROAD_NODES, ROAD_SEGMENTS, getRoadJunctions, getRoadSurfaceHeight,
+  ROAD_NODES, ROAD_SEGMENTS, getBridgeDeckHeightAt, getRoadJunctions, getRoadSurfaceHeight,
   getTerrainHeight,
 } from '../src/map/terrain.ts';
 import {
@@ -163,23 +163,24 @@ test('v51 cruzamento: formato das bocas, sem disco/anel de rotatória', () => {
       let prev = null;
       for (let d = -j.radius; d <= j.radius; d += 0.5) {
         const x = j.x + dx * d; const z = j.z + dz * d;
-        const surf = getRoadSurfaceHeight(x, z);
-        assert.ok(surf !== null, `${j.id} sem asfalto`);
+        const roadSurf = getRoadSurfaceHeight(x, z) ?? -Infinity;
+        const surf = Math.max(roadSurf, getBridgeDeckHeightAt(x, z) ?? -Infinity);
+        assert.ok(Number.isFinite(surf), `${j.id} sem asfalto`);
         const sup = sampleSupportHeight(x, surf + 0.2, z, bpCols, 1.45);
         assert.ok(Math.abs(sup.y - surf) <= 0.12, `${j.id} apoio vs asfalto`);
-        if (prev !== null) maxJump = Math.max(maxJump, Math.abs(surf - prev));
-        prev = surf;
+        if (prev !== null) maxJump = Math.max(maxJump, Math.abs(roadSurf - prev));
+        prev = roadSurf;
       }
     }
   }
   assert.ok(maxJump <= 0.05, `sem degrau: maior salto ${maxJump.toFixed(3)}m`);
 });
 
-test('v51 identidade: vc57, mesmo package, landscape', () => {
+test('v51 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /52\.0-marcador-mapa-squad-distancia/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /52\.0\.0-marcador-mapa-squad-distancia/);
+  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
 });

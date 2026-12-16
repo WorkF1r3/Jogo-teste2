@@ -96,11 +96,11 @@ test('v52 squad: nome, distância em metros e direção de cada companheiro', ()
   assert.ok(match.includes("e.team === 'ally'"), 'online do squad no snapshot');
 });
 
-test('v52 identidade: vc57, mesmo package, landscape', () => {
+test('v52 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="57"/);
-  assert.match(manifest, /52\.0-marcador-mapa-squad-distancia/);
+  assert.match(manifest, /android:versionCode="59"/);
+  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /52\.0\.0-marcador-mapa-squad-distancia/);
+  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
 });

@@ -51,8 +51,28 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): He
   const figures = new Map<Gender, HumanFigure>();
   let active: HumanFigure | null = null;
 
+  const loading = new Set<Gender>();
+  const ensureGender = (gender: Gender): void => {
+    // v53: só carrega o modelo do personagem em uso (antes os dois GLB,
+    // 2,7 MB, eram parseados no lobby mesmo usando um só). O outro entra
+    // ao trocar de personagem; na partida os bots carregam os dois.
+    if (figures.has(gender) || loading.has(gender)) return;
+    loading.add(gender);
+    loadHumanTemplate(gender).then((template) => {
+      loading.delete(gender);
+      const fig = createHumanFigure(template, gender, { backpack, helmetLevel, vestLevel, outfitEquipped, wardrobe });
+      fig.group.visible = false;
+      figures.set(gender, fig);
+      group.add(fig.group);
+      activate();
+    }).catch(() => {
+      loading.delete(gender);
+      /* sem boneco quadrado de reserva: tenta de novo ao reativar */
+    });
+  };
   const activate = (): void => {
     const gender = characterById(character).gender;
+    ensureGender(gender);
     for (const [g, fig] of figures) fig.group.visible = g === gender;
     active = figures.get(gender) ?? null;
     if (active) {
@@ -64,15 +84,7 @@ export function buildHero(jacketIndex: number, charId: CharacterId = 'nina'): He
       active.setVest(vestLevel);
     }
   };
-  for (const gender of ['f', 'm'] as Gender[]) {
-    loadHumanTemplate(gender).then((template) => {
-      const fig = createHumanFigure(template, gender, { backpack, helmetLevel, vestLevel, outfitEquipped, wardrobe });
-      fig.group.visible = false;
-      figures.set(gender, fig);
-      group.add(fig.group);
-      activate();
-    }).catch(() => { /* sem boneco quadrado de reserva: tenta de novo no próximo build */ });
-  }
+  activate();
 
   return {
     group,

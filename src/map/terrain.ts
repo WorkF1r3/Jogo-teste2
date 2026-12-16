@@ -24,6 +24,30 @@ export const OIL_RIG_CENTER = { x: -292, z: 72, deckY: 6.4 } as const;
 /** Harbor & Giant Cargo Ship ("Porto de Bermuda") moored on the Southwest Harbor Quay */
 export const HARBOR_CENTER = { x: -148, z: 186, dockY: 4.2 } as const;
 
+/** v54: Barragem da Lagoa — parede de concreto segurando a lagoa (leste)
+ *  contra a baía (oeste), com vertedouro descendo para a água de baixo e
+ *  ponte de crista norte-sul ligando Clock Tower ao Porto. */
+export const DAM_CENTER = { x: -158, z: 75, deckY: 8.2 } as const;
+export const DAM_LAYOUT = {
+  x: -158, zNorth: 0, zSouth: 150, deckY: 8.2, width: 11,
+  spillwayZ: [34, 58, 92, 116],
+} as const;
+
+/** v54: leitura do mapa por regiões — cada canto com uma função e um
+ *  relevo próprio, no espírito Bermuda (original): serra alta ao norte,
+ *  planície reta no centro/sudeste, costa baixa com porto/praia ao sul,
+ *  aeroporto plano a oeste, parque plano a leste, cidadezinha no canto. */
+export const MAP_REGIONS = [
+  { id: 'serra-norte', name: 'Serra Norte', kind: 'montanhosa', x: 0, z: -150, radius: 300 },
+  { id: 'planalto-leste', name: 'Planalto da Fábrica', kind: 'alta', x: 274, z: -24, radius: 90 },
+  { id: 'planicie-central', name: 'Planície Central', kind: 'plana', x: 130, z: 60, radius: 180 },
+  { id: 'costa-baixa', name: 'Costa Baixa · Porto e Praia', kind: 'baixa', x: -40, z: 300, radius: 240 },
+  { id: 'base-aerea', name: 'Base Aérea Águia do Sul', kind: 'plana', x: -492, z: -118, radius: 170 },
+  { id: 'parque', name: 'Parque Estrela do Sul', kind: 'plana', x: 408, z: 346, radius: 110 },
+  { id: 'cidadezinha-cabo', name: 'Cidadezinha do Cabo', kind: 'plana', x: 356, z: 86, radius: 70 },
+  { id: 'barragem', name: 'Barragem da Lagoa', kind: 'baixa', x: -158, z: 75, radius: 90 },
+] as const;
+
 /** v30: Parque Estrela do Sul — parque de diversões original na nova ponta
  *  leste da ilha (expansão de Sentosa). Só existe no mapa Bermuda. */
 export const PARK_CENTER = { x: 408, z: 346, radius: 96, groundY: 5.2 } as const;
@@ -113,6 +137,18 @@ export const RENAN_BRIDGES: SmallBridgeDef[] = [
     style: 'park',
   },
   {
+    // v54: ponte de crista da barragem (norte-sul sobre a baía)
+    id: 'bridge-dam',
+    name: 'Ponte da Barragem · Lagoa ↔ Baía',
+    x1: DAM_LAYOUT.x,
+    z1: DAM_LAYOUT.zNorth,
+    x2: DAM_LAYOUT.x,
+    z2: DAM_LAYOUT.zSouth,
+    width: DAM_LAYOUT.width,
+    deckY: DAM_LAYOUT.deckY,
+    style: 'dam',
+  },
+  {
     id: 'bridge-oil-rig',
     name: 'Ponte Oceânica · Plataforma de Petróleo',
     x1: -124,
@@ -150,22 +186,28 @@ function seededRand(seed: number): () => number {
 // WIDE NODE-GRAPH ROAD NETWORK (Every intersection is an exact hub — zero seams!)
 // ============================================================================
 export const ROAD_NODES: RoadNode[] = [
-  // Northern Gentle Ridge & Coastal Ring
+  // v54: rede organizada por avenidas — nada de diagonal atravessando o
+  // mapa sem sentido. Serra norte (montanha), avenida central reta,
+  // anel oeste pela barragem/porto, grade da cidadezinha e do vilarejo,
+  // retângulo costeiro de Sentosa/praia, acessos únicos de parque/base.
+  // Serra Norte (área montanhosa/alta)
   { id: 'observatory', x: -238, z: -136, padRadius: 7.4 },
+  { id: 'hangarNorte', x: -124, z: -186, padRadius: 7.0 },
   { id: 'northPass', x: 48, z: -192, padRadius: 6.4 },
+  { id: 'mercado', x: 118, z: -168, padRadius: 6.8 },
   { id: 'mill', x: 238, z: -132, padRadius: 7.4 },
-  // Central Peak Ridge
   { id: 'peak', x: -16, z: -112, padRadius: 7.6 },
   { id: 'bimaNorth', x: 48, z: -96, padRadius: 6.8 },
-  // Wide East-West Spine (spans > 520m laterally!)
+  { id: 'hangarSwitch', x: -102, z: -108, padRadius: 6.4 },
+  // Avenida Central reta (oeste -> leste, z=-24)
   { id: 'nwCoast', x: -304, z: -64, padRadius: 6.2 },
   { id: 'clockPlaza', x: -206, z: -24, padRadius: 7.6 },
   { id: 'midWest', x: -84, z: -24, padRadius: 6.6 },
   { id: 'bimaCross', x: 48, z: -24, padRadius: 7.8 },
   { id: 'midEast', x: 160, z: -24, padRadius: 6.6 },
   { id: 'factoryPlaza', x: 262, z: -24, padRadius: 7.6 },
-  { id: 'farEastCoast', x: 326, z: 36, padRadius: 6.2 },
-  // Central Lagoon Bank & Renan Village Island Crossroads
+  { id: 'capeTownNorth', x: 356, z: -24, padRadius: 6.6 },
+  // Lagoa, ilha central e barragem (costa baixa oeste)
   { id: 'renanNorthBank', x: -84, z: 12, padRadius: 6.4 },
   { id: 'renanNorth', x: -84, z: 36, padRadius: 5.4 },
   { id: 'renanWest', x: -122, z: 72, padRadius: 5.8 },
@@ -173,38 +215,39 @@ export const ROAD_NODES: RoadNode[] = [
   { id: 'renanEast', x: -46, z: 72, padRadius: 5.6 },
   { id: 'renanSouth', x: -84, z: 98, padRadius: 5.2 },
   { id: 'renanEastBank', x: -8, z: 72, padRadius: 6.6 },
-  // Bimasakti Central-South Hub
+  { id: 'damNorth', x: -158, z: 0, padRadius: 7.0 },
+  { id: 'damSouth', x: -158, z: 150, padRadius: 7.0 },
+  { id: 'porto', x: -104, z: 186, padRadius: 7.0 },
+  { id: 'swShore', x: -58, z: 158, padRadius: 6.4 },
+  // Centro-sul plano
   { id: 'bimaSouth', x: 48, z: 42, padRadius: 7.0 },
   { id: 'bimaLagoon', x: 48, z: 72, padRadius: 6.8 },
-  { id: 'swShore', x: -58, z: 158, padRadius: 6.4 },
-  // Pochinok Giant Flat Village Compound (14 Houses on broad flat SE plain!)
+  { id: 'bridgeNorth', x: 48, z: 162, padRadius: 7.4 },
+  // Vilarejo plano (grade ortogonal)
   { id: 'pochinokNorth', x: 205, z: 32, padRadius: 6.6 },
   { id: 'pochinokWest', x: 132, z: 86, padRadius: 6.6 },
   { id: 'pochinokCenter', x: 205, z: 86, padRadius: 7.4 },
   { id: 'pochinokEast', x: 282, z: 86, padRadius: 6.6 },
   { id: 'pochinokSouth', x: 205, z: 146, padRadius: 6.6 },
-  // Main Bridge North & South Approaches + Expanded Sentosa Island
-  { id: 'bridgeNorth', x: 48, z: 162, padRadius: 7.4 }, // v48: rotatória antes da rampa da Ponte Sul
+  // Cidadezinha do Cabo (canto leste, grade pequena)
+  { id: 'capeTownWest', x: 330, z: 86, padRadius: 6.4 },
+  { id: 'capeTownCenter', x: 356, z: 86, padRadius: 7.2 },
+  { id: 'capeTownEast', x: 382, z: 86, padRadius: 6.4 },
+  { id: 'capeTownSouth', x: 356, z: 116, padRadius: 6.8 },
+  // Ponte Sul + Sentosa/praia (retângulo costeiro) + parque (só até o portão)
   { id: 'bridgeSouth', x: 48, z: 312, padRadius: 7.4 },
   { id: 'sentosaCenter', x: 48, z: 346, padRadius: 7.2 },
   { id: 'sentosaWest', x: -42, z: 346, padRadius: 6.2 },
   { id: 'sentosaEast', x: 138, z: 346, padRadius: 6.2 },
   { id: 'sentosaFarEast', x: 196, z: 346, padRadius: 6.4 },
+  { id: 'sentosaSouthWest', x: -42, z: 392, padRadius: 6.2 },
   { id: 'sentosaSouth', x: 48, z: 392, padRadius: 6.2 },
-  // New Expanded Sectors: Hangar Norte & Cape Town (Cabo Leste)
-  { id: 'hangarNorte', x: -124, z: -186, padRadius: 7.0 },
-  { id: 'capeTownNorth', x: 356, z: -24, padRadius: 6.6 },
-  { id: 'capeTownCenter', x: 356, z: 86, padRadius: 7.2 },
-  { id: 'capeTownSouth', x: 356, z: 108, padRadius: 6.8 }, // v48: rotatória antes da rampa da Ponte do Parque
-  // v30: estrada da expansão leste até a entrada do parque
+  { id: 'sentosaSouthEast', x: 138, z: 392, padRadius: 6.2 },
   { id: 'parkRoadMid', x: 252, z: 346, padRadius: 6.2 },
   { id: 'parkGate', x: 300, z: 346, padRadius: 7.0 },
-  { id: 'parkPlaza', x: 348, z: 346, padRadius: 7.4 },
-  // v45: cabeceiras da Ponte do Parque (norte = continente, sul = parque)
   { id: 'parkBridgeNorth', x: 356, z: 124, padRadius: 7.0 },
   { id: 'parkBridgeSouth', x: 356, z: 278, padRadius: 7.0 },
-  { id: 'parkNorth', x: 338, z: 314, padRadius: 6.6 },
-  // v49: acesso à Base Aérea Águia do Sul (nova ponta oeste)
+  // Base aérea (ponta oeste plana)
   { id: 'airportCauseway', x: -356, z: -92, padRadius: 7.0 },
   { id: 'airportGate', x: -388, z: -118, padRadius: 7.4 },
   { id: 'airportApron', x: -446, z: -118, padRadius: 7.0 },
@@ -219,87 +262,80 @@ function roadEdge(fromId: string, toId: string, halfWidth: number, isBridge = fa
 }
 
 const BASE_ROADS: RoadSegment[] = [
-  // 1. Grand North-South Highway: North Pass -> Bimasakti -> Bridge North
-  roadEdge('northPass', 'bimaNorth', 4.6),
-  roadEdge('bimaNorth', 'bimaCross', 4.8),
-  roadEdge('bimaCross', 'bimaSouth', 4.8),
-  roadEdge('bimaSouth', 'bimaLagoon', 4.6),
-  roadEdge('bimaLagoon', 'bridgeNorth', 4.8),
-
-  // 2. Grand East-West Highway: Clock Tower -> MidWest -> Bimasakti -> MidEast -> Factory
+  // 1. Avenida da Serra (montanha): Observatório -> Hangar -> Passo ->
+  //    Mercado -> Mill, com descidas nomeadas para a avenida central.
+  roadEdge('observatory', 'hangarNorte', 4.2),
+  roadEdge('hangarNorte', 'northPass', 4.2),
+  roadEdge('northPass', 'mercado', 4.2),
+  roadEdge('mercado', 'mill', 4.2),
+  roadEdge('observatory', 'clockPlaza', 4.2),
+  roadEdge('hangarNorte', 'hangarSwitch', 4.0),
+  roadEdge('hangarSwitch', 'midWest', 4.0),
+  roadEdge('northPass', 'bimaNorth', 4.4),
+  roadEdge('peak', 'bimaNorth', 4.2),
+  roadEdge('mercado', 'midEast', 4.0),
+  roadEdge('mill', 'factoryPlaza', 4.2),
+  // 2. Avenida Central reta, de Clock Tower à Cidadezinha do Cabo.
+  roadEdge('nwCoast', 'clockPlaza', 4.2),
   roadEdge('clockPlaza', 'midWest', 4.6),
   roadEdge('midWest', 'bimaCross', 4.8),
   roadEdge('bimaCross', 'midEast', 4.8),
   roadEdge('midEast', 'factoryPlaza', 4.6),
-
-  // 3. Northern Scenic Highway: Observatory <-> Hangar Norte <-> NorthPass <-> Mill
-  roadEdge('observatory', 'northPass', 4.2),
-  roadEdge('observatory', 'hangarNorte', 4.2),
-  roadEdge('hangarNorte', 'northPass', 4.2),
-  roadEdge('northPass', 'mill', 4.2),
-  roadEdge('observatory', 'peak', 4.2),
-  roadEdge('peak', 'bimaNorth', 4.4),
-  roadEdge('peak', 'mill', 4.2),
-  roadEdge('peak', 'midWest', 4.0),
-
-  // 4. Outer West & East Coastal Drives + Cape Town (Cabo Leste)
-  roadEdge('observatory', 'nwCoast', 4.0),
-  roadEdge('nwCoast', 'clockPlaza', 4.2),
-  roadEdge('observatory', 'clockPlaza', 4.0),
-  roadEdge('midWest', 'renanNorthBank', 4.2),
-  roadEdge('renanEastBank', 'swShore', 4.0),
+  roadEdge('factoryPlaza', 'capeTownNorth', 4.4),
+  // 3. Eixo norte-sul central: Passo -> Vila -> Ponte Sul.
+  roadEdge('bimaNorth', 'bimaCross', 4.8),
+  roadEdge('bimaCross', 'bimaSouth', 4.8),
+  roadEdge('bimaSouth', 'bimaLagoon', 4.6),
+  roadEdge('bimaLagoon', 'bridgeNorth', 4.8),
+  // 4. Anel oeste baixo: Clock -> Barragem (crista) -> Porto -> Ponte Sul,
+  //    com a lagoa/ilha central ligada por pontes curtas.
+  roadEdge('clockPlaza', 'damNorth', 4.4),
+  roadEdge('damNorth', 'damSouth', 5.0, true),
+  roadEdge('damSouth', 'porto', 4.4),
+  roadEdge('porto', 'swShore', 4.4),
   roadEdge('swShore', 'bridgeNorth', 4.2),
-
-  roadEdge('mill', 'factoryPlaza', 4.2),
-  roadEdge('mill', 'capeTownNorth', 4.2),
-  roadEdge('factoryPlaza', 'farEastCoast', 4.0),
-  roadEdge('farEastCoast', 'capeTownNorth', 4.0),
-  roadEdge('capeTownNorth', 'capeTownCenter', 4.2),
-  roadEdge('farEastCoast', 'capeTownCenter', 4.0),
-  roadEdge('farEastCoast', 'pochinokEast', 4.0),
-  roadEdge('pochinokEast', 'capeTownCenter', 4.2),
-  roadEdge('capeTownCenter', 'capeTownSouth', 4.0),
-  roadEdge('capeTownSouth', 'pochinokEast', 4.2),
-
-  // 5. Pochinok Giant Flat Village Streets (SE Plain)
+  roadEdge('midWest', 'renanNorthBank', 4.2),
+  roadEdge('bimaLagoon', 'renanEastBank', 4.2),
+  roadEdge('renanEastBank', 'swShore', 4.0),
+  roadEdge('renanNorthBank', 'renanNorth', 3.4, true),
+  roadEdge('renanEast', 'renanEastBank', 3.4, true),
+  roadEdge('renanWest', 'renanCenter', 3.6),
+  roadEdge('renanCenter', 'renanEast', 3.6),
+  roadEdge('renanNorth', 'renanCenter', 3.6),
+  roadEdge('renanCenter', 'renanSouth', 3.4),
+  // 5. Vilarejo plano em grade + avenida sul reta até a Ponte Sul.
   roadEdge('midEast', 'pochinokNorth', 4.2),
   roadEdge('bimaSouth', 'pochinokWest', 4.2),
-  roadEdge('bimaLagoon', 'pochinokWest', 4.0),
   roadEdge('pochinokNorth', 'pochinokCenter', 4.2),
   roadEdge('pochinokCenter', 'pochinokSouth', 4.2),
   roadEdge('pochinokWest', 'pochinokCenter', 4.2),
   roadEdge('pochinokCenter', 'pochinokEast', 4.2),
   roadEdge('pochinokSouth', 'bridgeNorth', 4.2),
-
-  // 6. Central Island (Renan Village) Roads & East Bank Connector
-  roadEdge('bimaLagoon', 'renanEastBank', 4.2),
-  roadEdge('renanWest', 'renanCenter', 3.6),
-  roadEdge('renanCenter', 'renanEast', 3.6),
-  roadEdge('renanNorth', 'renanCenter', 3.6),
-  roadEdge('renanCenter', 'renanSouth', 3.4),
-
-  // 7. Sentosa South Island Coastal Loop + Sentosa Leste Extension
+  // 6. Cidadezinha do Cabo (canto leste): rua principal + grade pequena.
+  roadEdge('capeTownNorth', 'capeTownCenter', 4.2),
+  roadEdge('pochinokEast', 'capeTownWest', 4.2),
+  roadEdge('capeTownWest', 'capeTownCenter', 4.0),
+  roadEdge('capeTownCenter', 'capeTownEast', 4.0),
+  roadEdge('capeTownCenter', 'capeTownSouth', 4.0),
+  // 7. Sentosa/praia: avenida costeira reta + retângulo da praia.
+  //    O asfalto para no portão do parque — dentro é piso do parque.
+  roadEdge('bridgeNorth', 'bridgeSouth', 5.2, true),
   roadEdge('bridgeSouth', 'sentosaCenter', 4.5),
   roadEdge('sentosaWest', 'sentosaCenter', 4.0),
   roadEdge('sentosaCenter', 'sentosaEast', 4.0),
   roadEdge('sentosaEast', 'sentosaFarEast', 4.0),
-  roadEdge('sentosaCenter', 'sentosaSouth', 4.0),
-  roadEdge('sentosaWest', 'sentosaSouth', 3.6),
-  roadEdge('sentosaEast', 'sentosaSouth', 3.6),
-  roadEdge('sentosaFarEast', 'sentosaSouth', 3.6),
-  // 8. v30: avenida leste de Sentosa até o Parque Estrela do Sul
   roadEdge('sentosaFarEast', 'parkRoadMid', 4.4),
   roadEdge('parkRoadMid', 'parkGate', 4.4),
-  roadEdge('parkGate', 'parkPlaza', 4.2),
-  // 9. v45: saída alternativa — Cabo Leste -> Ponte do Parque -> parque.
-  // Nenhuma estrada termina na água: o trecho do estreito é ponte.
+  roadEdge('sentosaWest', 'sentosaSouthWest', 3.8),
+  roadEdge('sentosaSouthWest', 'sentosaSouth', 3.8),
+  roadEdge('sentosaSouth', 'sentosaSouthEast', 3.8),
+  roadEdge('sentosaSouthEast', 'sentosaEast', 3.8),
+  roadEdge('sentosaCenter', 'sentosaSouth', 4.0),
+  // 8. Ponte do Parque: saída alternativa da cidadezinha ao portal norte.
   roadEdge('capeTownSouth', 'parkBridgeNorth', 4.6),
   roadEdge('parkBridgeNorth', 'parkBridgeSouth', 4.8, true),
-  roadEdge('parkBridgeSouth', 'parkNorth', 4.6),
-  roadEdge('parkNorth', 'parkPlaza', 4.4),
-  // 10. v49: rodovia oeste até a base aérea grande (aterramento/ponte baixa)
+  // 9. Rodovia da base aérea (acesso único, ponta oeste).
   roadEdge('nwCoast', 'airportCauseway', 4.8),
-  roadEdge('observatory', 'airportCauseway', 4.4),
   roadEdge('airportCauseway', 'airportGate', 5.0),
   roadEdge('airportGate', 'airportApron', 5.0),
 ];
@@ -320,25 +356,25 @@ export interface FlatPad {
 
 export const TERRAIN_PADS: FlatPad[] = [
   // 1. Observatório (Gentle NW Scenic Hill — 14.2m instead of spiky 21m!)
-  { x: -238, z: -136, radius: 52, blend: 38, height: 14.2 },
+  { x: -238, z: -136, radius: 52, blend: 42, height: 19.0 },
   // 2. Mill (Gentle NE Scenic Hill — 13.8m)
-  { x: 238, z: -132, radius: 52, blend: 38, height: 13.8 },
+  { x: 238, z: -132, radius: 52, blend: 42, height: 18.5 },
   // 3. Peak (Central Overlook Ridge — 13.4m)
-  { x: -16, z: -112, radius: 54, blend: 38, height: 13.4 },
+  { x: -16, z: -112, radius: 54, blend: 42, height: 16.5 },
   // 4. Clock Tower (Broad Gentle West Plateau — 8.2m)
-  { x: -222, z: -24, radius: 60, blend: 34, height: 8.2 },
+  { x: -222, z: -24, radius: 60, blend: 34, height: 9.5 },
   // 5. Vila Bimasakti (Flat Central Plains Crossroads — 5.6m)
   { x: 48, z: 6, radius: 68, blend: 34, height: 5.6 },
   // 6. Factory (Flat East Industrial Sector — 7.2m)
-  { x: 274, z: -24, radius: 58, blend: 34, height: 7.2 },
+  { x: 274, z: -24, radius: 58, blend: 36, height: 10.5 },
   // 7. Vilarejo Pochinok (HUGE FLAT VILLAGE PLAIN for 14 clustered houses — 5.8m!)
   { x: 205, z: 86, radius: 92, blend: 38, height: 5.8 },
   // 8. Renan Village (Small Central Island in the Lagoon — 5.2m)
-  { x: RENAN_ISLAND_CENTER.x, z: RENAN_ISLAND_CENTER.z, radius: 34, blend: 12, height: 5.2 },
+  { x: RENAN_ISLAND_CENTER.x, z: RENAN_ISLAND_CENTER.z, radius: 34, blend: 12, height: 4.4 },
   // 9. North Pass, Hangar Norte & SW Shore Outpost Pads
-  { x: 48, z: -192, radius: 28, blend: 22, height: 9.2 },
-  { x: -124, z: -186, radius: 44, blend: 26, height: 9.4 },
-  { x: -58, z: 158, radius: 28, blend: 20, height: 5.6 },
+  { x: 48, z: -192, radius: 28, blend: 26, height: 14.0 },
+  { x: -124, z: -186, radius: 44, blend: 30, height: 15.0 },
+  { x: -58, z: 158, radius: 28, blend: 20, height: 4.2 },
   // 10. Cape Town / Cabo Leste Coastal District Pad
   { x: 356, z: 72, radius: 56, blend: 28, height: 5.8 },
   // 11. Main Bridge Abutments & Broad Sentosa South Island (+ Sentosa Leste)
@@ -353,13 +389,13 @@ export const TERRAIN_PADS: FlatPad[] = [
   { x: 262, z: 346, radius: 46, blend: 26, height: 5.2, bermudaOnly: true },
   // 14. v45: casas em encosta niveladas (porta/piso nao enterrados)
   { x: 16, z: -74, radius: 13, blend: 10, height: 9.9 },
-  { x: 118, z: -176, radius: 44, blend: 16, height: 8.6 },
-  { x: 118, z: -224, radius: 14, blend: 10, height: 8.6 },
+  { x: 118, z: -176, radius: 60, blend: 24, height: 12.5 },
+  { x: 118, z: -224, radius: 14, blend: 10, height: 12.5 },
   // v48: platôs suaves nos cruzamentos íngremes (rotatória sem penhasco)
-  { x: 48, z: -96, radius: 19, blend: 19, height: 11.2 },
+  { x: 48, z: -96, radius: 19, blend: 19, height: 9.8 },
   { x: 356, z: -24, radius: 26, blend: 26, height: 6.0 },
   { x: 160, z: -24, radius: 24, blend: 24, height: 6.5 },
-  { x: -304, z: -64, radius: 22, blend: 24, height: 9.2 },
+  { x: -304, z: -64, radius: 22, blend: 24, height: 8.0 },
   // 15. v49: platô enorme da base aérea + aterramento de acesso oeste.
   // Círculos sobrepostos fazem a ponta oeste alongada norte-sul da pista.
   { x: AIRPORT_CENTER.x, z: AIRPORT_CENTER.z, radius: 132, blend: 48, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
@@ -367,6 +403,19 @@ export const TERRAIN_PADS: FlatPad[] = [
   { x: AIRPORT_CENTER.x, z: AIRPORT_CENTER.z + 92, radius: 96, blend: 42, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
   { x: -356, z: -92, radius: 58, blend: 34, height: 6.4, bermudaOnly: true },
   { x: -404, z: -110, radius: 52, blend: 30, height: AIRPORT_CENTER.groundY, bermudaOnly: true },
+  // 16. v54: costa baixa do porto, cabeceiras da barragem, cidadezinha
+  //     do canto leste e praia sul de Sentosa (areia baixa e reta).
+  { x: HARBOR_CENTER.x, z: HARBOR_CENTER.z, radius: 56, blend: 26, height: 3.6, bermudaOnly: true },
+  { x: -104, z: 186, radius: 30, blend: 20, height: 4.0, bermudaOnly: true },
+  { x: DAM_LAYOUT.x, z: DAM_LAYOUT.zNorth - 6, radius: 18, blend: 14, height: 8.0, bermudaOnly: true },
+  { x: DAM_LAYOUT.x, z: DAM_LAYOUT.zSouth + 8, radius: 22, blend: 16, height: 5.2, bermudaOnly: true },
+  { x: 356, z: 86, radius: 58, blend: 28, height: 5.8, bermudaOnly: true },
+  { x: 48, z: 398, radius: 56, blend: 20, height: 3.4, bermudaOnly: true },
+  // curvas de nível da serra (descida em zigue-zague, sem parede)
+  { x: -102, z: -108, radius: 24, blend: 24, height: 11.0, bermudaOnly: true },
+  { x: 258, z: -8, radius: 36, blend: 20, height: 9.4, bermudaOnly: true },
+  { x: 16, z: 360, radius: 24, blend: 14, height: 5.2, bermudaOnly: true },
+  { x: 80, z: 360, radius: 24, blend: 14, height: 5.2, bermudaOnly: true },
 ];
 
 export function configureTerrainSeed(seed: number): void {
@@ -379,25 +428,8 @@ export function configureTerrainSeed(seed: number): void {
   hillVarC = 0.9 + rand() * 0.22;
   roadProfileCache = null;
 
-  const extras: RoadSegment[] = [];
-  if (rand() > 0.35) {
-    extras.push(roadEdge('bimaNorth', 'midEast', 3.8));
-  }
-  if (rand() > 0.35) {
-    extras.push(roadEdge('bimaSouth', 'pochinokNorth', 3.8));
-  }
-  if (rand() > 0.35) {
-    extras.push(roadEdge('midWest', 'clockPlaza', 4.6));
-  }
-  // Deduplicate edges
-  const seen = new Set<string>();
-  ROAD_SEGMENTS = [...BASE_ROADS, ...extras].filter((seg) => {
-    const k = `${seg.from}-${seg.to}`;
-    const kRev = `${seg.to}-${seg.from}`;
-    if (seen.has(k) || seen.has(kRev)) return false;
-    seen.add(k);
-    return true;
-  });
+  // v54: rede fixa e organizada — a seed não inventa diagonal nova.
+  ROAD_SEGMENTS = [...BASE_ROADS];
 }
 
 configureTerrainSeed(DEFAULT_MAP_SEED);
@@ -578,11 +610,12 @@ function buildRoadProfiles(): RoadProfileCache {
     // nível ao cruzamento.
     const startY = seg.from ? nodeElevation.get(seg.from) : undefined;
     const endY = seg.to ? nodeElevation.get(seg.to) : undefined;
+    const blendLen = Math.min(44, length * 0.5);
     heights = heights.map((h, i) => {
       const d = Math.min(length, i * step);
       let y = h;
-      if (startY !== undefined) y += (startY - y) * (1 - smoothstep(0, 44, d));
-      if (endY !== undefined) y += (endY - y) * (1 - smoothstep(0, 44, length - d));
+      if (startY !== undefined) y += (startY - y) * (1 - smoothstep(0, blendLen, d));
+      if (endY !== undefined) y += (endY - y) * (1 - smoothstep(0, blendLen, length - d));
       return y;
     });
     const pad = seg.halfWidth + 8;
@@ -648,14 +681,14 @@ export function getRoadGradeInfo(x: number, z: number): { height: number; weight
   }
   for (const junction of cache.junctions) {
     const dist = Math.hypot(x - junction.x, z - junction.z);
-    const shoulder = junction.radius + 12;
+    const shoulder = junction.radius + 18;
     if (dist > shoulder) continue;
     const w = dist <= junction.radius
       ? 1 : 1 - smoothstep(junction.radius, shoulder, dist);
     if (w <= 0) continue;
     // Peso reforçado: no cruzamento manda a altura única do nó, então
     // todas as bocas de rua chegam niveladas ao asfalto contínuo.
-    const strong = w * 2.4;
+    const strong = w * 1.45;
     weighted += junction.elevation * strong * strong;
     weightSum += strong * strong;
     maxWeight = Math.max(maxWeight, w);
@@ -752,15 +785,19 @@ export function getBaseTerrainHeight(x: number, z: number): number {
 
   // Only 3 broad, gentle scenic hills (Observatório, Peak, Mill) — smooth drives, no jagged spikes!
   const peakHill =
-    8.4 * hillVarA * Math.exp(-((x + 16) * (x + 16) + (z + 112) * (z + 112)) / (92 * 92));
+    17.5 * hillVarA * Math.exp(-((x + 16) * (x + 16) + (z + 112) * (z + 112)) / (80 * 80));
   const observatoryHill =
-    9.2 * hillVarB * Math.exp(-((x + 238) * (x + 238) + (z + 136) * (z + 136)) / (95 * 95));
+    19.0 * hillVarB * Math.exp(-((x + 238) * (x + 238) + (z + 136) * (z + 136)) / (82 * 82));
   const millHill =
-    8.8 * hillVarC * Math.exp(-((x - 238) * (x - 238) + (z + 132) * (z + 132)) / (95 * 95));
+    18.0 * hillVarC * Math.exp(-((x - 238) * (x - 238) + (z + 132) * (z + 132)) / (82 * 82));
   const clockTerrace =
     2.8 * hillVarA * Math.exp(-((x + 222) * (x + 222) + (z + 24) * (z + 24)) / (85 * 85));
   const factoryTerrace =
     1.9 * hillVarB * Math.exp(-((x - 274) * (x - 274) + (z + 24) * (z + 24)) / (82 * 82));
+
+  const ridgeDz = (z + 152) / 58;
+  const ridgeXMask = 1 - smoothstep(250, 330, Math.abs(x - 4));
+  const northRidge = 7.5 * Math.exp(-ridgeDz * ridgeDz) * ridgeXMask;
 
   let h =
     -7.0 +
@@ -771,7 +808,8 @@ export function getBaseTerrainHeight(x: number, z: number): number {
         observatoryHill +
         millHill +
         clockTerrace +
-        factoryTerrace);
+        factoryTerrace +
+        northRidge);
 
   // Blend in broad flat architectural pads so villages, streets, houses & yards sit 100% level
   for (let i = 0; i < TERRAIN_PADS.length; i++) {
@@ -828,6 +866,45 @@ export function getSurfaceType(x: number, z: number): SurfaceType {
   return 'grass';
 }
 
+/**
+ * v53: altura + superfície + estrada numa amostragem só. O apoio físico
+ * chamava getTerrainHeight + getSurfaceType + getRoadInfo +
+ * getRoadSurfaceHeight no mesmo ponto — o campo de estrada era calculado
+ * 4 vezes por passo de cada personagem/bot. Aqui base e estrada são
+ * calculados uma vez, com resultado idêntico ao das funções separadas.
+ */
+export function getTerrainSample(x: number, z: number): {
+  height: number;
+  surface: SurfaceType;
+  roadWeight: number;
+  roadSurfaceY: number | null;
+} {
+  const base = getBaseTerrainHeight(x, z);
+  // A estrada vale mesmo com a base perto da água (apoio na pista baixa);
+  // só o nivelamento do terreno é que desliga abaixo de WATER_LEVEL+0,8.
+  const grade = getRoadGradeInfo(x, z);
+  let height = base;
+  if (base > WATER_LEVEL + 0.8 && grade && grade.weight > 0) {
+    const graded = grade.height - 0.05;
+    const w = smoothstep(0, 1, grade.weight);
+    height = base * (1 - w) + graded * w;
+  }
+  let surface: SurfaceType;
+  if (height <= WATER_LEVEL + 0.05) surface = 'water';
+  else if (grade?.onRoad && height > 1.5) surface = 'road';
+  else if (height < 1.9) surface = 'sand';
+  else {
+    const n = getTerrainNormal(x, z);
+    surface = n.y < 0.86 || height > 14.8 ? 'rock' : 'grass';
+  }
+  return {
+    height,
+    surface,
+    roadWeight: grade?.weight ?? 0,
+    roadSurfaceY: grade && grade.weight >= 0.08 ? grade.height + 0.04 : null,
+  };
+}
+
 /** Main Steel Truss Bridge, Renan Village Bridges & Offshore Oil Rig Steel Bridge Profiles */
 export function getBridgeDeckHeightAt(x: number, z: number): number | null {
   const halfW = BRIDGE_CONFIG.width * 0.5;
@@ -862,9 +939,24 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
     const relZ = z - b.z1;
     const proj = relX * dirX + relZ * dirZ;
     const perp = Math.abs(-relX * dirZ + relZ * dirX);
-    const rampExtra = b.style === 'offshore' ? 12 : b.style === 'park' ? 20 : 2.2;
-    const rampExtraEnd = b.style === 'park' ? 20 : 2.2;
+    const rampExtra = b.style === 'offshore' ? 12 : b.style === 'park' ? 20 : b.style === 'dam' ? 18 : 2.2;
+    const rampExtraEnd = b.style === 'park' ? 20 : b.style === 'dam' ? 18 : 2.2;
     if (proj >= -rampExtra && proj <= len + rampExtraEnd && perp <= b.width * 0.5) {
+      if (b.style === 'dam') {
+        // Crista reta da barragem: rampas nas cabeceiras, tabuleiro plano
+        // segurando a lagoa; a Ponte Oceânica cruza por cima no meio.
+        if (proj < 0) {
+          const t = (proj + rampExtra) / rampExtra;
+          const baseH = getTerrainHeight(b.x1 - dirX * rampExtra, b.z1 - dirZ * rampExtra);
+          return baseH + (b.deckY - baseH) * smoothstep(0, 1, t);
+        }
+        if (proj > len) {
+          const t = (len + rampExtraEnd - proj) / rampExtraEnd;
+          const baseH = getTerrainHeight(b.x2 + dirX * rampExtraEnd, b.z2 + dirZ * rampExtraEnd);
+          return baseH + (b.deckY - baseH) * smoothstep(0, 1, t);
+        }
+        return b.deckY;
+      }
       if (b.style === 'park') {
         // Rampas suaves nas duas cabeceiras (continente 5,8 m / parque 5,2 m)
         // até o tabuleiro arqueado — carro, moto e a pé atravessam sem degrau.
@@ -889,7 +981,10 @@ export function getBridgeDeckHeightAt(x: number, z: number): number | null {
           return baseH + (b.deckY - baseH) * smoothstep(0, 1, t);
         }
         const t = Math.max(0, Math.min(1, proj / len));
-        return b.deckY + Math.sin(t * Math.PI) * 0.95;
+        // v54: sobe suave até a crista da barragem no cruzamento (x=-158)
+        const damDx = (x - DAM_LAYOUT.x) / 15;
+        const damBump = 0.9 * Math.exp(-damDx * damDx);
+        return b.deckY + Math.sin(t * Math.PI) * 0.95 + damBump;
       }
       const t = Math.max(0, Math.min(1, proj / len));
       const arch = Math.sin(t * Math.PI) * 0.65;
@@ -912,6 +1007,18 @@ export function getZoneInfo(x: number, z: number): { name: string; subtitle: str
   }
   if (Math.hypot(x - PARK_CENTER.x, z - PARK_CENTER.z) < PARK_CENTER.radius + 14) {
     return { name: 'PARQUE ESTRELA DO SUL', subtitle: 'Roda-Gigante, Carrossel, Montanha-Russa e Bate-Bate' };
+  }
+  if (Math.abs(x - DAM_LAYOUT.x) <= 16 && z >= DAM_LAYOUT.zNorth - 16 && z <= DAM_LAYOUT.zSouth + 16) {
+    return { name: 'BARRAGEM DA LAGOA', subtitle: 'Ponte de Crista · Vertedouro para a Baía' };
+  }
+  if (Math.hypot(x - 356, z - 86) < 62) {
+    return { name: 'CIDADEZINHA DO CABO', subtitle: 'Canto Leste · Ruas em Grade e Praia Perto' };
+  }
+  if (z > 378 && x > -90 && x < 190) {
+    return { name: 'PRAIA AZUL', subtitle: 'Costa Baixa Sul · Areia, Guarda-Sóis e Mar' };
+  }
+  if (z < -96 && x > -330 && x < 330) {
+    return { name: 'SERRA NORTE', subtitle: 'Área Montanhosa · Observatório, Pico e Mill' };
   }
   if (Math.hypot(x - HARBOR_CENTER.x, z - HARBOR_CENTER.z) < 48) {
     return { name: 'PORTO DE BERMUDA', subtitle: 'Navio Cargueiro, Contêineres Abertos e Cais' };

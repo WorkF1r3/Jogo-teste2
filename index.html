@@ -130,7 +130,7 @@
               var keys = [];
               for (var i = 0; i < localStorage.length; i++) {
                 var k = localStorage.key(i);
-                if (k && k.indexOf('ilha_bermuda') === 0) keys.push(k);
+                if (k && (k.indexOf('ilha_bermuda') === 0 || k.indexOf('bermuda_profile_') === 0)) keys.push(k); // v53: limpa tudo mesmo
               }
               keys.forEach(function (k) { localStorage.removeItem(k); });
             } catch (e) { /* sem armazenamento: so recarrega */ }
