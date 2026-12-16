@@ -955,7 +955,19 @@ export class Match {
     }
   }
 
+  /** Tiros recentes p/ minimapa, podando os velhos (não cresce a partida toda). */
+  private prunedRecentShots(): Array<{ x: number; z: number; t: number; enemy?: boolean }> {
+    let cut = 0;
+    while (cut < this.recentShots.length && this.time - this.recentShots[cut].t >= 3.5) cut++;
+    if (cut > 0) this.recentShots.splice(0, cut);
+    return this.recentShots.filter((s) => s.enemy
+      && Math.hypot(s.x - this.playerPos.x, s.z - this.playerPos.z) <= 150);
+  }
+
   private drawNameSprite(bot: Bot, sprite: THREE.Sprite): void {
+    const key = `${bot.name}|${Math.round(bot.hp)}|${bot.team}|${bot.zombie ?? ''}`;
+    if (sprite.userData.drawKey === key) return;
+    sprite.userData.drawKey = key;
     const canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
@@ -2603,9 +2615,11 @@ export class Match {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
     this.root.add(mesh);
     this.tracers.push({ mesh, life: 0.09 });
-    if (this.netRole === 'host' && this.netTracerQueue.length < 40) {
+    if (this.netRole === 'host' && this.netTracerQueue.length < 16) {
+      const r1 = (v: number): number => Math.round(v * 10) / 10;
       this.netTracerQueue.push({
-        fx: from.x, fy: from.y, fz: from.z, tx: to.x, ty: to.y, tz: to.z, color,
+        fx: r1(from.x), fy: r1(from.y), fz: r1(from.z),
+        tx: r1(to.x), ty: r1(to.y), tz: r1(to.z), color,
       });
     }
   }
@@ -3113,6 +3127,8 @@ export class Match {
       (tr.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, tr.life / 0.09) * 0.9;
       if (tr.life <= 0) {
         tr.mesh.removeFromParent();
+        tr.mesh.geometry.dispose();
+        (tr.mesh.material as THREE.Material).dispose();
         this.tracers.splice(i, 1);
       }
     }
@@ -6023,7 +6039,7 @@ export class Match {
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
     if (!bot.downed) bot.group.rotation.x = bot.zombie === 'corredor' ? 0.1 : 0;
-    bot.group.scale.set(1, 1, 1);
+    bot.group.scale.setScalar(bot.zombie ? ZOMBIES[bot.zombie].scale : 1);
     this.poseBot(bot, t, moving, bot.weapon && !armsForward ? 0.72 : 0, false, {
       speedMps: bot.animSpeed ?? moving * 6,
     });
@@ -6398,8 +6414,7 @@ export class Match {
         ? { x: this.airdrop.pos.x, z: this.airdrop.pos.z, landed: this.airdrop.landed }
         : null,
       // tiro inimigo até 150m: bolinha vermelha no minimapa por ~3,5s
-      shots: this.recentShots.filter((s) => s.enemy && this.time - s.t < 3.5
-        && Math.hypot(s.x - this.playerPos.x, s.z - this.playerPos.z) <= 150),
+      shots: this.prunedRecentShots(),
       allies: this.bots
         .filter((b) => b.alive && b.team === 'ally')
         .map((b) => ({
@@ -6670,6 +6685,7 @@ export class Match {
       bot.reaction = 0;
       this.feed(`📴 ${bot.name} caiu — o personagem virou bot até ele voltar`);
     } else {
+      bot.human.lastSeq = -1; // seq do convidado recomeca do zero ao reconectar
       this.feed(`📶 ${bot.name} voltou para a partida!`);
     }
     this.emitSnapshot();
@@ -6679,7 +6695,7 @@ export class Match {
     const bot = this.humanBot(id);
     if (!bot?.human || this.netRole !== 'host') return;
     const human = bot.human;
-    if (input.seq < human.lastSeq) return; // pacote velho/fora de ordem
+    if (input.seq <= human.lastSeq) return; // pacote velho/fora de ordem
     human.lastSeq = input.seq;
     human.input = input;
     human.pitch = input.pitch;
@@ -8369,9 +8385,9 @@ export class Match {
       };
     });
     const newSlots = normalizeWeaponSlots(parsedSlots);
-    const slotKey = JSON.stringify(newSlots.map((s) => s?.id ?? null))
+    const slotKey = JSON.stringify(newSlots.map((s) => (s ? `${s.id}:${s.attachments.join(',')}` : null)))
       + String(self.activeSlot);
-    const prevKey = JSON.stringify(this.slots.map((s) => s?.id ?? null))
+    const prevKey = JSON.stringify(this.slots.map((s) => (s ? `${s.id}:${s.attachments.join(',')}` : null)))
       + String(this.activeSlot);
     this.slots = newSlots;
     this.activeSlot = Math.max(0, Math.min(MELEE_SLOT, Number(self.activeSlot ?? SIDEARM_SLOT)));
@@ -8637,7 +8653,7 @@ export class Match {
           bot.group.position.y = bot.pos.y + 0.35 * bot.group.scale.x;
         }
         bot.animSpeed = damp(bot.animSpeed ?? 0, speed, 10, dt);
-        bot.group.scale.set(1, 1, 1);
+        bot.group.scale.setScalar(bot.zombie ? ZOMBIES[bot.zombie].scale : 1);
         this.poseBot(bot, t, Math.min(1, (bot.animSpeed ?? 0) / 8),
           bot.weapon && !bot.zombie ? 0.62 : 0, false, {
             speedMps: bot.animSpeed ?? 0,

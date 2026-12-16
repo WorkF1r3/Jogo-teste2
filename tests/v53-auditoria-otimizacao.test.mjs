@@ -174,3 +174,19 @@ test('v53 identidade: vc58, mesmo package, landscape', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.version.startsWith('54.0.0'), pkg.version);
 });
+
+test('auditoria online: reconexão, snapshot, loja, zumbi, vazamentos', async () => {
+  const { CS_BUY_IDS, ZOMBIE_BUY_IDS, ONLINE_MAX_MESSAGE_BYTES } = await import('../src/onlineLogic.ts');
+  const { CS_SHOP } = await import('../src/modesLogic.ts');
+  const { ZOMBIE_SHOP } = await import('../src/zombieLogic.ts');
+  for (const item of CS_SHOP) assert.ok(CS_BUY_IDS.includes(item.id), `CS compra ${item.id}`);
+  for (const item of ZOMBIE_SHOP) assert.ok(ZOMBIE_BUY_IDS.includes(item.id), `zumbi compra ${item.id}`);
+  assert.ok(ONLINE_MAX_MESSAGE_BYTES >= 48000, 'snapshot de combate não é descartado');
+  const match = read('src/match.ts');
+  assert.match(match, /bot\.human\.lastSeq = -1/, 'reconexão zera seq');
+  assert.match(match, /input\.seq <= human\.lastSeq/, 'pacote duplicado não reexecuta');
+  assert.match(match, /prunedRecentShots/, 'recentShots podado');
+  assert.match(match, /drawKey/, 'name sprite só redesenha quando muda');
+  assert.match(match, /ZOMBIES\[bot\.zombie\]\.scale/, 'chefão/tanque com escala');
+  assert.match(match, /tr\.mesh\.geometry\.dispose\(\)/, 'tracer libera GPU');
+});

@@ -6,7 +6,7 @@
 
 export const ONLINE_VERSION = 14;
 export const ONLINE_MAX_PLAYERS = 4;
-export const ONLINE_MAX_MESSAGE_BYTES = 24_000;
+export const ONLINE_MAX_MESSAGE_BYTES = 48_000;
 
 export type OnlineModeId = 'br' | 'cs' | 'zombies';
 export type OnlineBrMapId = 'bermuda';
@@ -76,12 +76,12 @@ export const REMOTE_ACTIONS = [
 ] as const;
 
 export const CS_BUY_IDS = [
-  'pistola', 'smg', 'rifle', 'escopeta', 'sniper',
-  'vest', 'medkit', 'grenade', 'wall', 'scope', 'silencer', 'mag',
+  'mini-uzi', 'pistola', 'smg', 'escopeta', 'xm8', 'rifle', 'mp5', 'mp40', 'sniper',
+  'vest', 'medkit', 'grenade', 'wall', 'scope2', 'scope4', 'scope8', 'silencer', 'mag',
 ] as const;
 
 export const ZOMBIE_BUY_IDS = [
-  'pistola', 'smg', 'rifle', 'escopeta', 'sniper',
+  'pistola', 'smg', 'escopeta', 'xm8', 'rifle', 'mp5', 'mp40', 'sniper',
   'ammo', 'medkit', 'vest', 'grenade', 'wall', 'scope', 'silencer', 'mag', 'mystery',
 ] as const;
 
