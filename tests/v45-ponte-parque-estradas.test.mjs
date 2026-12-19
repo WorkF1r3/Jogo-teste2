@@ -113,11 +113,11 @@ test('estradas niveladas: superfície suave e minimapa destaca a ponte', async (
 
 test('identidade v45: versionCode 50, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="67"/);
-  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
+  assert.match(manifest, /versionCode="68"/);
+  assert.match(manifest, /63\.0-personagem-movimento-combate/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
+  assert.match(read('package.json'), /63\.0\.0-personagem-movimento-combate/);
 });
 
 test('v45 pisos: nenhuma casa com porta enterrada e apoio do terreo firme', async () => {

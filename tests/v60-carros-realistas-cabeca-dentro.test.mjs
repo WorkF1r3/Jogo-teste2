@@ -15,11 +15,11 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 
 test('v61 identidade vc66 instala por cima, landscape', () => {
   const m = read('android/AndroidManifest.xml');
-  assert.match(m, /android:versionCode="67"/);
-  assert.match(m, /62\.0-voo-suave-sobreposicao/);
+  assert.match(m, /android:versionCode="68"/);
+  assert.match(m, /63\.0-personagem-movimento-combate/);
   assert.match(m, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(m, /sensorLandscape/);
-  assert.ok(read('src/main.ts').includes('v62.0 · Voo Suave, Sem Piscar'));
+  assert.ok(read('src/main.ts').includes('v63.0 · Personagem, Movimento e Combate'));
 });
 
 test('v60 cabeça dentro do teto e cotovelo dentro do vidro (bbox real)', async () => {

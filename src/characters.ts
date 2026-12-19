@@ -16,7 +16,8 @@ import {
 } from './cosmetics.ts';
 import type { KayKitAction } from './kaykit.ts';
 import {
-  bodyLean, clamp01, damp, gaitFrequency, smooth01, strideAmplitude,
+  bodyLean, clamp01, damp, drawWeights, gaitCurves, gaitFrequency,
+  reloadWeights, smooth01, strideAmplitude,
   type PoseOptions,
 } from './movement.ts';
 export type { PoseOptions } from './movement.ts';
@@ -910,6 +911,27 @@ export function createHumanFigure(
   let hairSwayZ = 0;
   let hairVelX = 0;
   let hairVelZ = 0;
+  // v63: estado contínuo extra — direção do corpo, arranque/freada e
+  // tranco do tiro com mola própria (nada de pose pulando por frame).
+  let smoothStrafe = 0;
+  let smoothForward = 1;
+  let prevSpeed = 0;
+  let accelLean = 0;
+  let kickSpring = 0;
+  let kickVel = 0;
+  // scratch do IK: antes cada pose alocava dezenas de Vector3/
+  // Quaternion por personagem — com 50 bots isso vira GC e travada.
+  const ikTarget = new THREE.Vector3();
+  const ikJointPos = new THREE.Vector3();
+  const ikHandPos = new THREE.Vector3();
+  const ikToHand = new THREE.Vector3();
+  const ikToTarget = new THREE.Vector3();
+  const ikQ = new THREE.Quaternion();
+  const ikPartial = new THREE.Quaternion();
+  const ikWorldQ = new THREE.Quaternion();
+  const ikParentQ = new THREE.Quaternion();
+  const gripTarget = new THREE.Vector3();
+  const supportTarget = new THREE.Vector3();
 
   const rebuildGarments = (): void => {
     root.traverse((obj) => {
@@ -990,14 +1012,32 @@ export function createHumanFigure(
     const landing = clamp01(opts.landing ?? 0);
     const pitch = Math.max(-1.15, Math.min(1.15, opts.pitch ?? 0));
     const strafe = Math.max(-1, Math.min(1, opts.strafe ?? 0));
-    const lean = bodyLean(opts.turnRate ?? 0, strafe, run);
-    // A passada avança pela velocidade real: andar, correr, agachar e
-    // rastejar têm cadência/amplitude próprias e não patinam.
-    gaitPhase += dt * gaitFrequency(speedMps, stance) * Math.min(1, run * 1.6);
+    smoothStrafe = damp(smoothStrafe, opts.velocityStrafe ?? strafe, 9, dt);
+    smoothForward = damp(smoothForward, opts.velocityForward ?? 1, 7, dt);
+    const accel = dt > 0 ? Math.max(-14, Math.min(14, (speedMps - prevSpeed) / dt)) : 0;
+    prevSpeed = speedMps;
+    accelLean = damp(accelLean, Math.max(-0.16, Math.min(0.2, accel * 0.018)), 7, dt);
+    // tranco do tiro: mola amortecida no ombro (sobe rápido, volta suave)
+    const kickTarget = clamp01(opts.kick ?? 0);
+    kickVel += ((kickTarget - kickSpring) * 260 - kickVel * 22) * dt;
+    kickSpring = Math.max(-0.25, Math.min(1.25, kickSpring + kickVel * dt));
+    const kick = Math.max(0, kickSpring);
+    const lean = bodyLean(opts.turnRate ?? 0, smoothStrafe, run);
+    // A passada avança pela velocidade real (v63: cadência/amplitude
+    // fecham com o ciclo — sem patinar). Andando para trás a fase
+    // inverte; virando parado, os pés fazem o shuffle da virada.
+    const turnShuffle = Math.min(1, Math.abs(opts.turnRate ?? 0) / 3.2) * (1 - run);
+    const phaseDir = smoothForward < -0.25 ? -1 : 1;
+    gaitPhase += dt * (
+      gaitFrequency(speedMps, stance) * clamp01(speedMps / 0.45) * phaseDir
+      + turnShuffle * 5.2 * Math.sign(opts.turnRate ?? 1));
     const phase = gaitPhase;
-    const strideAmp = strideAmplitude(speedMps, stance) * run;
+    const strideAmp = strideAmplitude(speedMps, stance)
+      * Math.max(run, turnShuffle * 0.55);
     const stride = Math.sin(phase) * strideAmp;
     const counterStride = Math.sin(phase + Math.PI) * strideAmp;
+    const legL = gaitCurves(phase, strideAmp);
+    const legR = gaitCurves(phase + Math.PI, strideAmp);
     if (isZombie) {
       set('thighL', stride * 0.8); set('thighR', counterStride * 0.8);
       set('shinL', Math.max(0, -Math.cos(phase)) * 0.7 * run + 0.08);
@@ -1063,55 +1103,83 @@ export function createHumanFigure(
     // Pernas: joelho dobra na fase de balanço, pé acompanha o solo.
     // Agachado flexiona quadril/joelho sem escalar/deformar o corpo.
     // Deitado rasteja alternando braço e perna opostos.
-    const crouchHip = -0.78 * crouch;
-    const crouchKnee = 1.08 * crouch;
+    const crouchHip = -0.92 * crouch;
+    const crouchKnee = 1.3 * crouch;
     const proneCrawl = prone * run;
+    const vy = opts.verticalVelocity ?? 0;
+    const rising = clamp01(vy / 6);
+    const falling = clamp01(-vy / 11);
+    // lateral: perna do lado do passo abre, a outra fecha sem cruzar
+    const sideStep = smoothStrafe * run * groundPose;
     set('thighL',
-      (stride + crouchHip + prone * (-0.18 + Math.sin(phase) * 0.34 * run)
-        + landing * -0.48) * groundPose
-      + air * ((opts.verticalVelocity ?? 0) > 0 ? -0.72 : -0.22));
+      (legL.thigh * (1 - crouch * 0.35) + crouchHip
+        + prone * (-0.18 + Math.sin(phase) * 0.34 * run)
+        + landing * -0.52) * groundPose
+      + air * (-0.78 * rising - 0.18 * falling - 0.12),
+      0, (-0.16 * sideStep - 0.05 * crouch) * groundPose);
     set('thighR',
-      (counterStride + crouchHip + prone * (0.12 + Math.sin(phase + Math.PI) * 0.34 * run)
-        + landing * -0.38) * groundPose
-      + air * ((opts.verticalVelocity ?? 0) > 0 ? 0.28 : 0.42));
+      (legR.thigh * (1 - crouch * 0.35) + crouchHip
+        + prone * (0.12 + Math.sin(phase + Math.PI) * 0.34 * run)
+        + landing * -0.42) * groundPose
+      + air * (0.34 * rising + 0.46 * falling + 0.08),
+      0, (-0.16 * sideStep + 0.05 * crouch) * groundPose);
     set('shinL',
-      (Math.max(0, -Math.cos(phase)) * (0.72 + strideAmp) * run + 0.04
-        + crouchKnee + prone * (0.42 + Math.max(0, Math.cos(phase)) * 0.5 * run)
-        + landing * 0.82) * groundPose + air * 1.0);
+      (legL.knee * run + 0.04 + crouchKnee
+        + prone * (0.42 + Math.max(0, Math.cos(phase)) * 0.5 * run)
+        + landing * 0.9) * groundPose + air * (1.05 * rising + 0.55 * falling + 0.35));
     set('shinR',
-      (Math.max(0, Math.cos(phase)) * (0.72 + strideAmp) * run + 0.04
-        + crouchKnee + prone * (0.42 + Math.max(0, -Math.cos(phase)) * 0.5 * run)
-        + landing * 0.72) * groundPose + air * 0.48);
-    set('footL', (-stride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.25) * groundPose + air * 0.35);
-    set('footR', (-counterStride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.2) * groundPose + air * 0.2);
+      (legR.knee * run + 0.04 + crouchKnee
+        + prone * (0.42 + Math.max(0, -Math.cos(phase)) * 0.5 * run)
+        + landing * 0.8) * groundPose + air * (0.5 * rising + 0.95 * falling + 0.3));
+    set('footL',
+      (legL.ankle * run - crouch * 0.4 - prone * 0.52 - landing * 0.28) * groundPose
+      + air * (0.3 * rising + 0.48 * falling));
+    set('footR',
+      (legR.ankle * run - crouch * 0.4 - prone * 0.52 - landing * 0.24) * groundPose
+      + air * (0.42 * rising + 0.34 * falling));
     if (hips) {
-      const bob = (Math.abs(Math.sin(phase)) * (0.02 + speedMps * 0.0045)
-        - Math.max(0, Math.cos(phase * 2)) * 0.012) * run; // v60: sobe/desce da passada
-      hips.position.y += (bob - crouch * 0.28 - prone * 0.05 - landing * 0.17
+      // quadril desce no apoio duplo e sobe na passagem: dois tempos
+      // por ciclo, sincronizado com o contato dos pés (sem flutuar)
+      const bob = (-Math.abs(Math.cos(phase)) * (0.018 + speedMps * 0.004)
+        + Math.abs(Math.sin(phase)) * 0.012) * run;
+      const idleShift = Math.sin(elapsed * 0.42) * 0.018 * (1 - run) * (1 - aim);
+      hips.position.y += (bob - crouch * 0.34 - prone * 0.05 - landing * 0.19
         + Math.sin(elapsed * 1.8) * 0.006 * (1 - run)) * groundPose;
-      hips.position.x += Math.sin(phase) * 0.03 * run * groundPose; // balanço lateral do quadril
-      hips.position.z += (crouch * -0.08 + prone * 0.05) * groundPose;
-      hips.rotation.z = (Math.sin(phase) * 0.075 * run + lean.roll * 0.45) * groundPose;
-      hips.rotation.y = Math.sin(phase) * 0.11 * run * groundPose;
+      // balanço lateral do quadril acompanhando o apoio
+      hips.position.x += (Math.sin(phase) * 0.032 * run + idleShift
+        + smoothStrafe * 0.02 * run) * groundPose;
+      hips.position.z += (crouch * -0.1 + prone * 0.05
+        + accelLean * 0.12 * run) * groundPose;
+      hips.rotation.z = (Math.sin(phase) * 0.08 * run + lean.roll * 0.45
+        + idleShift * 0.7) * groundPose;
+      hips.rotation.y = Math.sin(phase) * 0.12 * run * groundPose;
     }
-    // Tronco/cabeça acompanham corrida, virada, postura e mira vertical.
+    // Tronco/cabeça: corrida, arranque/freada, virada, postura, mira
+    // (ombro contraroda o quadril: spine yaw oposto ao hips)
+    // e tranco do tiro no ombro. Mirando, o peito gira p/ a arma e a
+    // cabeça compensa olhando pela mira (pose de atirador, não robô).
+    const adsK = opts.ads ? aim : aim * 0.55;
     set('spine',
-      (lean.pitch * run + crouch * 0.24 + prone * -0.14 + landing * 0.28
-        + pitch * 0.16 * aim) * groundPose + air * 0.12,
-      Math.sin(phase) * -0.09 * run * groundPose, // ombro contraroda o quadril
+      (lean.pitch * run + accelLean + crouch * 0.3 + prone * -0.14
+        + landing * 0.3 + pitch * 0.14 * aim - kick * 0.045) * groundPose
+      + air * (0.16 * rising + 0.05 * falling),
+      Math.sin(phase) * -0.1 * run * groundPose,
       lean.roll * groundPose);
     set('chest',
-      (0.04 * aim + crouch * 0.16 + prone * -0.24 + landing * 0.16
-        + pitch * 0.28 * aim) * groundPose + air * 0.08,
-      (-0.13 * aim + Math.sin(phase + 0.4) * 0.06 * run
+      (0.05 * aim + crouch * 0.18 + prone * -0.24 + landing * 0.18
+        + pitch * 0.26 * aim - kick * 0.07) * groundPose + air * 0.08,
+      (-0.2 * adsK + Math.sin(phase + 0.4) * 0.065 * run * (1 - aim * 0.7)
         + Math.sin(elapsed * 0.7) * 0.035 * (1 - run) * (1 - aim)) * groundPose,
-      lean.roll * 0.72 * groundPose);
+      (lean.roll * 0.72 - kick * 0.03) * groundPose);
     set('neck',
-      (-crouch * 0.22 + prone * -0.42 - landing * 0.1 + pitch * 0.22 * aim) * groundPose,
-      Math.sin(elapsed * 0.45) * 0.08 * (1 - run) * (1 - aim) * groundPose);
+      (-crouch * 0.26 + prone * -0.42 - landing * 0.1 + pitch * 0.22 * aim
+        - kick * 0.03) * groundPose,
+      (0.1 * adsK + Math.sin(elapsed * 0.45) * 0.08 * (1 - run) * (1 - aim)) * groundPose);
     set('head',
-      (-0.04 * aim - crouch * 0.12 + prone * -0.38 + pitch * 0.34 * aim) * groundPose,
-      Math.sin(elapsed * 0.45) * 0.12 * (1 - run) * (1 - aim) * groundPose);
+      (-0.05 * aim - crouch * 0.14 + prone * -0.38 + pitch * 0.32 * aim
+        - kick * 0.05) * groundPose,
+      (0.12 * adsK + Math.sin(elapsed * 0.45) * 0.12 * (1 - run) * (1 - aim)) * groundPose,
+      -kick * 0.02 * groundPose);
     // respiração idle + coque balançando com atraso (mola leve):
     // nada duro/robô, cabelo preso acompanha corrida e virada.
     const chestBone = bones.get('chest');
@@ -1136,12 +1204,15 @@ export function createHumanFigure(
     // parecia na mão errada. Sem arma (lobby/idle) os braços ficam
     // relaxados e balançam ao andar, como gente de verdade.
     const reload = opts.reload ?? -1;
-    const reloadK = reload >= 0 ? Math.sin(clamp01(reload) * Math.PI) : 0;
+    const rw = reload >= 0 ? reloadWeights(reload) : null;
+    const reloadK = rw ? rw.tilt : 0;
+    const dw = (opts.draw ?? -1) >= 0 ? drawWeights(opts.draw ?? 1) : null;
     const recoil = clamp01(opts.recoil ?? 0);
     const holding = opts.holdingWeapon ?? true;
+    // carregando: arma no ombro mirando, baixa correndo, sobe no saque
     const carryTarget = holding
-      ? Math.max(aim, 0.74 - run * 0.18) : 0;
-    smoothCarry = damp(smoothCarry, carryTarget, 9, dt);
+      ? Math.max(aim, (0.78 - run * 0.2) * (dw ? 0.35 + dw.raise * 0.65 : 1)) : 0;
+    smoothCarry = damp(smoothCarry, carryTarget, dw ? 14 : 9, dt);
     smoothPitch = damp(smoothPitch, pitch, 14, dt);
     const carry = smooth01(smoothCarry);
     const reach = Math.max(0, Math.min(0.45, opts.weaponReach ?? 0.28));
@@ -1151,50 +1222,66 @@ export function createHumanFigure(
     const crawlL = Math.sin(phase + Math.PI) * 0.55 * proneCrawl;
     const crawlR = Math.sin(phase) * 0.55 * proneCrawl;
     const breathe = Math.sin(elapsed * 1.65) * (1 - run) * (1 - aim);
-    // pose-base dos braços (cotovelos para baixo/fora); o IK refina
+    // pose-base dos braços (cotovelos para baixo/fora); o IK refina.
+    // Recarregando, o braço esquerdo desce de verdade (não só gira).
     set('upperArmL',
       ((swingL * (1 - carry) + (-1.05 + armPitch) * carry
-        + prone * -0.5 + crawlL - reloadK * 0.15) * groundPose)
-      + air * -0.85,
+        + prone * -0.5 + crawlL + (rw ? rw.handDrop * 0.55 : 0)) * groundPose)
+      + air * (-0.95 * rising - 0.55 * falling),
       0,
-      ((-0.38 * (1 - carry) - 0.62 * carry - prone * 0.12 + reloadK * 0.5)
-        * groundPose) - air * 0.55);
+      ((-0.38 * (1 - carry) - 0.62 * carry - prone * 0.12
+        + (rw ? rw.handDrop * 0.42 : 0)) * groundPose) - air * 0.55);
     set('upperArmR',
       ((swingR * (1 - carry) + (-0.42 + armPitch) * carry
-        + prone * -0.45 + crawlR + recoil * 0.08) * groundPose)
-      + air * -0.72,
+        + prone * -0.45 + crawlR + recoil * 0.08 + kick * 0.1) * groundPose)
+      + air * (-0.82 * rising - 0.45 * falling),
       0,
       ((0.38 * (1 - carry) + 0.34 * carry + prone * 0.12) * groundPose)
       + air * 0.55);
     set('forearmL',
       ((-0.22 - Math.max(0, counterStride) * 0.45 * run) * (1 - carry)
         + (-0.55 + smoothPitch * 0.1) * carry
-        - prone * 0.45 - reloadK * 0.8) * groundPose + air * -0.35,
+        - prone * 0.45 + (rw ? rw.magOut * 0.5 - rw.charge * 0.7 : 0)) * groundPose
+      + air * -0.35,
       0,
-      (0.1 * (1 - carry) - 0.08 * carry + reloadK * 0.3) * groundPose);
+      (0.1 * (1 - carry) - 0.08 * carry + (rw ? rw.handDrop * 0.3 : 0)) * groundPose);
     set('forearmR',
       ((-0.22 - Math.max(0, stride) * 0.45 * run) * (1 - carry)
         + (-1.35 + smoothPitch * 0.08) * carry
-        - prone * 0.4 + recoil * 0.12) * groundPose + air * -0.28,
+        - prone * 0.4 + recoil * 0.12 + kick * 0.14) * groundPose + air * -0.28,
       0,
       (-0.1 * (1 - carry) + 0.3 * carry) * groundPose);
-    set('handL', (-0.14 * carry - reloadK * 0.3) * groundPose, 0, -0.08 * carry * groundPose);
-    set('handR', (-0.18 * carry + recoil * 0.16) * groundPose, 0, 0.05 * carry * groundPose);
+    set('handL', (-0.14 * carry - (rw ? rw.magIn * 0.35 : 0)) * groundPose,
+      0, -0.08 * carry * groundPose);
+    set('handR', (-0.18 * carry + recoil * 0.16 + kick * 0.1) * groundPose,
+      0, 0.05 * carry * groundPose);
     if (holding && carry > 0.03 && swim < 0.5) {
-      // alvos das mãos no espaço do grupo (frente = +Z, direita = -X)
-      const bobY = Math.sin(phase * 2) * 0.012 * run;
-      const gripY = (1.24 + aim * 0.13 - crouch * 0.3 - prone * 0.62
-        + bobY + breathe * 0.006) * groundPose + air * 1.18;
-      const grip = new THREE.Vector3(
-        -0.2 + strafe * 0.015,
+      // alvos das mãos no espaço do grupo (frente = +Z, direita = -X).
+      // Punho acompanha passada/respiração sem tremer; saque nasce
+      // baixo e atrás; tranco empurra o punho p/ o ombro.
+      const bobY = Math.sin(phase * 2) * 0.012 * run * (1 - aim * 0.6);
+      const drawDrop = dw ? (1 - dw.raise) : 0;
+      const gripY = (1.24 + aim * 0.13 - crouch * 0.34 - prone * 0.62
+        + bobY + breathe * 0.006 - drawDrop * 0.34 + kick * 0.035) * groundPose
+        + air * 1.18;
+      gripTarget.set(
+        -0.2 + smoothStrafe * 0.015 - drawDrop * 0.05,
         gripY - smoothPitch * 0.1 * aim,
-        (0.2 + aim * 0.05 + prone * 0.16) * groundPose + air * 0.24,
+        (0.2 + aim * 0.05 + prone * 0.16 - drawDrop * 0.16 - kick * 0.045)
+          * groundPose + air * 0.24,
       );
       const supportReach = Math.max(0.13, Math.min(reach, 0.3));
-      const support = grip.clone().add(new THREE.Vector3(
-        0.085, -0.015 - reloadK * 0.16,
-        supportReach * (1 - reloadK * 0.72),
-      ));
+      // mão esquerda na recarga: apoio -> carregador -> embaixo ->
+      // encaixa -> ferrolho (caminho, não teleporte de volta)
+      const handPath = rw
+        ? {
+          x: 0.085 + rw.handDrop * 0.02,
+          y: -0.015 - rw.magOut * 0.17 - rw.handDrop * 0.1 + rw.magIn * 0.05,
+          z: supportReach * (1 - rw.handDrop * 0.78) + rw.charge * 0.05,
+        }
+        : { x: 0.085, y: -0.015, z: supportReach };
+      supportTarget.copy(gripTarget).add(
+        ikToTarget.set(handPath.x, handPath.y - drawDrop * 0.1, handPath.z));
       const ik = (upperName: string, foreName: string, handName: string,
         targetLocal: THREE.Vector3, strength: number): void => {
         const upper = bones.get(upperName);
@@ -1202,31 +1289,28 @@ export function createHumanFigure(
         const hand = bones.get(handName);
         if (!upper || !fore || !hand || strength <= 0.01) return;
         group.updateMatrixWorld(true);
-        const target = group.localToWorld(targetLocal.clone());
-        const jointPos = new THREE.Vector3();
-        const handPos = new THREE.Vector3();
-        for (let iter = 0; iter < 4; iter++) {
+        ikTarget.copy(targetLocal);
+        group.localToWorld(ikTarget);
+        for (let iter = 0; iter < 3; iter++) {
           for (const joint of [fore, upper]) {
-            group.updateMatrixWorld(true);
-            joint.getWorldPosition(jointPos);
-            hand.getWorldPosition(handPos);
-            const toHand = handPos.clone().sub(jointPos);
-            const toTarget = target.clone().sub(jointPos);
-            if (toHand.lengthSq() < 1e-8 || toTarget.lengthSq() < 1e-8) continue;
-            const q = new THREE.Quaternion().setFromUnitVectors(
-              toHand.normalize(), toTarget.normalize());
-            const partial = new THREE.Quaternion().slerp(q, strength);
-            const worldQ = new THREE.Quaternion();
-            joint.getWorldQuaternion(worldQ);
-            const parentQ = new THREE.Quaternion();
-            joint.parent?.getWorldQuaternion(parentQ);
+            joint.updateWorldMatrix(true, true);
+            joint.getWorldPosition(ikJointPos);
+            hand.getWorldPosition(ikHandPos);
+            ikToHand.copy(ikHandPos).sub(ikJointPos);
+            ikToTarget.copy(ikTarget).sub(ikJointPos);
+            if (ikToHand.lengthSq() < 1e-8 || ikToTarget.lengthSq() < 1e-8) continue;
+            ikQ.setFromUnitVectors(ikToHand.normalize(), ikToTarget.normalize());
+            ikPartial.identity().slerp(ikQ, strength);
+            joint.getWorldQuaternion(ikWorldQ);
+            if (joint.parent) joint.parent.getWorldQuaternion(ikParentQ);
+            else ikParentQ.identity();
             joint.quaternion.copy(
-              parentQ.invert().multiply(partial).multiply(worldQ));
+              ikParentQ.invert().multiply(ikPartial).multiply(ikWorldQ));
           }
         }
       };
-      ik('upperArmR', 'forearmR', 'handR', grip, carry);
-      ik('upperArmL', 'forearmL', 'handL', support, carry);
+      ik('upperArmR', 'forearmR', 'handR', gripTarget, carry);
+      ik('upperArmL', 'forearmL', 'handL', supportTarget, carry);
     }
     if (opts.seated) {
       // v60: encosto reclinado de verdade (esportivo reclina mais):
@@ -1258,8 +1342,9 @@ export function createHumanFigure(
       const k = Math.sin(Math.min(1,
         (elapsed - action.start) / Math.max(0.01, action.until - action.start)) * Math.PI);
       if (action.name === 'punch') { set('upperArmR', -1.55 * k, 0, 0.1); set('forearmR', -0.15 * k); set('chest', 0, -0.3 * k); }
-      if (action.name === 'shoot') set('chest', -0.09 * k, -0.14);
-      if (action.name === 'reload') { set('upperArmL', -0.7, 0, -0.3); set('forearmL', -1.15 * k, 0, -0.3); set('head', 0.28 * k); }
+      // 'shoot'/'reload' NÃO sobrescrevem a pose: tranco e recarga
+      // já vêm contínuos pelo kick/reloadWeights com IK nas mãos —
+      // sobrescrever aqui soltava a arma da mão a cada tiro.
       if (action.name === 'throw') { set('upperArmR', -2.7 * k, 0, -0.3); set('forearmR', -0.7 * (1 - k)); }
       if (action.name === 'jump') {
         set('thighL', -0.55 * k); set('thighR', 0.35 * k); set('shinL', 0.9 * k);

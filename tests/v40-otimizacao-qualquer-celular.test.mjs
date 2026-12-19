@@ -83,8 +83,8 @@ test('cena usa perfil, resolução dinâmica, fog e LOD por degrau', () => {
 
 test('identidade v40: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="67"/);
-  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
+  assert.match(manifest, /versionCode="68"/);
+  assert.match(manifest, /63\.0-personagem-movimento-combate/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
 });

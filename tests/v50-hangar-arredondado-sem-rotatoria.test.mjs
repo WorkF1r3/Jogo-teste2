@@ -75,9 +75,9 @@ test('v50 aviões detalhados: fuselagem torneada, asa extrudada, trem com roda',
 
 test('v50 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="67"/);
-  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
+  assert.match(manifest, /android:versionCode="68"/);
+  assert.match(manifest, /63\.0-personagem-movimento-combate/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
+  assert.match(read('package.json'), /63\.0\.0-personagem-movimento-combate/);
 });

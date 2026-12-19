@@ -17,10 +17,10 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 test('v55 identidade vc60 instala por cima, landscape', () => {
   const m = read('android/AndroidManifest.xml');
   assert.match(m, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(m, /android:versionCode="67"/);
-  assert.match(m, /android:versionName="62\.0-voo-suave-sobreposicao"/);
+  assert.match(m, /android:versionCode="68"/);
+  assert.match(m, /android:versionName="63\.0-personagem-movimento-combate"/);
   assert.match(m, /android:screenOrientation="sensorLandscape"/);
-  assert.ok(read('src/main.ts').includes('v62.0 · Voo Suave, Sem Piscar'));
+  assert.ok(read('src/main.ts').includes('v63.0 · Personagem, Movimento e Combate'));
 });
 
 test('v55 toda rua tem linha de centro e diagonal faz curva suave', () => {
