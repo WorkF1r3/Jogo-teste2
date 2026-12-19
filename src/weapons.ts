@@ -349,15 +349,66 @@ export function buildWeaponMesh(
   g.userData.weaponId = def.id;
   g.userData.parts = p.count;
   g.userData.spec = spec;
-  const flash = new THREE.Mesh(
-    new THREE.ConeGeometry(0.13, 0.36, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.95 }),
-  );
-  flash.rotation.x = Math.PI / 2;
-  flash.position.set(0, def.id === 'pistola' ? 0.035 : 0.03,
-    spec.muzzleZ + (attachments.includes('silencer') ? 0.2 : 0.1));
-  flash.visible = false;
+  // v63 clarão em camadas (antes: um cone amarelo chapado via
+  // setTimeout): núcleo branco-quente, língua laranja, estrela
+  // lateral achatada e fumaça que sobe e dissipa. Tudo aditivo/
+  // transparente, animado por vida no match (sem timer por tiro).
+  const silenced = attachments.includes('silencer');
+  const flashScale = silenced ? 0.32
+    : def.id === 'escopeta' || def.id === 'sniper' ? 1.35
+    : def.id === 'pistola' || def.id === 'mini-uzi' ? 0.72 : 1;
+  const flash = new THREE.Group();
   flash.name = 'muzzle-flash';
+  flash.position.set(0, def.id === 'pistola' ? 0.035 : 0.03,
+    spec.muzzleZ + (silenced ? 0.17 : 0.03));
+  flash.userData.flashScale = flashScale;
+  flash.userData.silenced = silenced;
+  const core = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055, 0.3, 8),
+    new THREE.MeshBasicMaterial({
+      color: 0xfff3c4, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }),
+  );
+  core.name = 'flash-core';
+  core.rotation.x = Math.PI / 2;
+  core.position.z = 0.13;
+  const tongue = new THREE.Mesh(
+    new THREE.ConeGeometry(0.11, 0.46, 8),
+    new THREE.MeshBasicMaterial({
+      color: 0xff8a1e, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }),
+  );
+  tongue.name = 'flash-tongue';
+  tongue.rotation.x = Math.PI / 2;
+  tongue.position.z = 0.2;
+  const star = new THREE.Mesh(
+    new THREE.ConeGeometry(0.2, 0.16, 4),
+    new THREE.MeshBasicMaterial({
+      color: 0xffc233, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }),
+  );
+  star.name = 'flash-star';
+  star.rotation.x = Math.PI / 2;
+  star.rotation.y = Math.PI / 4;
+  star.scale.set(1, 1, 0.32);
+  star.position.z = 0.05;
+  const smoke = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 8, 6),
+    new THREE.MeshBasicMaterial({
+      color: 0xcfd4d8, transparent: true, opacity: 0, depthWrite: false,
+    }),
+  );
+  smoke.name = 'flash-smoke';
+  smoke.position.z = 0.24;
+  flash.add(tongue, star, core, smoke);
+  flash.visible = false;
   g.add(flash);
+  // janela de ejeção p/ a cápsula sair do lugar certo da arma
+  g.userData.ejectPort = {
+    x: 0.045, y: 0.045, z: spec.grip.z + 0.13,
+  };
   return g;
 }

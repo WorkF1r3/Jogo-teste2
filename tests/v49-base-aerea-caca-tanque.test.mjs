@@ -122,7 +122,7 @@ test('v49 canhão do caça ligado ao botão de atirar', () => {
 test('v49 identidade: mesmo pacote, vc54, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
-  assert.match(manifest, /versionCode="67"/);
+  assert.match(manifest, /versionCode="68"/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
+  assert.match(read('package.json'), /63\.0\.0-personagem-movimento-combate/);
 });

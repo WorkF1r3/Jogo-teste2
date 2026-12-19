@@ -170,7 +170,7 @@ test('identidade v54 instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
   assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 59, 'vc59 ou maior');
-  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
+  assert.match(manifest, /63\.0-personagem-movimento-combate/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('package.json'), /"version": "62\.0\.0/);
+  assert.match(read('package.json'), /"version": "63\.0\.0/);
 });

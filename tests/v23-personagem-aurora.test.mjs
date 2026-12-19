@@ -50,7 +50,7 @@ test('visual da referência + animações completas no código', () => {
   assert.match(hero, /backpackPieces/, 'mochila realista atrás');
   assert.match(hero, /swimming/, 'nado animado');
   assert.match(hero, /swimming/);
-  for (const action of ['punch', 'shoot', 'reload', 'throw', 'jump', 'cheer']) {
+  for (const action of ['punch', 'throw', 'jump', 'cheer']) { // v63 shoot = kick contínuo
     assert.match(hero, new RegExp(`action\\.name === '${action}'`), `ação ${action}`);
   }
   assert.match(hero, /arma na mão DIREITA de verdade/);

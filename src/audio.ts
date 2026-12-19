@@ -77,11 +77,13 @@ class GameAudio {
     if (!this.ctx || !this.sfxGain || this.settings?.muted || (this.settings && this.settings.volume <= 0)) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const [idPart, distPart] = kind.split('@');
+    const [idPart, rest] = kind.split('@');
+    const [distPart, panPart] = (rest ?? '').split('#');
     const dist = distPart ? Math.max(0, Number(distPart) || 0) : 0;
+    const pan = Math.max(-1, Math.min(1, Number(panPart) || 0));
     // v53: tiroteio com 50 bots não vira centenas de nós/segundo:
     // tiro longe é descartado quando já há vozes demais (o seu sempre toca)
-    if (dist > 25 && this.activeShots >= 10) return;
+    if ((dist > 25 && this.activeShots >= 8) || (dist > 0 && this.activeShots >= 14)) return;
     this.activeShots += 1;
     window.setTimeout(() => { this.activeShots = Math.max(0, this.activeShots - 1); }, 420);
     const silenced = idPart.endsWith(':sil');
@@ -112,6 +114,14 @@ class GameAudio {
         d[i] = white * 0.72 + last * 1.5;
       }
     }
+    // v63: direção do tiro no fone (pan) — bot à esquerda soa à esquerda
+    let out: AudioNode = this.sfxGain;
+    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = pan * 0.85;
+      panner.connect(this.sfxGain);
+      out = panner;
+    }
     const noise = (dur: number, type: BiquadFilterType, freq: number, gain: number, when = 0, q = 0.7) => {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
@@ -122,7 +132,7 @@ class GameAudio {
       const g = ctx.createGain();
       g.gain.setValueAtTime(Math.max(0.0001, gain), t + when);
       g.gain.exponentialRampToValueAtTime(0.0001, t + when + dur);
-      src.connect(f).connect(g).connect(this.sfxGain!);
+      src.connect(f).connect(g).connect(out);
       src.start(t + when, Math.random() * 0.7);
       src.stop(t + when + dur + 0.03);
     };
@@ -140,10 +150,12 @@ class GameAudio {
     osc.frequency.exponentialRampToValueAtTime(42, t + Math.min(0.22, tail));
     og.gain.setValueAtTime(vol * (silenced ? 0.35 : 0.85), t);
     og.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(0.26, tail + 0.04));
-    osc.connect(og).connect(this.sfxGain);
+    osc.connect(og).connect(out);
     osc.start(t); osc.stop(t + 0.3);
     // 5) clique mecânico da arma ciclando
-    noise(0.03, 'bandpass', 2600 * distCut, vol * prof.mech * 3.2, 0.045, 2.2);
+    const mechDelay = base === 'sniper' ? 0.16 : base === 'escopeta' ? 0.13
+      : base === 'mp40' ? 0.07 : 0.04;
+    noise(0.03, 'bandpass', 2600 * distCut, vol * prof.mech * 3.2, mechDelay, 2.2);
   }
 
   tone(freq: number, dur = 0.12, type: OscillatorType = 'triangle', vol = 0.4, delay = 0): void {
