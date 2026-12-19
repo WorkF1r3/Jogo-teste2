@@ -31,9 +31,36 @@ export function materialSignature(mat: THREE.Material): string {
     m.vertexColors ? 1 : 0,
     m.flatShading ? 1 : 0,
     mat.depthWrite ? 1 : 0,
+    // v59: sem isto o merge juntava tinta de faixa (polygonOffset -8)
+    // com material comum e a faixa piscava (z-fighting)
+    mat.polygonOffset ? mat.polygonOffsetFactor : 0,
+    mat.polygonOffset ? mat.polygonOffsetUnits : 0,
     (mat as THREE.MeshPhysicalMaterial).clearcoat ?? 0,
     (mat as THREE.MeshPhysicalMaterial).ior ?? 0,
   ].join('|');
+}
+
+/**
+ * v61: o material realmente lê UV? (qualquer mapa amostrado por UV).
+ * Antes o merge emitia `uv` zerado e `color` branco em TODA geometria:
+ * 20 bytes/vértice inúteis (de 44) — dezenas de MB de geometria que a GPU
+ * carregava sem nenhum shader ler. Agora atributo só existe se for usado.
+ */
+export function materialUsesUv(mat: THREE.Material): boolean {
+  const m = mat as THREE.MeshStandardMaterial & THREE.MeshPhysicalMaterial;
+  return Boolean(
+    m.map || m.bumpMap || m.normalMap || m.roughnessMap || m.metalnessMap
+    || m.emissiveMap || m.alphaMap || m.aoMap || m.lightMap
+    || m.clearcoatNormalMap || m.sheenColorMap || m.sheenRoughnessMap
+    || m.specularColorMap || m.specularIntensityMap || m.transmissionMap
+    || m.thicknessMap || m.iridescenceMap || m.iridescenceThicknessMap
+    || m.anisotropyMap,
+  );
+}
+
+/** v61: idem p/ cor por vértice — só com vertexColors ligado no material. */
+export function materialUsesVertexColors(mat: THREE.Material): boolean {
+  return Boolean((mat as THREE.MeshStandardMaterial).vertexColors);
 }
 
 /**
@@ -49,6 +76,9 @@ export function mergeStaticGroupMeshes(
   root: THREE.Group,
   shouldKeepSeparate?: (obj: THREE.Object3D) => boolean,
   cellSize = 0,
+  // v61: keepUv p/ quem troca o material depois por um texturizado
+  // (veículo queimado ganha map+bump em todos os meshes ao explodir).
+  options?: { keepUv?: boolean },
 ): void {
   root.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -59,6 +89,7 @@ export function mergeStaticGroupMeshes(
     material: THREE.Material;
     castShadow: boolean;
     receiveShadow: boolean;
+    renderOrder: number;
     geos: THREE.BufferGeometry[];
   }
 
@@ -79,6 +110,7 @@ export function mergeStaticGroupMeshes(
     const mesh = obj as THREE.Mesh;
     if ((mesh as THREE.InstancedMesh).isInstancedMesh) return;
     if (!mesh.visible || Array.isArray(mesh.material)) return;
+    if ((mesh.material as THREE.ShaderMaterial).isShaderMaterial) return; // shader customizado lê atributos próprios
     if (isExcludedBranch(mesh)) return;
 
     const srcGeo = mesh.geometry;
@@ -87,17 +119,30 @@ export function mergeStaticGroupMeshes(
     const geo = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
     if (!geo.attributes.normal) geo.computeVertexNormals();
     const count = geo.attributes.position.count;
-    if (!geo.attributes.uv) {
-      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    // v61: atributo só quando o material lê. O balde é por assinatura
+    // (inclui mapas e vertexColors), então todo o balde concorda no uso e
+    // o mergeGeometries continua recebendo conjuntos idênticos. Quem usa
+    // e não tem o atributo ganha o neutro (uv 0 / cor branca), como antes;
+    // quem não usa perde o atributo mesmo se a geometria original tinha.
+    const mat = mesh.material;
+    const keep = new Set(['position', 'normal']);
+    const needUv = materialUsesUv(mat) || Boolean(options?.keepUv);
+    const needColor = materialUsesVertexColors(mat);
+    if (needUv) {
+      keep.add('uv');
+      if (!geo.attributes.uv) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
     }
-    if (!geo.attributes.color) {
-      const white = new Float32Array(count * 3).fill(1);
-      geo.setAttribute('color', new THREE.BufferAttribute(white, 3));
+    if (needColor) {
+      keep.add('color');
+      if (!geo.attributes.color) {
+        const white = new Float32Array(count * 3).fill(1);
+        geo.setAttribute('color', new THREE.BufferAttribute(white, 3));
+      }
     }
     for (const attrName of Object.keys(geo.attributes)) {
-      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'color') {
-        geo.deleteAttribute(attrName);
-      }
+      if (!keep.has(attrName)) geo.deleteAttribute(attrName);
     }
 
     relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
@@ -108,14 +153,14 @@ export function mergeStaticGroupMeshes(
       mesh.getWorldPosition(worldPos);
       cell = `|${Math.floor(worldPos.x / cellSize)},${Math.floor(worldPos.z / cellSize)}`;
     }
-    const mat = mesh.material;
-    const key = `${materialSignature(mat)}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}${cell}`;
+    const key = `${materialSignature(mat)}|uv${needUv ? 1 : 0}c${needColor ? 1 : 0}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|ro${mesh.renderOrder}${cell}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = {
         material: mat,
         castShadow: mesh.castShadow,
         receiveShadow: mesh.receiveShadow,
+        renderOrder: mesh.renderOrder,
         geos: [],
       };
       buckets.set(key, bucket);
@@ -140,6 +185,7 @@ export function mergeStaticGroupMeshes(
     const mergedMesh = new THREE.Mesh(merged, bucket.material);
     mergedMesh.castShadow = bucket.castShadow;
     mergedMesh.receiveShadow = bucket.receiveShadow;
+    mergedMesh.renderOrder = bucket.renderOrder; // v59: merge não apaga ordem
     mergedMesh.matrixAutoUpdate = false;
     root.add(mergedMesh);
   }

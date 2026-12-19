@@ -4,7 +4,7 @@
 // é ponte norte-sul de verdade: asfalto, parapetos, torres de comporta,
 // postes e faixa central — o apoio físico lê DAM_LAYOUT/getBridgeDeckHeightAt.
 import * as THREE from 'three';
-import { DAM_LAYOUT, getTerrainHeight } from '../terrain.ts';
+import { DAM_LAYOUT, getBridgeDeckHeightAt, getTerrainHeight } from '../terrain.ts';
 import { mergeStaticGroupMeshes } from './meshOptimizer.ts';
 
 export interface DamVisuals {
@@ -55,6 +55,9 @@ export function buildDamAndBeach(): DamVisuals {
   const concrete = M(0xb9bec2, 0.9, 0.02);
   const concreteDark = M(0x8d949b, 0.92, 0.02);
   const asphalt = M(0x2e3338, 0.9, 0.03);
+  asphalt.polygonOffset = true; asphalt.polygonOffsetFactor = -2; asphalt.polygonOffsetUnits = -2;
+  const paintWhite = M(0xf2f0e6, 0.7, 0);
+  paintWhite.polygonOffset = true; paintWhite.polygonOffsetFactor = -8; paintWhite.polygonOffsetUnits = -8;
   const steel = M(0x46525e, 0.45, 0.7);
   const hazard = M(0xf5c518, 0.55, 0.15);
   const teal = M(0x0e7490, 0.5, 0.3);
@@ -62,12 +65,17 @@ export function buildDamAndBeach(): DamVisuals {
   // Parede de gravidade: base larga embaixo d'água, topo na crista.
   // Face leste (lagoa) quase reta segurando a água; face oeste inclinada
   // com o vertedouro descendo para a baía.
-  box(statik, 9.2, deckY + 8, len, concrete, x, (deckY - 8) / 2, zMid);
-  const westSlope = box(statik, 7.5, 0.8, len, concreteDark, x - 7.6, deckY - 4.6, zMid);
-  westSlope.rotation.z = -0.62;
+  // v61: topo da parede 0,5 abaixo da crista — antes parede e asfalto
+  // terminavam coplanares em deckY e a crista piscava concreto/asfalto.
+  box(statik, 9.2, deckY + 7.5, len, concrete, x, (deckY - 8.5) / 2, zMid);
+  // v59: talude descendo da crista p/ a baía (antes inclinado ao
+  // contrário: ponta oeste alta cruzando o vertedouro).
+  const westSlope = box(statik, 9.5, 0.8, len, concreteDark, x - 8.2, deckY - 4.3, zMid);
+  westSlope.rotation.z = 0.62;
   // contrafortes na face da baía
   for (let z = zNorth + 12; z < zSouth; z += 18) {
-    const buttress = box(statik, 6.4, deckY + 6, 2.4, concreteDark, x - 6.4, (deckY - 6) / 2, z);
+    // v59: topo abaixo da crista (antes furava a pista no cruzamento)
+    const buttress = box(statik, 6.4, deckY + 4.6, 2.4, concreteDark, x - 6.4, (deckY - 7.4) / 2, z);
     buttress.rotation.z = -0.18;
   }
   // faixa de nível da água na parede (lagoa alta x baía baixa)
@@ -76,11 +84,34 @@ export function buildDamAndBeach(): DamVisuals {
 
   // Crista-ponte: asfalto contínuo, faixa central, acostamentos amarelos.
   box(statik, width, 0.5, len + 4, asphalt, x, deckY - 0.25, zMid);
+  // v57: rampas visuais nas cabeceiras seguindo o apoio (antes a rampa
+  // sul de apoio z150-168 era invisível: penhasco visual na crista).
+  for (const [zFrom, zTo] of [[zNorth - 18, zNorth], [zSouth, zSouth + 34]] as const) {
+    const steps = 12;
+    for (let i = 0; i < steps; i++) {
+      const za = zFrom + (zTo - zFrom) * (i / steps);
+      const zb = zFrom + (zTo - zFrom) * ((i + 1) / steps);
+      const ya = getBridgeDeckHeightAt(x, za) ?? deckY;
+      const yb = getBridgeDeckHeightAt(x, zb) ?? deckY;
+      const segLen = Math.hypot(zb - za, yb - ya) + 0.05;
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(width - 0.7, 0.42, segLen), asphalt);
+      ramp.position.set(x, (ya + yb) / 2 - 0.21, (za + zb) / 2);
+      ramp.rotation.x = -Math.atan2(yb - ya, zb - za);
+      ramp.receiveShadow = true;
+      statik.add(ramp);
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, segLen), concrete);
+        curb.position.set(x + side * (width / 2 - 0.35), (ya + yb) / 2 + 0.28, (za + zb) / 2);
+        curb.rotation.x = ramp.rotation.x;
+        statik.add(curb);
+      }
+    }
+  }
   for (let z = zNorth + 4; z < zSouth; z += 8) {
-    box(detail, 0.32, 0.06, 3.4, M(0xf2f0e6, 0.7, 0), x, deckY + 0.04, z);
+    box(detail, 0.32, 0.06, 3.4, paintWhite, x, deckY + 0.1, z); // v59: faixa acima do asfalto, sem piscar
   }
   for (const side of [-1, 1]) {
-    box(statik, 0.5, 0.1, len, hazard, x + side * (width / 2 - 0.8), deckY + 0.03, zMid);
+    box(statik, 0.5, 0.1, len, hazard, x + side * (width / 2 - 0.8), deckY + 0.08, zMid);
     // parapeto com vão no cruzamento da Ponte Oceânica (z 62..82)
     for (const [z1, z2] of [[zNorth, 62], [82, zSouth]] as const) {
       box(statik, 0.7, 1.15, z2 - z1, concrete, x + side * (width / 2 - 0.35), deckY + 0.58, (z1 + z2) / 2);
@@ -96,7 +127,7 @@ export function buildDamAndBeach(): DamVisuals {
   box(statik, width + 1, 0.6, 0.5, hazard, x, deckY + 6.1, 82);
 
   // Torres de comporta no lado da lagoa + rodas e pontes de serviço.
-  for (const tz of [22, 75, 128]) {
+  for (const tz of [22, 98, 128]) { // v58: torre fora do cruzamento
     cyl(statik, 2.0, 2.4, 7.4, concrete, x + width / 2 + 1.6, deckY + 1.7, tz, 14);
     cyl(statik, 2.5, 2.5, 0.7, teal, x + width / 2 + 1.6, deckY + 5.7, tz, 14);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.16, 8, 20), hazard);
@@ -106,7 +137,7 @@ export function buildDamAndBeach(): DamVisuals {
     box(detail, 3.4, 0.25, 1.6, steel, x + width / 2 - 0.4, deckY + 2.6, tz);
   }
   // postes da crista
-  for (let z = zNorth + 10; z < zSouth; z += 20) {
+  for (const z of [10, 30, 50, 90, 110, 130]) { // v58: sem poste no vão z62..82
     for (const side of [-1, 1]) {
       cyl(detail, 0.09, 0.13, 4.4, steel, x + side * (width / 2 - 0.5), deckY + 2.2, z, 7);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 9, 7), GLOW(0xffe9a8));
@@ -150,6 +181,9 @@ export function buildDamAndBeach(): DamVisuals {
   }
   // bacia de dissipação (concreto) sob o vertedouro
   box(statik, 10, 1.2, len * 0.82, concreteDark, x - 13, -0.7, zMid);
+  // v59: saia da bacia até o fundo (antes caixa flutuante: mergulhando
+  // por baixo subia por dentro dela)
+  box(statik, 10, 7, len * 0.82, concreteDark, x - 13, -4.8, zMid);
 
   /* ---------- Praia Azul (costa baixa sul de Sentosa) ---------- */
   const beach = new THREE.Group();

@@ -1009,38 +1009,62 @@ export function createHumanFigure(
       return;
     }
     if (swim > 0.01) {
-      // Crawl na superfície; mergulhado, braçada mais longa e pernada
-      // ondulante. Cabeça vira para respirar, tronco rola com a braçada.
-      const swimSpeed = Math.max(0.25, opts.swimSpeed ?? speedMps);
-      swimPhase += dt * (2.5 + swimSpeed * 0.72);
+      // v60 nado realista: Crawl na superfície, braçada com recuperação de cotovelo,
+      // rolamento do tronco sincronizado, cabeça vira p/ respirar no
+      // lado da braçada, pernada alternada na superfície e ondulação
+      // de golfinho (pernas juntas) mergulhado. Parado = deslize com
+      // braços à frente, sem remar no vazio.
+      const swimSpeed = Math.max(0, opts.swimSpeed ?? speedMps);
+      const effort = clamp01(swimSpeed / 4.2);
+      swimPhase += dt * (1.1 + effort * 3.4);
       const sp = swimPhase;
       const under = opts.underwater ? 1 : 0;
       const strokeL = Math.sin(sp);
       const strokeR = Math.sin(sp + Math.PI);
-      set('upperArmL', (-2.35 + strokeL * (0.95 + under * 0.2)) * swim, 0, (0.32 + Math.cos(sp) * 0.16) * swim);
-      set('upperArmR', (-2.35 + strokeR * (0.95 + under * 0.2)) * swim, 0, (-0.32 - Math.cos(sp + Math.PI) * 0.16) * swim);
-      set('forearmL', (-0.42 + Math.cos(sp) * 0.48) * swim, 0, 0.08 * swim);
-      set('forearmR', (-0.42 + Math.cos(sp + Math.PI) * 0.48) * swim, 0, -0.08 * swim);
-      set('handL', -0.25 * swim); set('handR', -0.25 * swim);
-      const kick = under ? Math.sin(sp * 1.7) : Math.sin(sp * 2.4);
-      set('thighL', kick * (under ? 0.34 : 0.42) * swim);
-      set('thighR', -kick * (under ? 0.34 : 0.42) * swim);
-      set('shinL', (0.28 + Math.max(0, Math.cos(sp * 2.4)) * 0.42) * swim);
-      set('shinR', (0.28 + Math.max(0, -Math.cos(sp * 2.4)) * 0.42) * swim);
-      set('footL', 0.55 * swim); set('footR', 0.55 * swim);
-      set('spine', (-0.08 + Math.sin(sp) * 0.05) * swim, Math.sin(sp) * 0.16 * swim, Math.sin(sp) * 0.2 * swim);
-      set('chest', -0.05 * swim, Math.sin(sp + 0.5) * 0.12 * swim, Math.sin(sp) * 0.16 * swim);
-      set('neck', (-0.28 - under * 0.12) * swim, (under ? 0 : Math.sin(sp) * 0.38) * swim);
-      set('head', (-0.3 - under * 0.1) * swim, (under ? 0 : Math.sin(sp) * 0.3) * swim);
-      if (hips) hips.position.y += Math.sin(sp * 2) * 0.018 * swim;
+      const glide = 1 - effort;
+      set('upperArmL', (-2.5 + strokeL * (0.55 + effort * 0.75)) * swim, 0,
+        (0.24 + Math.cos(sp) * 0.22 * effort) * swim);
+      set('upperArmR', (-2.5 + strokeR * (0.55 + effort * 0.75)) * swim, 0,
+        (-0.24 - Math.cos(sp + Math.PI) * 0.22 * effort) * swim);
+      // cotovelo dobra na recuperação (mão fora da água) e estica na puxada
+      set('forearmL', (-0.25 - Math.max(0, Math.cos(sp)) * (0.55 + effort * 0.5)
+        - glide * 0.1) * swim, 0, 0.1 * swim);
+      set('forearmR', (-0.25 - Math.max(0, Math.cos(sp + Math.PI)) * (0.55 + effort * 0.5)
+        - glide * 0.1) * swim, 0, -0.1 * swim);
+      set('handL', -0.3 * swim); set('handR', -0.3 * swim);
+      const flutter = Math.sin(sp * 2.2);
+      const dolphin = Math.sin(sp * 1.6);
+      const legL = under ? dolphin * 0.42 : flutter * (0.18 + effort * 0.34);
+      const legR = under ? dolphin * 0.42 : -flutter * (0.18 + effort * 0.34);
+      set('thighL', legL * swim);
+      set('thighR', legR * swim);
+      set('shinL', (0.22 + Math.max(0, under ? Math.cos(sp * 1.6) : Math.cos(sp * 2.2))
+        * (0.3 + effort * 0.3)) * swim);
+      set('shinR', (0.22 + Math.max(0, under ? Math.cos(sp * 1.6) : -Math.cos(sp * 2.2))
+        * (0.3 + effort * 0.3)) * swim);
+      set('footL', 0.62 * swim); set('footR', 0.62 * swim);
+      const roll = Math.sin(sp) * (0.1 + effort * 0.2);
+      set('spine', (-0.06 + Math.sin(sp * 2) * 0.03 * effort) * swim,
+        Math.sin(sp) * 0.08 * swim, roll * swim);
+      set('chest', -0.04 * swim, Math.sin(sp + 0.5) * 0.07 * swim, roll * 0.8 * swim);
+      // respiração: cabeça vira p/ o lado quando o braço daquele lado recupera
+      const breatheSide = under ? 0 : Math.max(0, Math.sin(sp)) * effort;
+      set('neck', (-0.3 - under * 0.1 + breatheSide * 0.12) * swim,
+        breatheSide * 0.55 * swim);
+      set('head', (-0.32 - under * 0.08 + breatheSide * 0.1) * swim,
+        breatheSide * 0.45 * swim);
+      if (hips) {
+        hips.position.y += Math.sin(sp * 2) * 0.022 * effort * swim;
+        hips.rotation.z = roll * 0.55 * swim;
+      }
       if (swim > 0.98) return;
     }
     const groundPose = (1 - swim) * (1 - air);
     // Pernas: joelho dobra na fase de balanço, pé acompanha o solo.
     // Agachado flexiona quadril/joelho sem escalar/deformar o corpo.
     // Deitado rasteja alternando braço e perna opostos.
-    const crouchHip = -0.92 * crouch;
-    const crouchKnee = 1.28 * crouch;
+    const crouchHip = -0.78 * crouch;
+    const crouchKnee = 1.08 * crouch;
     const proneCrawl = prone * run;
     set('thighL',
       (stride + crouchHip + prone * (-0.18 + Math.sin(phase) * 0.34 * run)
@@ -1051,29 +1075,30 @@ export function createHumanFigure(
         + landing * -0.38) * groundPose
       + air * ((opts.verticalVelocity ?? 0) > 0 ? 0.28 : 0.42));
     set('shinL',
-      (Math.max(0, -Math.cos(phase)) * (0.55 + strideAmp) * run + 0.04
+      (Math.max(0, -Math.cos(phase)) * (0.72 + strideAmp) * run + 0.04
         + crouchKnee + prone * (0.42 + Math.max(0, Math.cos(phase)) * 0.5 * run)
         + landing * 0.82) * groundPose + air * 1.0);
     set('shinR',
-      (Math.max(0, Math.cos(phase)) * (0.55 + strideAmp) * run + 0.04
+      (Math.max(0, Math.cos(phase)) * (0.72 + strideAmp) * run + 0.04
         + crouchKnee + prone * (0.42 + Math.max(0, -Math.cos(phase)) * 0.5 * run)
         + landing * 0.72) * groundPose + air * 0.48);
     set('footL', (-stride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.25) * groundPose + air * 0.35);
     set('footR', (-counterStride * 0.42 - crouch * 0.34 - prone * 0.5 - landing * 0.2) * groundPose + air * 0.2);
     if (hips) {
-      const bob = Math.abs(Math.sin(phase)) * (0.018 + speedMps * 0.004) * run;
-      hips.position.y += (bob - crouch * 0.34 - prone * 0.12 - landing * 0.17
+      const bob = (Math.abs(Math.sin(phase)) * (0.02 + speedMps * 0.0045)
+        - Math.max(0, Math.cos(phase * 2)) * 0.012) * run; // v60: sobe/desce da passada
+      hips.position.y += (bob - crouch * 0.28 - prone * 0.05 - landing * 0.17
         + Math.sin(elapsed * 1.8) * 0.006 * (1 - run)) * groundPose;
-      hips.position.x += Math.sin(phase) * 0.018 * run * groundPose;
+      hips.position.x += Math.sin(phase) * 0.03 * run * groundPose; // balanço lateral do quadril
       hips.position.z += (crouch * -0.08 + prone * 0.05) * groundPose;
-      hips.rotation.z = (Math.sin(phase) * 0.045 * run + lean.roll * 0.45) * groundPose;
-      hips.rotation.y = Math.sin(phase) * 0.07 * run * groundPose;
+      hips.rotation.z = (Math.sin(phase) * 0.075 * run + lean.roll * 0.45) * groundPose;
+      hips.rotation.y = Math.sin(phase) * 0.11 * run * groundPose;
     }
     // Tronco/cabeça acompanham corrida, virada, postura e mira vertical.
     set('spine',
-      (lean.pitch * run + crouch * 0.34 + prone * -0.18 + landing * 0.28
+      (lean.pitch * run + crouch * 0.24 + prone * -0.14 + landing * 0.28
         + pitch * 0.16 * aim) * groundPose + air * 0.12,
-      Math.sin(phase) * 0.07 * run * groundPose,
+      Math.sin(phase) * -0.09 * run * groundPose, // ombro contraroda o quadril
       lean.roll * groundPose);
     set('chest',
       (0.04 * aim + crouch * 0.16 + prone * -0.24 + landing * 0.16
@@ -1204,12 +1229,29 @@ export function createHumanFigure(
       ik('upperArmL', 'forearmL', 'handL', support, carry);
     }
     if (opts.seated) {
-      set('thighL', -1.42); set('thighR', -1.42);
-      set('shinL', 1.38); set('shinR', 1.38);
-      set('footL', -0.12); set('footR', -0.12);
-      set('upperArmL', -0.72, 0, -0.18); set('upperArmR', -0.72, 0, 0.18);
-      set('forearmL', -0.72, 0, -0.12); set('forearmR', -0.72, 0, 0.12);
-      set('spine', 0.06); set('head', Math.sin(elapsed * 0.5) * 0.08, Math.sin(elapsed * 0.37) * 0.14);
+      // v60: encosto reclinado de verdade (esportivo reclina mais):
+      // tronco p/ trás baixa o topo da cabeça sem encolher o boneco,
+      // pescoço/cabeça compensam p/ olhar p/ frente. Cotovelos
+      // fechados p/ não atravessar o vidro lateral; motorista com
+      // as mãos na altura do volante, passageiro com mãos no colo.
+      const lean = Math.max(0, Math.min(0.42, opts.seatedLean ?? 0.1));
+      if (hips) hips.position.z -= lean * 0.16;
+      const stretch = Math.max(0, lean - 0.16); // esportivo: perna esticada
+      set('thighL', -1.42 - stretch * 0.45); set('thighR', -1.42 - stretch * 0.45);
+      set('shinL', 1.34 - stretch * 0.8); set('shinR', 1.34 - stretch * 0.8);
+      set('footL', stretch * 0.5); set('footR', stretch * 0.5);
+      if (opts.seatedDriver) {
+        set('upperArmL', -1.0 + lean * 1.15, 0, -0.3); set('upperArmR', -1.0 + lean * 1.15, 0, 0.3);
+        set('forearmL', -0.65 + lean * 0.3, 0, -0.2); set('forearmR', -0.65 + lean * 0.3, 0, 0.2);
+      } else {
+        set('upperArmL', -0.58 + lean * 1.15, 0, -0.22); set('upperArmR', -0.58 + lean * 1.15, 0, 0.22);
+        set('forearmL', -0.86 + lean * 0.3, 0, -0.16); set('forearmR', -0.86 + lean * 0.3, 0, 0.16);
+      }
+      set('spine', -lean);
+      set('chest', -lean * 0.72);
+      set('neck', lean * 0.62);
+      set('head', lean * 0.5 + Math.sin(elapsed * 0.5) * 0.04,
+        Math.sin(elapsed * 0.37) * 0.1);
       return;
     }
     if (action && elapsed < action.until) {

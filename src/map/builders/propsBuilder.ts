@@ -14,9 +14,10 @@ import {
   distToSegmentSq,
   getRoadInfo,
   getRoadJunctions,
+  roadPointAt,
   getTerrainHeight,
   getTerrainNormal,
-} from '../terrain';
+} from '../terrain.ts';
 import type { ProceduralTextures } from '../textures';
 import type {
   CylinderCollider,
@@ -25,8 +26,8 @@ import type {
   VehicleDef,
   ZiplineDef,
 } from '../types';
-import { LAUNCH_PADS, STRUCTURES, VEHICLES, ZIPLINES } from '../worldData';
-import { mergeStaticGroupMeshes } from './meshOptimizer';
+import { LAUNCH_PADS, STRUCTURES, VEHICLES, ZIPLINES } from '../worldData.ts';
+import { mergeStaticGroupMeshes } from './meshOptimizer.ts';
 
 export interface PropsVisuals {
   group: THREE.Group;
@@ -139,10 +140,76 @@ export function buildEnvironmentProps(
   root.name = 'BermudaProps';
   const colliders: CylinderCollider[] = [];
   const foliageTimeUniform = { value: 0 };
-  let grassMeshRef: THREE.InstancedMesh | null = null;
-  let maxGrassCount = 0;
-  let fernsMeshRef: THREE.InstancedMesh | null = null;
-  let maxFernsCount = 0;
+
+  // ---- v61: vegetação por célula espacial (frustum culling de verdade) ----
+  // Antes era UM InstancedMesh por categoria p/ a ilha inteira: a bounding
+  // sphere cobria o mapa todo (raio ~410-515m) e a GPU desenhava as ~8.043
+  // instâncias / ~405 mil tris todo frame, inclusive no shadow map, olhando
+  // p/ qualquer direção. Agora cada categoria é partida em células de
+  // 150m: célula fora da câmera (e fora da sombra) não desenha nada.
+  // Visual no Ultra/Alto idêntico: mesmas instâncias, matrizes e cores.
+  interface VegItem {
+    x: number;
+    z: number;
+    matrix: THREE.Matrix4;
+    color?: THREE.Color;
+    collider?: CylinderCollider;
+  }
+  interface VegPart {
+    geo: THREE.BufferGeometry;
+    mat: THREE.Material;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    colored?: boolean;
+  }
+  interface VegCellEntry {
+    meshes: THREE.InstancedMesh[];
+    items: VegItem[]; // ordem embaralhada: os primeiros N espalham na célula
+    floor: number;
+  }
+  const VEG_CELL_M = 150;
+  const vegCells: VegCellEntry[] = [];
+  const vegHash = (x: number, z: number): number => {
+    let h = Math.imul(Math.round(x * 10) ^ 0x9e3779b9, 2654435761);
+    h = Math.imul(h ^ Math.round(z * 10), 1597334677);
+    return (h >>> 0) / 4294967296;
+  };
+  const addVegetationCells = (
+    category: string,
+    parts: VegPart[],
+    items: VegItem[],
+    floor: number,
+  ): void => {
+    const byCell = new Map<string, VegItem[]>();
+    for (const item of items) {
+      const key = `${Math.floor(item.x / VEG_CELL_M)},${Math.floor(item.z / VEG_CELL_M)}`;
+      const list = byCell.get(key);
+      if (list) list.push(item); else byCell.set(key, [item]);
+    }
+    for (const [key, cellItems] of byCell) {
+      // embaralha determinístico: cortar por densidade espalha na célula
+      // em vez de apagar um canto inteiro dela
+      cellItems.sort((a, b) => vegHash(a.x, a.z) - vegHash(b.x, b.z));
+      const meshes: THREE.InstancedMesh[] = [];
+      for (const part of parts) {
+        const mesh = new THREE.InstancedMesh(part.geo, part.mat, cellItems.length);
+        mesh.name = `veg:${category}:${key}`;
+        mesh.userData.vegCategory = category;
+        mesh.userData.vegCell = key;
+        mesh.userData.vegMax = cellItems.length;
+        mesh.castShadow = Boolean(part.castShadow);
+        mesh.receiveShadow = Boolean(part.receiveShadow);
+        cellItems.forEach((item, idx) => {
+          mesh.setMatrixAt(idx, item.matrix);
+          if (part.colored && item.color) mesh.setColorAt(idx, item.color);
+        });
+        mesh.computeBoundingSphere();
+        root.add(mesh);
+        meshes.push(mesh);
+      }
+      vegCells.push({ meshes, items: cellItems, floor });
+    }
+  };
 
   let seed = (mapSeed * 7919 + 42197) >>> 0;
   const rand = () => {
@@ -385,7 +452,6 @@ export function buildEnvironmentProps(
   }
 
   const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
 
   const barkMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -460,39 +526,33 @@ export function buildEnvironmentProps(
     });
     attachWindSway(leafMat, 0.055, 3.8);
 
-    const trunks = new THREE.InstancedMesh(hardwoodTrunkGeo, barkMat, hardwoodSpots.length);
-    const crowns = new THREE.InstancedMesh(hardwoodCanopyGeo, leafMat, hardwoodSpots.length);
-    trunks.castShadow = true;
-    trunks.receiveShadow = true;
-    crowns.castShadow = true;
-    crowns.receiveShadow = true;
-
-    hardwoodSpots.forEach((s, idx) => {
+    const hardwoodItems: VegItem[] = hardwoodSpots.map((s, idx) => {
       const sy = s.scale * (0.92 + (idx % 4) * 0.06);
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       dummy.scale.set(s.scale, sy, s.scale);
       dummy.updateMatrix();
-      trunks.setMatrixAt(idx, dummy.matrix);
-      crowns.setMatrixAt(idx, dummy.matrix);
-
-      // Rich natural tropical foliage palette (sunlit lime-olive to deep forest green)
-      color.setRGB(0.86 * s.tint, 0.96 * s.tint, 0.76 * s.tint);
-      crowns.setColorAt(idx, color);
-
       // Solid trunk cylinder collider -> player can NEVER walk through trees!
-      colliders.push({
+      const collider: CylinderCollider = {
         x: s.x,
         z: s.z,
         radius: 0.46 * s.scale,
         minY: s.y - 0.5,
         maxY: s.y + 4.4 * sy,
         tag: `tree-hw-${idx}`,
-      });
+      };
+      colliders.push(collider);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(), collider,
+        // Rich natural tropical foliage palette (sunlit lime-olive to deep forest green)
+        color: new THREE.Color().setRGB(0.86 * s.tint, 0.96 * s.tint, 0.76 * s.tint),
+      };
     });
-    trunks.computeBoundingSphere();
-    crowns.computeBoundingSphere();
-    root.add(trunks, crowns);
+    // piso 0,5: árvore some junto com o colisor, mas nunca some tudo
+    addVegetationCells('hardwood', [
+      { geo: hardwoodTrunkGeo, mat: barkMat, castShadow: true, receiveShadow: true },
+      { geo: hardwoodCanopyGeo, mat: leafMat, castShadow: true, receiveShadow: true, colored: true },
+    ], hardwoodItems, 0.5);
   }
 
   // --- 2. REALISTIC COASTAL COCONUT PALM TREES (10 Curved Feathered Fronds + Coconuts!) ---
@@ -552,35 +612,29 @@ export function buildEnvironmentProps(
     });
     attachWindSway(palmLeafMat, 0.065, 5.2);
 
-    const pTrunks = new THREE.InstancedMesh(palmTrunkGeo, barkMat, palmSpots.length);
-    const pCrowns = new THREE.InstancedMesh(palmCanopyGeo, palmLeafMat, palmSpots.length);
-    pTrunks.castShadow = true;
-    pCrowns.castShadow = true;
-    pCrowns.receiveShadow = true;
-
-    palmSpots.forEach((s, idx) => {
+    const palmItems: VegItem[] = palmSpots.map((s, idx) => {
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       dummy.scale.setScalar(s.scale);
       dummy.updateMatrix();
-      pTrunks.setMatrixAt(idx, dummy.matrix);
-      pCrowns.setMatrixAt(idx, dummy.matrix);
-
-      color.setRGB(0.88 * s.tint, 0.98 * s.tint, 0.8 * s.tint);
-      pCrowns.setColorAt(idx, color);
-
-      colliders.push({
+      const collider: CylinderCollider = {
         x: s.x,
         z: s.z,
         radius: 0.36 * s.scale,
         minY: s.y - 0.5,
         maxY: s.y + 6.5 * s.scale,
         tag: `tree-palm-${idx}`,
-      });
+      };
+      colliders.push(collider);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(), collider,
+        color: new THREE.Color().setRGB(0.88 * s.tint, 0.98 * s.tint, 0.8 * s.tint),
+      };
     });
-    pTrunks.computeBoundingSphere();
-    pCrowns.computeBoundingSphere();
-    root.add(pTrunks, pCrowns);
+    addVegetationCells('palm', [
+      { geo: palmTrunkGeo, mat: barkMat, castShadow: true },
+      { geo: palmCanopyGeo, mat: palmLeafMat, castShadow: true, receiveShadow: true, colored: true },
+    ], palmItems, 0.5);
   }
 
   // --- 3. LUSH UPRIGHT 3D WILD GRASS ("MATO REALISTA PARA CIMA" — 3,400+ INSTANCES!) ---
@@ -596,27 +650,23 @@ export function buildEnvironmentProps(
     });
     attachWindSway(grassMat, 0.14, 0.08);
 
-    const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassSpots.length);
-    grassMesh.receiveShadow = true;
-    grassMesh.castShadow = false;
-
-    grassSpots.forEach((s, idx) => {
+    const grassItems: VegItem[] = grassSpots.map((s, idx) => {
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       const heightScale = s.scale * (0.85 + (idx % 5) * 0.12);
       dummy.scale.set(s.scale * 1.15, heightScale, s.scale * 1.15);
       dummy.updateMatrix();
-      grassMesh.setMatrixAt(idx, dummy.matrix);
-
       // Sunlit tropical grass variation (olive, meadow emerald, warm straw tips)
       const warmShift = (idx % 7) * 0.025;
-      color.setRGB((0.86 + warmShift) * s.tint, (0.96 + warmShift * 0.4) * s.tint, 0.72 * s.tint);
-      grassMesh.setColorAt(idx, color);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(),
+        color: new THREE.Color().setRGB(
+          (0.86 + warmShift) * s.tint, (0.96 + warmShift * 0.4) * s.tint, 0.72 * s.tint),
+      };
     });
-    grassMesh.computeBoundingSphere();
-    grassMeshRef = grassMesh;
-    maxGrassCount = grassSpots.length;
-    root.add(grassMesh);
+    addVegetationCells('grass', [
+      { geo: grassGeo, mat: grassMat, receiveShadow: true, colored: true },
+    ], grassItems, 0);
   }
 
   // --- 4. REALISTIC 3D TROPICAL FERNS & UNDERGROWTH SHRUBS (NO DODECAHEDRONS!) ---
@@ -643,23 +693,19 @@ export function buildEnvironmentProps(
     });
     attachWindSway(fernMat, 0.09, 0.12);
 
-    const ferns = new THREE.InstancedMesh(fernGeo, fernMat, fernSpots.length);
-    ferns.receiveShadow = true;
-
-    fernSpots.forEach((s, idx) => {
+    const fernItems: VegItem[] = fernSpots.map((s) => {
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       dummy.scale.set(s.scale, s.scale * 0.92, s.scale);
       dummy.updateMatrix();
-      ferns.setMatrixAt(idx, dummy.matrix);
-
-      color.setRGB(0.8 * s.tint, 0.94 * s.tint, 0.72 * s.tint);
-      ferns.setColorAt(idx, color);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(),
+        color: new THREE.Color().setRGB(0.8 * s.tint, 0.94 * s.tint, 0.72 * s.tint),
+      };
     });
-    ferns.computeBoundingSphere();
-    fernsMeshRef = ferns;
-    maxFernsCount = fernSpots.length;
-    root.add(ferns);
+    addVegetationCells('fern', [
+      { geo: fernGeo, mat: fernMat, receiveShadow: true, colored: true },
+    ], fernItems, 0);
   }
 
   // --- 4b. LEAFY UNDERGROWTH BUSHES (arbustos baixos e densos) ---
@@ -686,21 +732,19 @@ export function buildEnvironmentProps(
     });
     attachWindSway(bushMat, 0.06, 0.1);
 
-    const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushSpots.length);
-    bushes.receiveShadow = true;
-
-    bushSpots.forEach((s, idx) => {
+    const bushItems: VegItem[] = bushSpots.map((s) => {
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       dummy.scale.set(s.scale, s.scale * 0.85, s.scale);
       dummy.updateMatrix();
-      bushes.setMatrixAt(idx, dummy.matrix);
-
-      color.setRGB(0.78 * s.tint, 0.92 * s.tint, 0.7 * s.tint);
-      bushes.setColorAt(idx, color);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(),
+        color: new THREE.Color().setRGB(0.78 * s.tint, 0.92 * s.tint, 0.7 * s.tint),
+      };
     });
-    bushes.computeBoundingSphere();
-    root.add(bushes);
+    addVegetationCells('bush', [
+      { geo: bushGeo, mat: bushMat, receiveShadow: true, colored: true },
+    ], bushItems, 0);
   }
 
   // --- 5. SOLID COASTAL & HILLSIDE BOULDERS (WITH CYLINDER COLLIDERS!) ---
@@ -724,51 +768,46 @@ export function buildEnvironmentProps(
       roughness: 0.94,
       metalness: 0.04,
     });
-    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockSpots.length);
-    rocks.castShadow = true;
-    rocks.receiveShadow = true;
-
-    rockSpots.forEach((s, idx) => {
+    const rockItems: VegItem[] = rockSpots.map((s, idx) => {
       dummy.position.set(s.x, s.y + s.scale * 0.42, s.z);
       dummy.rotation.set(idx * 0.4, s.rotY, idx * 0.25);
       dummy.scale.set(s.scale * 1.22, s.scale * 0.74, s.scale);
       dummy.updateMatrix();
-      rocks.setMatrixAt(idx, dummy.matrix);
-
-      color.setRGB(0.54 * s.tint, 0.52 * s.tint, 0.48 * s.tint);
-      rocks.setColorAt(idx, color);
-
-      colliders.push({
+      const collider: CylinderCollider = {
         x: s.x,
         z: s.z,
         radius: 0.95 * s.scale,
         minY: s.y - 0.5,
         maxY: s.y + 1.35 * s.scale,
         tag: `rock-${idx}`,
-      });
+      };
+      colliders.push(collider);
+      return {
+        x: s.x, z: s.z, matrix: dummy.matrix.clone(), collider,
+        color: new THREE.Color().setRGB(0.54 * s.tint, 0.52 * s.tint, 0.48 * s.tint),
+      };
     });
-    rocks.computeBoundingSphere();
-    root.add(rocks);
+    addVegetationCells('rock', [
+      { geo: rockGeo, mat: rockMat, castShadow: true, receiveShadow: true, colored: true },
+    ], rockItems, 0.5);
   }
 
   // --- 6. ROADSIDE STREET-LAMP POLES ALONG MAIN PAVED AVENUES ---
   const poleSpots: Array<{ x: number; y: number; z: number; rotY: number }> = [];
   for (let i = 0; i < Math.min(18, ROAD_SEGMENTS.length); i++) {
     const seg = ROAD_SEGMENTS[i];
-    const dx = seg.x2 - seg.x1;
-    const dz = seg.z2 - seg.z1;
-    const len = Math.hypot(dx, dz);
+    const len = seg.curveLength ?? Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
     if (len < 30) continue;
-    const dirX = dx / len;
-    const dirZ = dz / len;
-    const perpX = -dirZ;
-    const perpZ = dirX;
     const count = Math.min(4, Math.floor(len / 34));
     for (let k = 1; k <= count; k++) {
       const t = k / (count + 1);
       const side = k % 2 === 0 ? 1 : -1;
-      const px = seg.x1 + dx * t + perpX * (seg.halfWidth + 1.45) * side;
-      const pz = seg.z1 + dz * t + perpZ * (seg.halfWidth + 1.45) * side;
+      // v55: poste acompanha a curva real, não a corda reta antiga.
+      const c = roadPointAt(seg, len * t);
+      const perpX = -c.dirZ;
+      const perpZ = c.dirX;
+      const px = c.x + perpX * (seg.halfWidth + 1.45) * side;
+      const pz = c.z + perpZ * (seg.halfWidth + 1.45) * side;
       const h = getTerrainHeight(px, pz);
       if (h > WATER_LEVEL + 1.6 && isClearSpot(px, pz, 0.3, true)) {
         const yaw = Math.atan2(-perpX * side, -perpZ * side);
@@ -797,30 +836,27 @@ export function buildEnvironmentProps(
     const headGeo = new THREE.BoxGeometry(0.28, 0.12, 0.48);
     headGeo.translate(0, 5.18, 1.25);
 
-    const poles = new THREE.InstancedMesh(poleMerged, poleSteel, poleSpots.length);
-    const lamps = new THREE.InstancedMesh(headGeo, lampBulb, poleSpots.length);
-    poles.castShadow = true;
-
-    poleSpots.forEach((p, idx) => {
+    const poleItems: VegItem[] = poleSpots.map((p, idx) => {
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(0, p.rotY, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
-      poles.setMatrixAt(idx, dummy.matrix);
-      lamps.setMatrixAt(idx, dummy.matrix);
-
-      colliders.push({
+      const collider: CylinderCollider = {
         x: p.x,
         z: p.z,
         radius: 0.18,
         minY: p.y - 0.5,
         maxY: p.y + 5.2,
         tag: `lamp-${idx}`,
-      });
+      };
+      colliders.push(collider);
+      return { x: p.x, z: p.z, matrix: dummy.matrix.clone(), collider };
     });
-    poles.computeBoundingSphere();
-    lamps.computeBoundingSphere();
-    root.add(poles, lamps);
+    // poste é referência de rua: piso alto, quase nunca some
+    addVegetationCells('lamp', [
+      { geo: poleMerged, mat: poleSteel, castShadow: true },
+      { geo: headGeo, mat: lampBulb },
+    ], poleItems, 0.75);
   }
 
   // --- 7. TACTICAL RED BARRELS ACROSS LANDMARKS (WITH COLLIDERS!) ---
@@ -1050,12 +1086,19 @@ export function buildEnvironmentProps(
       foliageTimeUniform.value = elapsed;
     },
     setDensity: (fraction: number) => {
+      // v61: densidade vale p/ TODAS as categorias (antes só grama e
+      // samambaia: no Mínimo ainda desenhavam 2.512 instâncias/230 mil
+      // tris). Categoria com colisor tem piso e o colisor acompanha a
+      // instância: árvore escondida não vira parede invisível.
       const f = Math.min(1, Math.max(0.1, fraction));
-      if (grassMeshRef) {
-        grassMeshRef.count = Math.max(1, Math.round(maxGrassCount * f));
-      }
-      if (fernsMeshRef) {
-        fernsMeshRef.count = Math.max(1, Math.round(maxFernsCount * f));
+      for (const cell of vegCells) {
+        const eff = Math.max(f, cell.floor);
+        const max = cell.items.length;
+        const visible = eff >= 1 ? max : Math.max(cell.floor > 0 ? 1 : 0, Math.round(max * eff));
+        for (const mesh of cell.meshes) mesh.count = visible;
+        cell.items.forEach((item, idx) => {
+          if (item.collider) item.collider.disabled = idx >= visible;
+        });
       }
     },
   };

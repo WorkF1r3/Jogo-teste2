@@ -57,6 +57,9 @@ export function buildAllStructures(
       bumpScale: 0.035,
       roughness: 0.88,
       metalness: 0.04,
+      // v61: laje/varanda/heliponto de concreto coplanar com topo de
+      // parede piscava na divisa (varredura do mapa inteiro).
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }),
     stoneBase: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -71,6 +74,9 @@ export function buildAllStructures(
       map: textures.interiorTileAlbedo,
       roughness: 0.72,
       metalness: 0.04,
+      // v61: topo da laje coplanar com topo da parede do térreo
+      // piscava na divisa piso/parede em toda casa de 2 andares.
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }),
     wood: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -283,37 +289,24 @@ function addBeamBetween(
 }
 
 /**
- * Adds a translucent shatterable glass pane inside a window opening + hidden jagged
- * corner shards that become visible immediately when the glass is shot and broken!
+ * v57: janela aberta estilo FF — sem vidro visual. Antes o vidro era
+ * fundido na geometria estática (não quebrava de verdade) e o colisor
+ * era sólido: tiro batia em "vidro" invisível ao sistema. Agora o vão
+ * visual e o colisor coincidem (tiro/pulo passam), e some o overdraw
+ * de centenas de panes transparentes.
  */
 function addShatterableGlassPane(
-  parent: THREE.Group,
-  cx: number,
-  cy: number,
-  cz: number,
-  width: number,
-  height: number,
-  axis: 'z' | 'x',
-  mats: SharedMaterials,
-  glassPanes: THREE.Mesh[],
+  _parent: THREE.Group,
+  _cx: number,
+  _cy: number,
+  _cz: number,
+  _width: number,
+  _height: number,
+  _axis: 'z' | 'x',
+  _mats: SharedMaterials,
+  _glassPanes: THREE.Mesh[],
 ) {
-  const paneGeo =
-    axis === 'z'
-      ? new THREE.BoxGeometry(Math.max(0.2, width - 0.14), Math.max(0.2, height - 0.1), 0.04)
-      : new THREE.BoxGeometry(0.04, Math.max(0.2, height - 0.1), Math.max(0.2, width - 0.14));
-  const pane = new THREE.Mesh(paneGeo, mats.windowGlass);
-  pane.position.set(cx, cy, cz);
-  pane.castShadow = false;
-  pane.receiveShadow = false;
-
-  pane.userData = {
-    isShatterableGlass: true,
-    shattered: false,
-    paneWidth: width,
-    paneHeight: height,
-  };
-  parent.add(pane);
-  glassPanes.push(pane);
+  // intencionalmente vazio: vão aberto
 }
 
 /** Wall segment along X (facing +/-Z) with architectural window, shutters & shatterable glass */
@@ -451,7 +444,8 @@ function addStaircaseVisual(
       new THREE.BoxGeometry(width, Math.max(0.14, Math.abs(dy) + 0.04), Math.abs(dz) + 0.08),
       stepMat,
     );
-    tread.position.set(cx, sy, sz);
+    // v56: topo do degrau = rampa de apoio (antes pé afundava 0,16 m)
+    tread.position.set(cx, sy - Math.max(0.14, Math.abs(dy) + 0.04) / 2, sz);
     tread.castShadow = true;
     tread.receiveShadow = true;
     parent.add(tread);
@@ -558,27 +552,27 @@ function buildTwoStoryHouse(
   const wallH = 3.6;
   const roofBaseY = f1Y + wallH;
 
-  // Textured Cobblestone Foundation Plinth + Stepped Front Porch Landing + Interior Ceramic Floor
-  addBox(g, -hw - 0.28, -1.8, -hd - 0.28, hw + 0.28, 0.28, hd + 1.42, mats.stoneBase, false);
-  addBox(g, -hw - 0.08, 0.28, -hd - 0.08, hw + 0.08, 0.84, hd + 0.08, mats.stoneBase, false);
-  addBox(g, -1.85, -0.3, hd + 1.4, 1.85, 0.16, hd + 1.98, mats.stoneBase, false);
-  addBox(g, -1.7, -0.35, hd + 1.95, 1.7, 0.02, hd + 2.42, mats.concrete, false);
-  addBox(g, -hw + t, 0.27, -hd + t, hw - t, 0.30, hd - t, mats.interiorTile, false);
+  // v55: piso térreo RENTE ao chão (pedido do Erick): só a cor do piso,
+  // sem altura/degrau — pé nunca fica debaixo do chão. Fundação é saia
+  // enterrada até 0,02; varanda e entrada no mesmo nível da rua.
+  addBox(g, -hw - 0.28, -1.8, -hd - 0.28, hw + 0.28, 0.02, hd + 1.42, mats.stoneBase, false);
+  addBox(g, -1.85, -0.3, hd + 1.4, 1.85, 0.02, hd + 2.42, mats.concrete, false);
+  addBox(g, -hw + t, -0.01, -hd + t, hw - t, 0.02, hd - t, mats.interiorTile, false);
 
   // Architectural Corner Stone Pilasters (Quoins) running full 2-story height!
   for (const cx of [-hw - 0.06, hw - 0.32]) {
     for (const cz of [-hd - 0.06, hd - 0.32]) {
-      addBox(g, cx, 0.28, cz, cx + 0.38, roofBaseY + 0.04, cz + 0.38, trim, false);
+      addBox(g, cx, 0.02, cz, cx + 0.38, roofBaseY + 0.04, cz + 0.38, trim, false);
     }
   }
 
   // --- GROUND FLOOR (TÉRREO) WALLS ---
-  addWindowedWallZ(g, -hw, -1.2, 0.28, f1Y, hd - t * 0.5, t, stucco, mats, glassPanes, true, 1);
-  addWindowedWallZ(g, 1.2, hw, 0.28, f1Y, hd - t * 0.5, t, stucco, mats, glassPanes, true, 1);
+  addWindowedWallZ(g, -hw, -1.2, 0.02, f1Y, hd - t * 0.5, t, stucco, mats, glassPanes, true, 1);
+  addWindowedWallZ(g, 1.2, hw, 0.02, f1Y, hd - t * 0.5, t, stucco, mats, glassPanes, true, 1);
   // Front Entrance Frame + Recessed Rain Awning + Propped-Open Door with Brass Handle
   addBox(g, -1.2, 2.65, hd - t, 1.2, f1Y, hd, stucco);
-  addBox(g, -1.28, 0.28, hd - t - 0.05, -1.12, 2.72, hd + 0.06, mats.windowFrame);
-  addBox(g, 1.12, 0.28, hd - t - 0.05, 1.28, 2.72, hd + 0.06, mats.windowFrame);
+  addBox(g, -1.28, 0.02, hd - t - 0.05, -1.12, 2.72, hd + 0.06, mats.windowFrame);
+  addBox(g, 1.12, 0.02, hd - t - 0.05, 1.28, 2.72, hd + 0.06, mats.windowFrame);
   addBox(g, -1.34, 2.64, hd - t - 0.08, 1.34, 2.8, hd + 0.1, mats.windowFrame);
   addBox(g, -1.48, 2.86, hd, 1.48, 2.98, hd + 0.52, mats.terracotta, false);
   // Open wooden door swung inward on left hinge + brass doorknob
@@ -628,19 +622,19 @@ function buildTwoStoryHouse(
   g.add(porchLamp);
 
   // Back wall (-Z) with rear tactical exit doorway
-  addBox(g, -hw, 0.28, -hd, -3.2, f1Y, -hd + t, stucco);
-  addWindowedWallZ(g, -1.2, hw, 0.28, f1Y, -hd + t * 0.5, t, stucco, mats, glassPanes, true, -1);
+  addBox(g, -hw, 0.02, -hd, -3.2, f1Y, -hd + t, stucco);
+  addWindowedWallZ(g, -1.2, hw, 0.02, f1Y, -hd + t * 0.5, t, stucco, mats, glassPanes, true, -1);
   addBox(g, -3.2, 2.65, -hd, -1.2, f1Y, -hd + t, stucco);
-  addBox(g, -3.24, 0.28, -hd - 0.04, -3.12, 2.7, -hd + t + 0.04, mats.windowFrame);
-  addBox(g, -1.28, 0.28, -hd - 0.04, -1.16, 2.7, -hd + t + 0.04, mats.windowFrame);
+  addBox(g, -3.24, 0.02, -hd - 0.04, -3.12, 2.7, -hd + t + 0.04, mats.windowFrame);
+  addBox(g, -1.28, 0.02, -hd - 0.04, -1.16, 2.7, -hd + t + 0.04, mats.windowFrame);
 
   // Side walls (-X and +X) with shutters & shatterable glass
-  addWindowedWallX(g, -hd, hd, 0.28, f1Y, -hw + t * 0.5, t, stucco, mats, glassPanes, true, -1);
-  addWindowedWallX(g, -hd, hd, 0.28, f1Y, hw - t * 0.5, t, stucco, mats, glassPanes, true, 1);
+  addWindowedWallX(g, -hd, hd, 0.02, f1Y, -hw + t * 0.5, t, stucco, mats, glassPanes, true, -1);
+  addWindowedWallX(g, -hd, hd, 0.02, f1Y, hw - t * 0.5, t, stucco, mats, glassPanes, true, 1);
 
   // Interior Details: Wooden cover table, tactical shelf & warm overhead ceiling beams
-  addBox(g, -hw + 1.0, 0.28, -0.8, -hw + 2.4, 1.12, 0.8, mats.wood);
-  addBox(g, -hw + 0.9, 0.28, -hd + 0.8, -hw + 1.9, 1.22, -hd + 1.8, mats.wood);
+  addBox(g, -hw + 1.0, 0.02, -0.8, -hw + 2.4, 1.12, 0.8, mats.wood);
+  addBox(g, -hw + 0.9, 0.02, -hd + 0.8, -hw + 1.9, 1.22, -hd + 1.8, mats.wood);
   for (const bz of [-hd + 1.8, 0, hd - 1.8]) {
     addBox(g, -hw + t, f1Y - 0.44, bz - 0.1, hw - 2.4, f1Y - 0.28, bz + 0.1, mats.shutterWood, false);
   }
@@ -653,29 +647,29 @@ function buildTwoStoryHouse(
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.35, metalness: 0.15 });
   const screenMat = new THREE.MeshStandardMaterial({ color: 0x0a1420, emissive: 0x1d4ed8, emissiveIntensity: 0.55, roughness: 0.2 });
   // Sala: sofá + mesa de centro + tapete + rack/TV (longe da porta e da escada)
-  addBox(g, -hw+0.7, 0.3, hd-1.75, -hw+3.2, 0.85, hd-0.75, sofaMat);
+  addBox(g, -hw+0.7, 0.02, hd-1.75, -hw+3.2, 0.85, hd-0.75, sofaMat);
   addBox(g, -hw+0.7, 0.85, hd-1.0, -hw+3.2, 1.35, hd-0.7, sofaMat);
-  addBox(g, -hw+0.55, 0.3, hd-1.8, -hw+0.85, 1.1, hd-0.7, sofaMat);
-  addBox(g, -hw+3.05, 0.3, hd-1.8, -hw+3.35, 1.1, hd-0.7, sofaMat);
+  addBox(g, -hw+0.55, 0.02, hd-1.8, -hw+0.85, 1.1, hd-0.7, sofaMat);
+  addBox(g, -hw+3.05, 0.02, hd-1.8, -hw+3.35, 1.1, hd-0.7, sofaMat);
   addBox(g, -hw+0.8, 0.31, hd-3.1, -hw+3.1, 0.36, hd-1.85, rugMat, false);
   addBox(g, -hw+1.15, 0.36, hd-2.85, -hw+2.75, 0.72, hd-2.15, mats.wood);
-  addBox(g, -hw+0.85, 0.3, hd-3.75, -hw+3.05, 0.85, hd-3.3, mats.shutterWood);
+  addBox(g, -hw+0.85, 0.02, hd-3.75, -hw+3.05, 0.85, hd-3.3, mats.shutterWood);
   addBox(g, -hw+1.05, 0.95, hd-3.62, -hw+2.85, 1.95, hd-3.5, screenMat, false);
   // Sala de jantar: mesa + 4 cadeiras
   addBox(g, -2.0, 0.95, -0.7, 0.1, 1.08, 0.7, mats.wood);
   for (const [lx,lz] of [[-1.85,-0.55],[-0.05,-0.55],[-1.85,0.55],[-0.05,0.55]] as const)
-    addBox(g, lx, 0.3, lz, lx+0.12, 0.95, lz+0.12, mats.shutterWood);
+    addBox(g, lx, 0.02, lz, lx+0.12, 0.95, lz+0.12, mats.shutterWood);
   for (const cx of [-1.6,-0.5]) for (const cz of [-1.25,0.95]) {
     addBox(g, cx, 0.72, cz, cx+0.5, 0.82, cz+0.45, mats.shutterWood);
     addBox(g, cx, 0.82, cz+(cz<0?0:0.38), cx+0.5, 1.45, cz+(cz<0?0.08:0.45), mats.shutterWood);
   }
   // Cozinha: bancada + geladeira (parede dos fundos, sem bloquear saída traseira)
-  addBox(g, 0.4, 0.3, -hd+0.45, 2.7, 1.25, -hd+1.25, whiteMat);
+  addBox(g, 0.4, 0.02, -hd+0.45, 2.7, 1.25, -hd+1.25, whiteMat);
   addBox(g, 0.4, 1.25, -hd+0.4, 2.7, 1.36, -hd+1.3, mats.darkSteel);
-  addBox(g, 2.85, 0.3, -hd+0.45, 3.6, 2.35, -hd+1.3, whiteMat);
+  addBox(g, 2.85, 0.02, -hd+0.45, 3.6, 2.35, -hd+1.3, whiteMat);
   addBox(g, 2.85, 1.65, -hd+1.28, 3.6, 1.72, -hd+1.34, mats.darkSteel, false);
   // Estante com livros (parede oeste)
-  addBox(g, -hw+0.45, 0.3, 1.6, -hw+0.95, 2.3, 3.1, mats.shutterWood);
+  addBox(g, -hw+0.45, 0.02, 1.6, -hw+0.95, 2.3, 3.1, mats.shutterWood);
   for (let bi=0; bi<6; bi++)
     addBox(g, -hw+0.95, 0.65+ (bi%3)*0.55, 1.75+Math.floor(bi/3)*0.7, -hw+1.08, 1.05+(bi%3)*0.55, 2.25+Math.floor(bi/3)*0.7,
       bi%2? mats.safetyRed : mats.hazardYellow, false);
@@ -693,18 +687,22 @@ function buildTwoStoryHouse(
   // --- INTERIOR STAIRCASE TO 1º ANDAR (with Pass-Through Double Handrail!) ---
   const stairX1 = hw - 2.35;
   const stairX2 = hw - 0.35;
-  addStaircaseVisual(g, stairX1, stairX2, 2.0, -2.7, 0.28, f1Y, mats.wood, mats.shutterWood, 13, false);
+  addStaircaseVisual(g, stairX1, stairX2, 2.0, -2.7, 0.02, f1Y, mats.wood, mats.shutterWood, 13, false);
 
   // --- 1º ANDAR FLOOR SLABS, CORNICE BELT & UPGRADED VERANDA ---
   addBox(g, -hw, f1Y - 0.32, -hd, stairX1 + 0.05, f1Y, hd, mats.interiorTile);
   addBox(g, stairX1, f1Y - 0.32, -hd, hw, f1Y, -2.6, mats.interiorTile);
-  addBox(g, -hw - 0.16, f1Y - 0.36, -hd - 0.16, hw + 0.16, f1Y - 0.02, hd + 0.16, trim, false);
+  // v56: cornija só no perímetro — laje cheia fechava o vão da escada
+  addBox(g, -hw - 0.16, f1Y - 0.36, hd - 0.02, hw + 0.16, f1Y - 0.02, hd + 0.16, trim, false);
+  addBox(g, -hw - 0.16, f1Y - 0.36, -hd - 0.16, hw + 0.16, f1Y - 0.02, -hd + 0.02, trim, false);
+  addBox(g, -hw - 0.16, f1Y - 0.36, -hd, -hw + 0.02, f1Y - 0.02, hd, trim, false);
+  addBox(g, hw - 0.02, f1Y - 0.36, -hd, hw + 0.16, f1Y - 0.02, hd, trim, false);
 
   // Iconic Front Veranda (Varanda) with Stone Column Bases, Timber Posts & Open Balustrade
   addBox(g, -hw, f1Y - 0.28, hd - 0.05, hw - 1.2, f1Y, hd + 2.12, mats.concrete);
   for (const px of [-hw + 0.28, -1.65, 1.65, hw - 1.48]) {
     // Stone column plinth + tapered timber porch column + capital
-    addBox(g, px - 0.22, 0.28, hd + 1.66, px + 0.22, 1.12, hd + 2.1, mats.stoneBase, false);
+    addBox(g, px - 0.22, 0.02, hd + 1.66, px + 0.22, 1.12, hd + 2.1, mats.stoneBase, false);
     addBox(g, px - 0.13, 1.12, hd + 1.75, px + 0.13, f1Y - 0.26, hd + 2.01, trim);
     addBox(g, px - 0.2, f1Y - 0.42, hd + 1.68, px + 0.2, f1Y - 0.26, hd + 2.08, mats.concrete, false);
   }
@@ -1103,20 +1101,24 @@ function buildApartments(
   const f2 = 7.4;
   const roof = 11.0;
 
-  addBox(g, -hw - 0.3, -2.0, -hd - 0.3, hw + 0.3, 0.28, hd + 1.2, mats.stoneBase, false);
+  // v55: térreo rente ao chão, só cor de piso, sem degrau.
+  addBox(g, -hw - 0.3, -2.0, -hd - 0.3, hw + 0.3, 0.02, hd + 1.2, mats.interiorTile, false);
 
-  addWindowedWallZ(g, -hw, -1.5, 0.28, f1, hd - t * 0.5, t, stucco, mats, glassPanes);
-  addWindowedWallZ(g, 1.5, hw, 0.28, f1, hd - t * 0.5, t, stucco, mats, glassPanes);
+  addWindowedWallZ(g, -hw, -1.5, 0.02, f1, hd - t * 0.5, t, stucco, mats, glassPanes);
+  addWindowedWallZ(g, 1.5, hw, 0.02, f1, hd - t * 0.5, t, stucco, mats, glassPanes);
   addBox(g, -1.5, 2.75, hd - t, 1.5, f1, hd, trim);
-  addWindowedWallZ(g, -hw, hw, 0.28, f1, -hd + t * 0.5, t, stucco, mats, glassPanes);
-  addWindowedWallX(g, -hd, hd, 0.28, f1, -hw + t * 0.5, t, stucco, mats, glassPanes);
-  addWindowedWallX(g, -hd, hd, 0.28, f1, hw - t * 0.5, t, stucco, mats, glassPanes);
+  addWindowedWallZ(g, -hw, hw, 0.02, f1, -hd + t * 0.5, t, stucco, mats, glassPanes);
+  addWindowedWallX(g, -hd, hd, 0.02, f1, -hw + t * 0.5, t, stucco, mats, glassPanes);
+  addWindowedWallX(g, -hd, hd, 0.02, f1, hw - t * 0.5, t, stucco, mats, glassPanes);
 
-  addStaircaseVisual(g, hw - 2.6, hw - 0.45, 2.8, -3.2, 0.28, f1, mats.concrete, mats.darkSteel, 12);
+  addStaircaseVisual(g, hw - 2.6, hw - 0.45, 2.8, -3.2, 0.02, f1, mats.concrete, mats.darkSteel, 12);
 
   addBox(g, -hw, f1 - 0.32, -hd, hw - 2.5, f1, hd, mats.concrete);
   addBox(g, hw - 2.6, f1 - 0.32, -hd, hw, f1, -3.1, mats.concrete);
-  addBox(g, -hw - 0.14, f1 - 0.34, -hd - 0.14, hw + 0.14, f1 - 0.02, hd + 0.14, trim, false);
+  addBox(g, -hw - 0.14, f1 - 0.34, hd - 0.02, hw + 0.14, f1 - 0.02, hd + 0.14, trim, false);
+  addBox(g, -hw - 0.14, f1 - 0.34, -hd - 0.14, hw + 0.14, f1 - 0.02, -hd + 0.02, trim, false);
+  addBox(g, -hw - 0.14, f1 - 0.34, -hd, -hw + 0.02, f1 - 0.02, hd, trim, false);
+  addBox(g, hw - 0.02, f1 - 0.34, -hd, hw + 0.14, f1 - 0.02, hd, trim, false);
   addBox(g, -hw, f1 - 0.28, hd - 0.05, 3.0, f1, hd + 1.9, mats.concrete);
   addBox(g, -hw, f1, hd + 1.65, 3.0, f1 + 1.02, hd + 1.92, trim);
 
@@ -1135,7 +1137,10 @@ function buildApartments(
 
   addBox(g, -hw + 2.5, f2 - 0.32, -hd, hw, f2, hd, mats.concrete);
   addBox(g, -hw, f2 - 0.32, 2.9, -hw + 2.6, f2, hd, mats.concrete);
-  addBox(g, -hw - 0.14, f2 - 0.34, -hd - 0.14, hw + 0.14, f2 - 0.02, hd + 0.14, trim, false);
+  addBox(g, -hw - 0.14, f2 - 0.34, hd - 0.02, hw + 0.14, f2 - 0.02, hd + 0.14, trim, false);
+  addBox(g, -hw - 0.14, f2 - 0.34, -hd - 0.14, hw + 0.14, f2 - 0.02, -hd + 0.02, trim, false);
+  addBox(g, -hw - 0.14, f2 - 0.34, -hd, -hw + 0.02, f2 - 0.02, hd, trim, false);
+  addBox(g, hw - 0.02, f2 - 0.34, -hd, hw + 0.14, f2 - 0.02, hd, trim, false);
   addBox(g, -3.0, f2 - 0.28, hd - 0.05, hw, f2, hd + 1.9, mats.concrete);
   addBox(g, -3.0, f2, hd + 1.65, hw, f2 + 1.02, hd + 1.92, trim);
 

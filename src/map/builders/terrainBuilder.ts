@@ -7,7 +7,9 @@ import {
   getBaseTerrainHeight,
   getRoadInfo,
   getRoadJunctions,
+  getRoadCenterline,
   getRoadSurfaceHeight,
+  roadPointAt,
   getTerrainHeight,
   getTerrainNormal,
 } from '../terrain';
@@ -350,7 +352,7 @@ export function buildTerrainAndOcean(
 
   // 1. Giant Wide Sculpted Island Terrain Mesh (1120m x 1120m)
   const size = WORLD_HALF_SIZE * 2;
-  const segs = isSoftwareGl ? 128 : 160; // perf: 220 gerava ~97k tris so de chao
+  const segs = isSoftwareGl ? 192 : 224; // v55: célula 5-5,8m (7m furava o asfalto nas bordas)
   const terrainGeo = new THREE.PlaneGeometry(size, size, segs, segs);
   terrainGeo.rotateX(-Math.PI / 2);
 
@@ -426,8 +428,8 @@ export function buildTerrainAndOcean(
     vertexColors: true,
     map: textures.terrainGrassAlbedo,
     bumpMap: textures.terrainDetailBump,
-    bumpScale: 0.28,
-    roughness: 0.9,
+    bumpScale: 0.34,
+    roughness: 0.94,
     metalness: 0.02,
   });
 
@@ -444,9 +446,9 @@ export function buildTerrainAndOcean(
     color: 0xffffff,
     map: textures.asphaltRoadAlbedo,
     bumpMap: textures.asphaltBump,
-    bumpScale: 0.24,
-    roughness: 0.66,
-    metalness: 0.05,
+    bumpScale: 0.3,
+    roughness: 0.78,
+    metalness: 0.02,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -480,7 +482,7 @@ export function buildTerrainAndOcean(
     if (seg.to) nodeDegrees.set(seg.to, (nodeDegrees.get(seg.to) ?? 0) + 1);
   }
   const surfaceY = (x: number, z: number): number =>
-    getRoadSurfaceHeight(x, z) ?? getTerrainHeight(x, z) + 0.04;
+    getRoadSurfaceHeight(x, z) ?? getTerrainHeight(x, z) + 0.12;
 
   const addBox = (
     mat: THREE.Material, w: number, h: number, d: number,
@@ -505,73 +507,59 @@ export function buildTerrainAndOcean(
       const x = cx + perpX * off; const z = cz + perpZ * off;
       const ahead = surfaceY(x + dirX * 1.4, z + dirZ * 1.4);
       const behind = surfaceY(x - dirX * 1.4, z - dirZ * 1.4);
-      addBox(paintWhiteMat, 0.58, 0.035, 2.7, x, surfaceY(x, z) + 0.025, z,
+      addBox(paintWhiteMat, 0.58, 0.05, 2.7, x, surfaceY(x, z) + 0.06, z,
         yaw, -Math.atan2(ahead - behind, 2.8));
     }
     // linhas de retenção dos dois lados da faixa
     for (const side of [-1, 1]) {
       const x = cx + dirX * 1.85 * side; const z = cz + dirZ * 1.85 * side;
-      addBox(paintWhiteMat, halfWidth * 1.72, 0.035, 0.34, x, surfaceY(x, z) + 0.025, z, yaw);
+      addBox(paintWhiteMat, halfWidth * 1.72, 0.05, 0.34, x, surfaceY(x, z) + 0.06, z, yaw);
     }
   };
 
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isDirt || seg.isBridge) continue; // ponte desenha o próprio tabuleiro
-    const rawDx = seg.x2 - seg.x1;
-    const rawDz = seg.z2 - seg.z1;
-    const rawLen = Math.hypot(rawDx, rawDz);
-    if (rawLen < 2) continue;
-    const dirX = rawDx / rawLen;
-    const dirZ = rawDz / rawLen;
-    const perpX = -dirZ;
-    const perpZ = dirX;
+    // v55: fita de asfalto seguindo a CURVA (spline) ponta a ponta,
+    // largura constante, SEM trim nas pontas: a rua entra sob o
+    // cruzamento (renderOrder maior) e nenhum trecho curto é
+    // descartado — era o buraco "canto sem asfalto" da v54.
+    const length = seg.curveLength ?? Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
+    if (length < 1) continue;
     const fromJunction = seg.from ? junctionById.get(seg.from) : undefined;
     const toJunction = seg.to ? junctionById.get(seg.to) : undefined;
-    const fromNode = seg.from ? nodeMap.get(seg.from) : undefined;
-    const toNode = seg.to ? nodeMap.get(seg.to) : undefined;
-    // v51: a rua termina onde começa o asfalto do cruzamento (que se
-    // estende pela boca da rua), com 1,2 m de sobreposição escondida.
-    // Antes a faixa da rua entrava sob um disco circular e a emenda/
-    // textura diferente denunciava a antiga rotatória.
-    const trimStart = fromJunction ? fromJunction.radius + 3.0 : 0;
-    const trimEnd = toJunction ? toJunction.radius + 3.0 : 0;
-    if (rawLen - trimStart - trimEnd < 2.0) continue;
-    const sx1 = seg.x1 + dirX * trimStart;
-    const sz1 = seg.z1 + dirZ * trimStart;
-    const sx2 = seg.x2 - dirX * trimEnd;
-    const sz2 = seg.z2 - dirZ * trimEnd;
-    const dx = sx2 - sx1;
-    const dz = sz2 - sz1;
-    const length = Math.hypot(dx, dz);
-    const steps = Math.max(16, Math.ceil(length / 1.8));
+    const steps = Math.max(10, Math.ceil(length / 2.0)); // v57: fita mais leve
     const hw = seg.halfWidth;
-    // 7 vértices transversais: saia de grama -> acostamento -> pista.
+    // 13 vértices transversais: saia -> acostamento -> pista densa.
     // Cada vértice lê o campo único, então a borda desce suave até a
-    // grama nivelada em vez de virar parede de laje.
-    const across = [-(hw + 3.1), -(hw + 1.25), -hw, 0, hw, hw + 1.25, hw + 3.1];
-    const acrossU = [0.005, 0.035, 0.06, 0.5, 0.94, 0.965, 0.995];
+    // grama nivelada em vez de virar parede de laje, e o terreno não
+    // fura a pista entre vértices espaçados.
+    const across = [
+      -(hw + 3.2), -(hw + 1.6), -hw, -hw * 0.5, 0,
+      hw * 0.5, hw, hw + 1.6, hw + 3.2,
+    ]; // v57: 9 vértices transversais (eram 11)
+    const acrossU = across.map((o) => 0.5 + (o / (hw + 3.2)) * 0.495);
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const cx = sx1 + dx * t;
-      const cz = sz1 + dz * t;
+    for (let sIdx = 0; sIdx <= steps; sIdx++) {
+      const d = (sIdx / steps) * length;
+      const c = roadPointAt(seg, d);
+      const perpX = -c.dirZ; const perpZ = c.dirX;
       for (let k = 0; k < across.length; k++) {
-        const x = cx + perpX * across[k];
-        const z = cz + perpZ * across[k];
+        const x = c.x + perpX * across[k];
+        const z = c.z + perpZ * across[k];
         const y = Math.abs(across[k]) <= hw + 0.01
           ? surfaceY(x, z)
-          : getTerrainHeight(x, z) + 0.035;
+          : Math.min(getTerrainHeight(x, z) + 0.035, surfaceY(c.x, c.z) + 0.02);
         positions.push(x, y, z);
-        uvs.push(acrossU[k], (t * length) / 11);
+        uvs.push(acrossU[k], d / 11);
       }
-      if (s < steps) {
-        const i0 = s * across.length;
+      if (sIdx < steps) {
+        const i0 = sIdx * across.length;
         for (let k = 0; k < across.length - 1; k++) {
           const a = i0 + k; const b = i0 + k + 1;
-          const c = i0 + k + across.length; const d = c + 1;
-          indices.push(a, b, c, b, d, c);
+          const cIdx = i0 + k + across.length; const dIdx = cIdx + 1;
+          indices.push(a, b, cIdx, b, dIdx, cIdx);
         }
       }
     }
@@ -585,45 +573,47 @@ export function buildTerrainAndOcean(
     rMesh.renderOrder = 1;
     roadGroup.add(rMesh);
 
-    // Pontezinha/muro de relevo: onde a pista nivelada passa bem acima
-    // ou abaixo do terreno cru, a borda ganha contenção de concreto e
-    // pilares — a estrada vira viaduto curto em vez de laje flutuando.
+    // Pontezinha/muro de relevo ao longo da curva: onde a pista
+    // nivelada passa bem acima do terreno cru, a borda ganha
+    // contenção de concreto e pilar da pontezinha de relevo seguindo a tangente local.
     const reliefSteps = Math.max(2, Math.floor(length / 9));
-    for (let s = 0; s < reliefSteps; s++) {
-      const t = (s + 0.5) / reliefSteps;
-      const cx = sx1 + dx * t;
-      const cz = sz1 + dz * t;
-      const roadY = surfaceY(cx, cz);
+    for (let sIdx = 0; sIdx < reliefSteps; sIdx++) {
+      const d = ((sIdx + 0.5) / reliefSteps) * length;
+      const c = roadPointAt(seg, d);
+      const perpX = -c.dirZ; const perpZ = c.dirX;
+      const roadY = surfaceY(c.x, c.z);
       for (const side of [-1, 1]) {
-        const ex = cx + perpX * (hw + 0.55) * side;
-        const ez = cz + perpZ * (hw + 0.55) * side;
+        const ex = c.x + perpX * (hw + 0.55) * side;
+        const ez = c.z + perpZ * (hw + 0.55) * side;
         const rawY = getBaseTerrainHeight(ex, ez);
         const diff = roadY - rawY;
         if (diff < 0.55 || rawY <= WATER_LEVEL + 0.4) continue;
-        const yaw = Math.atan2(dirX, dirZ);
-        const ahead = surfaceY(cx + dirX * 4.5, cz + dirZ * 4.5);
-        const behind = surfaceY(cx - dirX * 4.5, cz - dirZ * 4.5);
-        const pitch = -Math.atan2(ahead - behind, 9);
+        const yaw = Math.atan2(c.dirX, c.dirZ);
+        const aheadP = roadPointAt(seg, Math.min(length, d + 4.5));
+        const behindP = roadPointAt(seg, Math.max(0, d - 4.5));
+        const pitch = -Math.atan2(
+          surfaceY(aheadP.x, aheadP.z) - surfaceY(behindP.x, behindP.z), 9);
         addBox(concreteMat, 0.42, diff + 0.55, 9.3, ex, roadY - (diff + 0.55) / 2 + 0.18, ez, yaw, pitch);
-        // pilar da pontezinha de relevo
         addBox(concreteMat, 0.85, diff + 0.4, 0.85, ex, roadY - (diff + 0.4) / 2, ez, yaw);
         if (diff > 1.15) {
-          // guarda-corpo simples no trecho alto
-          addBox(curbMat, 0.16, 0.5, 9.3, cx + perpX * (hw - 0.18) * side,
-            roadY + 0.32, cz + perpZ * (hw - 0.18) * side, yaw, pitch);
+          addBox(curbMat, 0.16, 0.5, 9.3, c.x + perpX * (hw - 0.18) * side,
+            roadY + 0.32, c.z + perpZ * (hw - 0.18) * side, yaw, pitch);
         }
       }
     }
 
-    // Faixas de pedestre nas bocas dos cruzamentos (cidade): zebra logo
-    // fora do disco de asfalto, onde a rua encontra o cruzamento.
-    if (fromJunction && fromJunction.degree >= 3 && rawLen > fromJunction.radius + 16) {
-      const d = fromJunction.radius + 6.6;
-      addCrosswalk(seg.x1 + dirX * d, seg.z1 + dirZ * d, dirX, dirZ, hw);
+    // Faixas de pedestre nas bocas dos cruzamentos (cidade), seguindo
+    // a tangente da curva onde a rua encontra o cruzamento.
+    // v57: exige folga dos DOIS lados (antes zebras de cruzamentos
+    // vizinhos se cruzavam em rua curta de grade, gap de -3 m).
+    const zebraRoom = length > (fromJunction?.radius ?? 0) + (toJunction?.radius ?? 0) + 24;
+    if (zebraRoom && fromJunction && fromJunction.degree >= 3) {
+      const c = roadPointAt(seg, fromJunction.radius + 6.6);
+      addCrosswalk(c.x, c.z, c.dirX, c.dirZ, hw);
     }
-    if (toJunction && toJunction.degree >= 3 && rawLen > toJunction.radius + 16) {
-      const d = toJunction.radius + 6.6;
-      addCrosswalk(seg.x2 - dirX * d, seg.z2 - dirZ * d, dirX, dirZ, hw);
+    if (zebraRoom && toJunction && toJunction.degree >= 3) {
+      const c = roadPointAt(seg, length - toJunction.radius - 6.6);
+      addCrosswalk(c.x, c.z, c.dirX, c.dirZ, hw);
     }
   }
 
@@ -637,19 +627,37 @@ export function buildTerrainAndOcean(
     if (junction.elevation < WATER_LEVEL + 0.6) continue;
     const mouths: Array<{ angle: number; halfWidth: number }> = [];
     for (const seg of ROAD_SEGMENTS) {
-      if (seg.from === junction.id) {
-        mouths.push({ angle: Math.atan2(seg.z2 - seg.z1, seg.x2 - seg.x1), halfWidth: seg.halfWidth });
+      // v55: boca na tangente da CURVA ao sair do nó (não na corda reta)
+      const pts = getRoadCenterline(seg);
+      if (seg.from === junction.id && pts.length > 1) {
+        mouths.push({
+          angle: Math.atan2(pts[1].z - pts[0].z, pts[1].x - pts[0].x),
+          halfWidth: seg.halfWidth,
+        });
       }
-      if (seg.to === junction.id) {
-        mouths.push({ angle: Math.atan2(seg.z1 - seg.z2, seg.x1 - seg.x2), halfWidth: seg.halfWidth });
+      if (seg.to === junction.id && pts.length > 1) {
+        const a = pts[pts.length - 2]; const b = pts[pts.length - 1];
+        mouths.push({
+          angle: Math.atan2(a.z - b.z, a.x - b.x),
+          halfWidth: seg.halfWidth,
+        });
       }
     }
-    const cornerR = junction.radius * 0.84;
-    const mouthLen = junction.radius + 4.2;
-    const radial = 84;
+    // v57: nó grau-2 quase reto não ganha disco (era saliência lateral
+    // de asfalto no meio da rua reta); a fita da curva já cobre.
+    if (junction.degree === 2 && mouths.length === 2) {
+      let d = Math.abs(mouths[0].angle - mouths[1].angle) % (Math.PI * 2);
+      if (d > Math.PI) d = Math.PI * 2 - d;
+      if (d > 155 * Math.PI / 180) continue;
+    }
+    // v57 anti-blob: boca mais curta/estreita e suavização que não
+    // infla a diagonal (antes raio mínimo diagonal 8,4->10,2 m).
+    const cornerR = junction.radius * 0.8;
+    const mouthLen = junction.radius + 1.5;
+    const radial = 72;
     // Raio da borda por ângulo: união do canto arredondado com o
     // retângulo de cada boca de rua, suavizado (curva do meio-fio).
-    let radii: number[] = [];
+    const rawRadii: number[] = [];
     for (let i = 0; i < radial; i++) {
       const a = (i / radial) * Math.PI * 2;
       let r = cornerR;
@@ -658,22 +666,17 @@ export function buildTerrainAndOcean(
         if (d > Math.PI) d = Math.PI * 2 - d;
         const cosD = Math.cos(d);
         if (cosD <= 0.12) continue;
-        const lateral = (m.halfWidth + 1.7) / Math.max(Math.abs(Math.sin(d)), 0.12);
-        r = Math.max(r, Math.min(mouthLen / cosD, lateral, mouthLen + 2.2));
+        const lateral = (m.halfWidth + 0.55) / Math.max(Math.abs(Math.sin(d)), 0.12);
+        r = Math.max(r, Math.min(mouthLen / cosD, lateral, mouthLen + 1.2));
       }
-      radii.push(r);
+      rawRadii.push(r);
     }
-    for (let pass = 0; pass < 3; pass++) {
-      radii = radii.map((r, i) => {
-        let sum = 0; let wSum = 0;
-        for (let k = -3; k <= 3; k++) {
-          const w = 1 - Math.abs(k) / 4.5;
-          sum += radii[(i + k + radial) % radial] * w; wSum += w;
-        }
-        return sum / wSum;
-      });
-    }
-    const ringFrac = [0, 0.3, 0.55, 0.78, 0.92, 1];
+    const radii = rawRadii.map((r, i) => {
+      const smoothed = (rawRadii[(i - 1 + radial) % radial] + r * 2
+        + rawRadii[(i + 1) % radial]) / 4;
+      return Math.min(smoothed, r + 0.35);
+    });
+    const ringFrac = [0, 0.18, 0.36, 0.52, 0.68, 0.82, 0.92, 1]; // v55 denso: terreno não fura
     const pos: number[] = []; const uv: number[] = []; const idx: number[] = [];
     for (let i = 0; i <= radial; i++) {
       const a = (i / radial) * Math.PI * 2;
@@ -683,7 +686,7 @@ export function buildTerrainAndOcean(
         const radius = edgeR * frac;
         const x = junction.x + cos * radius;
         const z = junction.z + sin * radius;
-        pos.push(x, surfaceY(x, z), z);
+        pos.push(x, surfaceY(x, z) + 0.02, z); // v59: cruzamento acima da fita, sem coplanar
         uv.push(x / 10, z / 10);
       }
       // saia: desce da borda do asfalto até a grama nivelada
@@ -730,7 +733,7 @@ export function buildTerrainAndOcean(
       ] as Array<[number, number]>) {
         const x = junction.x + Math.cos(a) * r;
         const z = junction.z + Math.sin(a) * r;
-        ePos.push(x, surfaceY(x, z) + 0.028, z);
+        ePos.push(x, surfaceY(x, z) + 0.065, z);
       }
       eIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }

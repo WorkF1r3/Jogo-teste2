@@ -25,6 +25,8 @@ export interface CylinderCollider {
   minY: number;
   maxY: number;
   tag?: string;
+  /** v61: vegetação escondida pela densidade não colide (sem parede invisível). */
+  disabled?: boolean;
 }
 
 export interface WalkableSlab {
@@ -127,6 +129,8 @@ export interface RoadNode {
   padRadius?: number;
 }
 
+export interface RoadPoint { x: number; z: number }
+
 export interface RoadSegment {
   from?: string;
   to?: string;
@@ -138,6 +142,14 @@ export interface RoadSegment {
   isDirt?: boolean;
   /** Trecho sobre ponte: o asfalto é desenhado pelo bridgeBuilder. */
   isBridge?: boolean;
+  /**
+   * v55: linha de centro REAL da rua (spline amostrada, ponta a ponta).
+   * Visual, apoio, minimapa e rota leem estes pontos — a rua faz curva
+   * de verdade em vez de ser um segmento reto entre dois nós.
+   */
+  points?: RoadPoint[];
+  /** Comprimento seguindo a curva (m). */
+  curveLength?: number;
 }
 
 export interface SmallBridgeDef {

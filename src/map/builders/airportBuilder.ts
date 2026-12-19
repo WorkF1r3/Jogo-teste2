@@ -341,10 +341,16 @@ export function buildMilitaryAirport(): AirportVisuals {
   });
 
   // ---- pista GRANDE 260 m + taxiway + pátio de concreto ----
+  // v61 (pista piscando na divisa de duas cores): o pátio invadia
+  // 12,5 m por baixo da taxiway com o topo EXATAMENTE na mesma altura
+  // (0,12) em outra cor = z-fighting na faixa inteira. Pavimento sem
+  // sobreposição coplanar: pista -53..-19, ligação -29..-15,5,
+  // taxiway -15,5..-0,5, pátio -0,5..41 — encosta, não sobrepõe.
   box(statik, L.runway.width, 0.14, L.runway.length, asphalt, L.runway.x, 0.07, L.runway.z);
   box(statik, 15, 0.12, L.runway.length - 18, asphalt, -8, 0.06, 0); // taxiway
-  box(statik, L.apron.width, 0.12, L.apron.length, apronMat, L.apron.x, 0.06, L.apron.z);
-  for (const z of [-86, 0, 86]) box(statik, 26, 0.12, 13, asphalt, -16, 0.06, z); // ligações
+  box(statik, 41.5, 0.12, L.apron.length, apronMat, 20.25, 0.06, L.apron.z); // pátio sem invadir a taxiway
+  for (const z of [-86, 0, 86]) box(statik, 13.5, 0.12, 13, asphalt, -22.25, 0.06, z); // ligações pista→taxiway
+  box(detail, 0.4, 0.05, L.apron.length - 4, yellow, -0.5, 0.15, 0); // divisa taxiway/pátio limpa
   // marcações da pista: eixo tracejado, bordas, cabeceiras e números simples
   for (let z = -118; z <= 118; z += 14) box(detail, 0.85, 0.05, 7.5, white, L.runway.x, 0.17, z);
   for (const s of [-1, 1]) box(detail, 0.55, 0.05, L.runway.length - 4, white, L.runway.x + s * 15.6, 0.17, 0);
@@ -362,12 +368,12 @@ export function buildMilitaryAirport(): AirportVisuals {
     }
   }
   // heliponto no pátio
-  cyl(statik, 9, 9, 0.14, concrete, 22, 0.08, -104, 28);
+  cyl(statik, 9, 9, 0.14, concrete, 22, 0.11, -104, 28); // topo 0,18: degrau claro sobre o pátio
   const ring = new THREE.Mesh(new THREE.TorusGeometry(7.6, 0.32, 6, 36), yellow);
-  ring.rotation.x = Math.PI / 2; ring.position.set(22, 0.2, -104); statik.add(ring);
-  box(detail, 0.8, 0.06, 6.4, white, 19.8, 0.2, -104);
-  box(detail, 0.8, 0.06, 6.4, white, 24.2, 0.2, -104);
-  box(detail, 4.4, 0.06, 0.8, white, 22, 0.2, -104);
+  ring.rotation.x = Math.PI / 2; ring.position.set(22, 0.23, -104); statik.add(ring);
+  box(detail, 0.8, 0.06, 6.4, white, 19.8, 0.23, -104);
+  box(detail, 0.8, 0.06, 6.4, white, 24.2, 0.23, -104);
+  box(detail, 4.4, 0.06, 0.8, white, 22, 0.23, -104);
 
   // ---- três hangares ENORMES em arco contínuo, avião decorativo dentro ----
   // v50: casca cilíndrica única (meio-cano achatado) em vez das 9 placas
@@ -386,10 +392,10 @@ export function buildMilitaryAirport(): AirportVisuals {
     const wallH = h.h * 0.34; // pé-direito reto antes do arco
     const archH = h.h - wallH;
     // piso interno de concreto com juntas e faixa guia amarela
-    box(hg, h.w, 0.16, h.d, concrete, 0, 0.08, 0);
-    for (let i = -2; i <= 2; i++) box(detail, h.w - 2, 0.04, 0.22, dark, h.x, 0.18, h.z + i * hd * 0.42);
-    box(detail, h.w - 4, 0.045, 0.55, yellow, h.x, 0.19, h.z);
-    box(detail, 0.55, 0.045, h.d - 4, yellow, h.x - hw + 3.2, 0.19, h.z);
+    box(hg, h.w, 0.16, h.d, concrete, 0, 0.1, 0); // topo 0,18 = slab de apoio, acima do pátio
+    for (let i = -2; i <= 2; i++) box(detail, h.w - 2, 0.04, 0.22, dark, h.x, 0.2, h.z + i * hd * 0.42);
+    box(detail, h.w - 4, 0.045, 0.55, yellow, h.x, 0.21, h.z);
+    box(detail, 0.55, 0.045, h.d - 4, yellow, h.x - hw + 3.2, 0.21, h.z);
     // paredes retas: fundo leste + laterais norte/sul (boca oeste aberta)
     box(hg, 0.7, wallH, h.d, hangarWall, hw, wallH / 2, 0);
     box(hg, h.w, wallH, 0.7, hangarWall, 0, wallH / 2, -hd);

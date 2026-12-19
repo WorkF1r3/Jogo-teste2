@@ -21,7 +21,7 @@ import {
   type MapBounds, type MarkerRoute,
 } from './minimapLogic';
 import {
-  getTerrainHeight, getRoadJunctions, PARK_CENTER, PARK_LAYOUT, DAM_LAYOUT,
+  getTerrainHeight, getRoadCenterline, getRoadJunctions, PARK_CENTER, PARK_LAYOUT, DAM_LAYOUT,
   ROAD_NODES, ROAD_SEGMENTS, AIRPORT_CENTER, AIRPORT_LAYOUT,
 } from './map/terrain';
 // Online carregado de forma preguiçosa: PeerJS/WebRTC só entra quando o
@@ -30,6 +30,7 @@ import {
 import type { OnlineSession, OnlineCallbacks, OnlineIdentity } from './online';
 import type { OnlineConfig, OnlineHumanSetup, OnlinePlayerInfo } from './onlineLogic';
 import { audio } from './audio';
+import { detectDeviceProfile, readDeviceSignals, suggestedFrameRate } from './perfLogic';
 import {
   HUD_BUTTONS, defaultHudLayout, hudButtonTransform, sanitizeHudLayout,
   type HudButtonId,
@@ -54,13 +55,14 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v54.0 · Mapa Organizado + Barragem';
+const VERSION = 'v62.0 · Voo Suave, Sem Piscar';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
-let settings: Settings = loadSettings();
+const deviceProfile = detectDeviceProfile(readDeviceSignals());
+let settings: Settings = loadSettings(deviceProfile);
 let profile: Profile | null = null;
-const scene = new GameScene(canvas, settings, 0);
+const scene = new GameScene(canvas, settings, 0, deviceProfile);
 audio.apply(settings);
 
 const esc = (s: string): string =>
@@ -1556,7 +1558,7 @@ function openSettings(): void {
       audio.click();
     }));
   back.querySelector('[data-testid="settings-reset"]')?.addEventListener('click', () => {
-    settings = { ...DEFAULT_SETTINGS, hudLayout: defaultHudLayout(), hudPreset: 1, hudLayouts: { 1: defaultHudLayout(), 2: defaultHudLayout() } };
+    settings = { ...DEFAULT_SETTINGS, frameRate: suggestedFrameRate(deviceProfile), hudLayout: defaultHudLayout(), hudPreset: 1, hudLayouts: { 1: defaultHudLayout(), 2: defaultHudLayout() } };
     apply();
     closeModal();
     openSettings();
@@ -2342,8 +2344,10 @@ function makeMatchHost(): MatchHost {
     walls: () => scene.colliders?.walls ?? [],
     colliders: () => scene.colliders,
     vehicleVisuals: () => scene.vehicleVisuals,
+    launchPadVisuals: () => scene.launchPadVisuals,
     paintVehicle: (id, paint) => scene.paintVehicle(id, paint),
     particleScale: () => scene.currentQuality().particleScale,
+    botLodDistance: () => scene.currentQuality().botLodDistance,
     onSnapshot: (s) => {
       lastSnapshot = s;
       updateMatchHud(s);
@@ -4750,6 +4754,21 @@ function drawDamTop(
 
 /** v51: rota do marcador — linha amarela com contorno escuro seguindo
  *  as ruas/pontes até o pin, com a distância escrita no destino. */
+
+/** v55: traça a rua pela linha de centro curva real (não corda reta). */
+function strokeRoadCurve(
+  ctx: CanvasRenderingContext2D,
+  road: (typeof ROAD_SEGMENTS)[number],
+  px: (x: number) => number,
+  pz: (z: number) => number,
+): void {
+  const pts = getRoadCenterline(road);
+  ctx.beginPath();
+  ctx.moveTo(px(pts[0].x), pz(pts[0].z));
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(px(pts[i].x), pz(pts[i].z));
+  ctx.stroke();
+}
+
 function drawMarkerRoute(
   ctx: CanvasRenderingContext2D,
   s: MatchSnapshot,
@@ -4823,19 +4842,13 @@ function drawBigMap(s: MatchSnapshot): void {
       octx.lineCap = 'round';
       for (const road of ROAD_SEGMENTS) {
         octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX);
-        octx.beginPath();
-        octx.moveTo(px(road.x1), pz(road.z1));
-        octx.lineTo(px(road.x2), pz(road.z2));
-        octx.stroke();
+        strokeRoadCurve(octx, road, px, pz);
       }
       octx.strokeStyle = 'rgba(255,255,255,.35)';
       octx.lineWidth = 1;
       octx.setLineDash([5, 5]);
       for (const road of ROAD_SEGMENTS) {
-        octx.beginPath();
-        octx.moveTo(px(road.x1), pz(road.z1));
-        octx.lineTo(px(road.x2), pz(road.z2));
-        octx.stroke();
+        strokeRoadCurve(octx, road, px, pz);
       }
       octx.setLineDash([]);
       // v45: Ponte do Parque destacada com bordas amarelas sobre o estreito
@@ -4843,10 +4856,10 @@ function drawBigMap(s: MatchSnapshot): void {
         if (!road.isBridge) continue;
         octx.strokeStyle = 'rgba(250,204,21,.95)';
         octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX + 3);
-        octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+        strokeRoadCurve(octx, road, px, pz);
         octx.strokeStyle = 'rgba(52,58,66,.98)';
         octx.lineWidth = Math.max(2, road.halfWidth * 2 * scaleX);
-        octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+        strokeRoadCurve(octx, road, px, pz);
       }
       // v50: cruzamentos de asfalto contínuo no mapa grande (sem ilha)
       for (const junction of getRoadJunctions()) {
@@ -4981,19 +4994,13 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
   octx.strokeStyle = 'rgba(52,58,66,.92)';
   for (const road of ROAD_SEGMENTS) {
     octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale);
-    octx.beginPath();
-    octx.moveTo(px(road.x1), pz(road.z1));
-    octx.lineTo(px(road.x2), pz(road.z2));
-    octx.stroke();
+    strokeRoadCurve(octx, road, px, pz);
   }
   octx.strokeStyle = 'rgba(255,255,255,.4)';
   octx.lineWidth = 1.4;
   octx.setLineDash([6, 6]);
   for (const road of ROAD_SEGMENTS) {
-    octx.beginPath();
-    octx.moveTo(px(road.x1), pz(road.z1));
-    octx.lineTo(px(road.x2), pz(road.z2));
-    octx.stroke();
+    strokeRoadCurve(octx, road, px, pz);
   }
   octx.setLineDash([]);
   // v45: Ponte do Parque com bordas amarelas também no minimapa local
@@ -5001,10 +5008,10 @@ function minimapBaseImage(bounds: MapBounds, W: number, H: number): HTMLCanvasEl
     if (!road.isBridge) continue;
     octx.strokeStyle = 'rgba(250,204,21,.95)';
     octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale + 3);
-    octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+    strokeRoadCurve(octx, road, px, pz);
     octx.strokeStyle = 'rgba(52,58,66,.98)';
     octx.lineWidth = Math.max(2, road.halfWidth * 2 * fit.scale);
-    octx.beginPath(); octx.moveTo(px(road.x1), pz(road.z1)); octx.lineTo(px(road.x2), pz(road.z2)); octx.stroke();
+    strokeRoadCurve(octx, road, px, pz);
   }
   // v50: cruzamentos de asfalto contínuo no minimapa local (sem ilha)
   for (const junction of getRoadJunctions()) {

@@ -32,6 +32,7 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     bumpScale: 0.13,
     roughness: 0.78,
     metalness: 0.05,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
 
   const concreteMat = new THREE.MeshStandardMaterial({
@@ -286,10 +287,12 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     const dirX = dx / spanLen;
     const dirZ = dz / spanLen;
     const yaw = Math.atan2(dx, dz);
-    const rampStart = isOffshore ? -12.0 : isPark ? -20.0 : -1.8;
-    const rampEnd = spanLen + (isPark ? 20.0 : 1.8);
+    // v57: visual acompanha a rampa de apoio (coastal -18/+6, offshore
+    // -20 com mais segmentos p/ a transição da barragem). Parque intocado.
+    const rampStart = isOffshore ? -20.0 : isPark ? -20.0 : -18.0;
+    const rampEnd = spanLen + (isPark ? 20.0 : isOffshore ? 6.0 : 0.5);
     const totalCauseway = rampEnd - rampStart;
-    const steps = isOffshore ? 36 : isPark ? 52 : 14;
+    const steps = isOffshore ? 72 : isPark ? 52 : 28;
     const sLen = totalCauseway / steps;
     const bHalfW = b.width * 0.5;
 
@@ -311,6 +314,10 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
       const ym = (y1 + y2) * 0.5;
       const pitch = Math.atan2(y2 - y1, sLen);
       const hyp = Math.hypot(sLen, y2 - y1) + 0.06;
+      // v58: cruzamento com a crista da barragem — a crista é a pista;
+      // sem deck duplicado nem ferro lateral atravessando a passagem.
+      const worldXm = b.x1 + dirX * localZm;
+      if (isOffshore && worldXm > -164.2 && worldXm < -151.8) continue;
 
       const roadDeck = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.7, 0.3, hyp), asphaltMat);
       roadDeck.position.set(0, ym - 0.15, localZm);
@@ -358,6 +365,9 @@ export function buildBermudaBridge(textures: ProceduralTextures): THREE.Group {
     for (let k = 0; k < pierCountLocal; k++) {
       const frac = (k + 0.5) / pierCountLocal;
       const lz = frac * spanLen;
+      // v58: nenhum pilar/poste/pórtico dentro do cruzamento da barragem
+      const pierWorldX = b.x1 + dirX * lz;
+      if (isOffshore && pierWorldX > -166 && pierWorldX < -150) continue;
       const py = sampleBridgeY(lz);
       const pierBottom = WATER_LEVEL - 9.0;
       const pierH = py - 0.65 - pierBottom;

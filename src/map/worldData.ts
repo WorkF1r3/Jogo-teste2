@@ -174,12 +174,14 @@ export function collidersNear(
 export function collidersInBox(
   colliders: WorldColliders,
   minX: number, maxX: number, minZ: number, maxZ: number,
-): { walls: AABB[]; slabs: WalkableSlab[] } {
+): { walls: AABB[]; slabs: WalkableSlab[]; cylinders: CylinderCollider[] } {
   const index = colliderIndex(colliders);
   const walls: AABB[] = [];
   const slabs: WalkableSlab[] = [];
   const seenW = new Set<AABB>();
   const seenS = new Set<WalkableSlab>();
+  const cylinders: CylinderCollider[] = [];
+  const seenC = new Set<CylinderCollider>();
   const x0 = Math.floor(minX / COLLIDER_CELL_M);
   const x1 = Math.floor(maxX / COLLIDER_CELL_M);
   const z0 = Math.floor(minZ / COLLIDER_CELL_M);
@@ -194,9 +196,12 @@ export function collidersInBox(
       for (const s of cell.slabs) {
         if (!seenS.has(s)) { seenS.add(s); slabs.push(s); }
       }
+      for (const c of cell.cylinders) {
+        if (!seenC.has(c)) { seenC.add(c); cylinders.push(c); }
+      }
     }
   }
-  return { walls, slabs };
+  return { walls, slabs, cylinders };
 }
 
 export interface PlayerPhysicsState {
@@ -245,11 +250,11 @@ function seededRand(seed: number): () => number {
 export const BERMUDA_POIS: POIDef[] = [
   {
     id: 'bimasakti',
-    name: 'Vila Bimasakti',
-    subtitle: 'Cruzamento Central · Casas e Prédio',
+    name: 'Vila Duas Serras',
+    subtitle: 'Rua de Casas entre Duas Montanhas · Cruzamento Central',
     x: 48,
     z: 18,
-    spawnYaw: Math.PI, // Facing North (-Z) along main highway toward Peak
+    spawnYaw: Math.PI, // rua principal entre as duas serras
     category: 'urban',
   },
   {
@@ -580,13 +585,14 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     makeStructure('obs-complex', 'Observatório (Radares e Antenas)', 'building-observatory', -238, -166, 0, 0xe4e8ec, 0x3b586b, 0x354b5c),
     makeStructure('obs-house-w', 'Base Oeste · Observatório', 'house-villa', -274, -142, Math.PI * 0.5, p2.wall, p2.trim, p2.roof, true),
     makeStructure('obs-house-nw', 'Estação Norte · Observatório', 'house-coastal', -270, -168, 0, p6.wall, p6.trim, p6.roof),
-    makeStructure('obs-house-ne', 'Alojamento Leste · Observatório', 'house-l', -202, -168, -Math.PI * 0.5, p4.wall, p4.trim, p4.roof, true),
+    // v57: relocada p/ fora da curva com fillet do Observatório (0,69 m -> 2,54 m do asfalto)
+    makeStructure('obs-house-ne', 'Alojamento Leste · Observatório', 'house-l', -198, -172, -Math.PI * 0.5, p4.wall, p4.trim, p4.roof, true),
 
     // === 2. MILL (NE Scenic Hill — Warehouse + 3 Houses) ===
     makeStructure('mill-main', 'Galpão de Mill', 'building-factory', 238, -164, 0, 0x998e82, 0x5c4234, 0x6b3e2e),
     makeStructure('mill-house-e', 'Sobrado Leste · Mill', 'house-villa', 274, -144, -Math.PI * 0.5, p3.wall, p3.trim, p3.roof, true),
     makeStructure('mill-house-ne', 'Casa Norte · Mill', 'house-coastal', 270, -168, 0, p0.wall, p0.trim, p0.roof),
-    makeStructure('mill-house-nw', 'Casa Oeste · Mill', 'house-l', 198, -166, Math.PI * 0.5, p1.wall, p1.trim, p1.roof, true),
+    makeStructure('mill-house-nw', 'Casa Oeste · Mill', 'house-l', 198, -180, Math.PI * 0.5, p1.wall, p1.trim, p1.roof, true),
 
     // === 3. PEAK (Central Hill — Grand Mansion + 4 Villas) ===
     makeStructure('peak-mansion', 'Casarão Principal de Peak', 'house-l', -16, -144, 0, p0.wall, p0.trim, p0.roof, true),
@@ -600,19 +606,27 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     makeStructure('clock-house-n', 'Casa Norte · Clock Tower', 'house-l', -198, -56, 0, p3.wall, p3.trim, p3.roof, true),
     makeStructure('clock-house-ne', 'Sobrado Leste · Clock Tower', 'house-villa', -174, -48, 0, p4.wall, p4.trim, p4.roof, true),
     makeStructure('clock-house-s', 'Casa Sul · Clock Tower', 'house-l', -206, 4, Math.PI, p1.wall, p1.trim, p1.roof, true),
-    makeStructure('clock-house-se', 'Residência Praça · Clock Tower', 'house-villa', -176, -2, Math.PI, p2.wall, p2.trim, p2.roof, true),
+    makeStructure('clock-house-se', 'Residência Praça · Clock Tower', 'house-villa', -176, 4, Math.PI, p2.wall, p2.trim, p2.roof, true),
     makeStructure('clock-house-sw', 'Casa Costeira · Clock Tower', 'house-coastal', -236, 14, Math.PI, p5.wall, p5.trim, p5.roof),
 
     // === 5. VILA BIMASAKTI (Central Flat Crossroads — 3-Story Apartments + 5 Houses) ===
-    makeStructure('bima-house-w1', 'Casa L Bimasakti', 'house-l', 24, 14, Math.PI * 0.5, 0xe6c87a, 0x6b4c35, 0xa94228, true),
-    makeStructure('bima-house-w2', 'Sobrado Oeste Bimasakti', 'house-villa', 24, -4, Math.PI * 0.5, p3.wall, p3.trim, p3.roof, true),
-    makeStructure('bima-house-e1', 'Sobrado Turquesa Bimasakti', 'house-villa', 72, 14, -Math.PI * 0.5, 0x8cc2bc, 0xe8e0d0, 0x9b3e28, true),
+    makeStructure('bima-house-w1', 'Casa L · Duas Serras', 'house-l', 24, 14, Math.PI * 0.5, 0xe6c87a, 0x6b4c35, 0xa94228, true),
+    makeStructure('bima-house-w2', 'Sobrado Oeste · Duas Serras', 'house-villa', 24, -4, Math.PI * 0.5, p3.wall, p3.trim, p3.roof, true),
+    makeStructure('bima-house-e1', 'Sobrado Turquesa · Duas Serras', 'house-villa', 72, 14, -Math.PI * 0.5, 0x8cc2bc, 0xe8e0d0, 0x9b3e28, true),
     makeStructure('bima-house-e2', 'Casa da Avenida Central', 'house-coastal', 72, -4, -Math.PI * 0.5, p5.wall, p5.trim, p5.roof, true),
-    makeStructure('bima-house-nw', 'Casa Esquina Norte Bimasakti', 'house-l', 24, -50, 0, p6.wall, p6.trim, p6.roof),
-    makeStructure('bima-apts', 'Prédio Residencial Bimasakti', 'building-apartments', 74, -54, Math.PI, 0xd8cfc0, 0x566873, 0x4b5560),
+    makeStructure('bima-house-nw', 'Casa Esquina Norte · Duas Serras', 'house-l', 30, -42, 0, p6.wall, p6.trim, p6.roof),
+    makeStructure('bima-apts', 'Prédio Residencial · Duas Serras', 'building-apartments', 78, -58, Math.PI, 0xd8cfc0, 0x566873, 0x4b5560),
+    // v55: rua CHEIA de casas dos dois lados, entre as duas serras.
+    // Oeste porta p/ leste (rua), leste porta p/ oeste; vão só no
+    // cruzamento da Avenida Central (z=-24).
+    makeStructure('serras-e-norte', 'Casa Norte Leste · Duas Serras', 'house-l', 66, -42, -Math.PI * 0.5, p5.wall, p5.trim, p5.roof, true),
+    makeStructure('serras-w-sul1', 'Casa Sul Oeste · Duas Serras', 'house-coastal', 24, 32, Math.PI * 0.5, p1.wall, p1.trim, p1.roof, true),
+    makeStructure('serras-e-sul1', 'Casa Sul Leste · Duas Serras', 'house-villa', 72, 32, -Math.PI * 0.5, p2.wall, p2.trim, p2.roof, true),
+    makeStructure('serras-w-sul2', 'Casa da Lagoa Oeste · Duas Serras', 'house-l', 24, 50, Math.PI * 0.5, p3.wall, p3.trim, p3.roof, true),
+    makeStructure('serras-e-sul2', 'Casa da Lagoa Leste · Duas Serras', 'house-coastal', 72, 40, -Math.PI * 0.5, p6.wall, p6.trim, p6.roof, true),
 
     // === 6. FACTORY (East Industrial Sector — Warehouse + Apartments + 2 Houses) ===
-    makeStructure('factory-main', 'Galpão Industrial (Factory)', 'building-factory', 292, -32, -Math.PI * 0.5, 0x8d99a3, 0x3b4856, 0x4d5b68),
+    makeStructure('factory-main', 'Galpão Industrial (Factory)', 'building-factory', 292, 8, -Math.PI * 0.5, 0x8d99a3, 0x3b4856, 0x4d5b68),
     makeStructure('factory-apts', 'Escritórios · Factory', 'building-apartments', 282, -62, 0, 0xcfd4d8, 0x485866, 0x3c4752),
     makeStructure('factory-house-s', 'Casa Técnica · Factory', 'house-villa', 258, 4, Math.PI, p0.wall, p0.trim, p0.roof, true),
     makeStructure('factory-house-sw', 'Alojamento Sul · Factory', 'house-coastal', 232, -2, Math.PI, p2.wall, p2.trim, p2.roof),
@@ -638,7 +652,7 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     makeStructure('poch-14', 'Casa 14 · Pochinok', 'house-coastal', 226, 126, Math.PI, 0xa1c7d2, 0xeae4d6, 0xb0482b, true),
 
     // === 7b. CASA JARDIM (casa nova e detalhada ao sul de Pochinok, com jardim, caminho de pedras e mesa externa) ===
-    makeStructure('poch-garden', 'Casa Jardim · Pochinok', 'house-garden', 205, 152, Math.PI, 0xe8d9a0, 0x6b4c35, 0xa94228, true),
+    makeStructure('poch-garden', 'Casa Jardim · Pochinok', 'house-garden', 234, 154, Math.PI, 0xe8d9a0, 0x6b4c35, 0xa94228, true),
 
     // === 8. RENAN VILLAGE (Small Central Island with Bridges to the Offshore Oil Rig!) ===
     makeStructure('renan-house-nw', 'Casa Noroeste · Renan Village', 'house-coastal', RENAN_ISLAND_CENTER.x - 18, RENAN_ISLAND_CENTER.z - 18, 0, 0x94c9c2, 0xf2ebdd, 0xb34c2e, true),
@@ -689,11 +703,11 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
 
     // === 12. MERCADO DA ILHA (local novo: galpão + sobrados + casas com cerca) ===
     makeStructure('mercado-galpao', 'Galpão do Mercado', 'building-factory', 118, -196, 0, 0xb08968, 0x5c4234, 0x7f4f24),
-    makeStructure('mercado-apts', 'Sobrados do Mercado', 'building-apartments', 152, -172, -Math.PI * 0.5, 0xe8dcc8, 0x6b5844, 0x8a5a3b),
-    makeStructure('mercado-casa-w', 'Casa da Banca Oeste', 'house-l', 84, -168, Math.PI * 0.5, p0.wall, p0.trim, p0.roof, true),
+    makeStructure('mercado-apts', 'Sobrados do Mercado', 'building-apartments', 152, -190, -Math.PI * 0.5, 0xe8dcc8, 0x6b5844, 0x8a5a3b),
+    makeStructure('mercado-casa-w', 'Casa da Banca Oeste', 'house-l', 76, -146, Math.PI * 0.5, p0.wall, p0.trim, p0.roof, true),
     makeStructure('mercado-casa-e', 'Casa da Banca Leste', 'house-villa', 152, -140, -Math.PI * 0.5, p2.wall, p2.trim, p2.roof, true),
     makeStructure('mercado-casa-s', 'Casa da Praça do Mercado', 'house-coastal', 102, -138, Math.PI, p4.wall, p4.trim, p4.roof, true),
-    makeStructure('mercado-casa-sw', 'Armazém do Mercado', 'house-l', 78, -196, 0, p6.wall, p6.trim, p6.roof),
+    makeStructure('mercado-casa-sw', 'Armazém do Mercado', 'house-l', 86, -204, 0, p6.wall, p6.trim, p6.roof),
 
     // === 13. VILA DO FAROL (local novo costeiro: casas agrupadas + praça) ===
     makeStructure('farol-casa-nw', 'Casa do Faroleiro', 'house-l', 132, 210, 0, 0xf2e8cf, 0x38618c, 0xb23a2e, true),
@@ -709,8 +723,8 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     makeStructure('cabo-casa-ne', 'Casinha Nordeste · Cabo', 'house-villa', 382, 56, 0, p0.wall, p0.trim, p0.roof, true),
     makeStructure('cabo-casa-w', 'Casa da Rua Oeste · Cabo', 'house-l', 330, 116, Math.PI, p3.wall, p3.trim, p3.roof, true),
     makeStructure('cabo-casa-e', 'Casa da Rua Leste · Cabo', 'house-coastal', 382, 116, Math.PI, p5.wall, p5.trim, p5.roof, true),
-    makeStructure('cabo-mercadinho', 'Mercadinho do Cabo', 'house-villa', 382, 86, -Math.PI * 0.5, 0xf2e8cf, 0x38618c, 0xb23a2e, true),
-    makeStructure('cabo-casa-praca', 'Casa da Pracinha · Cabo', 'house-garden', 330, 86, Math.PI * 0.5, p6.wall, p6.trim, p6.roof, true),
+    makeStructure('cabo-mercadinho', 'Mercadinho do Cabo', 'house-villa', 382, 101, -Math.PI * 0.5, 0xf2e8cf, 0x38618c, 0xb23a2e, true),
+    makeStructure('cabo-casa-praca', 'Casa da Pracinha · Cabo', 'house-garden', 330, 70, Math.PI * 0.5, p6.wall, p6.trim, p6.roof, true),
   ];
 
   const pickCarColor = (kind: VehicleKind) => {
@@ -721,48 +735,48 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
 
   const vehicles: VehicleDef[] = [
     // Vila Bimasakti (2-seater cars + Moto right near spawn!)
-    { id: 'veh-bima-pickup', kind: 'pickup', name: 'Caminhonete Azul', x: 42.5, z: 6, rotY: 0.08 + vehYawJitter(), color: pickCarColor('pickup'), seats: 2 },
-    { id: 'veh-bima-sports', kind: 'sports', name: 'Esportivo Central', x: 53.5, z: -8, rotY: Math.PI - 0.1 + vehYawJitter(), color: pickCarColor('sports'), seats: 2 },
-    { id: 'veh-bima-jeep', kind: 'jeep', name: 'Jipe Bimasakti', x: 54, z: 32, rotY: -0.22 + vehYawJitter(), color: pickCarColor('jeep'), seats: 2 },
-    { id: 'veh-bima-moto', kind: 'moto', name: 'Moto Esportiva', x: 53.5, z: 18, rotY: Math.PI + 0.12, color: pickCarColor('moto'), seats: 2 },
+    { id: 'veh-bima-pickup', kind: 'pickup', name: 'Caminhonete Azul', x: 42.5, z: 6, rotY: 0.08 + vehYawJitter(), color: pickCarColor('pickup'), seats: 4 },
+    { id: 'veh-bima-sports', kind: 'sports', name: 'Esportivo Central', x: 49.6, z: -8, rotY: Math.PI - 0.1 + vehYawJitter(), color: pickCarColor('sports'), seats: 2 },
+    { id: 'veh-bima-jeep', kind: 'jeep', name: 'Jipe Duas Serras', x: 57.6, z: 32, rotY: -0.22 + vehYawJitter(), color: pickCarColor('jeep'), seats: 4 },
+    { id: 'veh-bima-moto', kind: 'moto', name: 'Moto Esportiva', x: 49.8, z: 18, rotY: Math.PI + 0.12, color: pickCarColor('moto'), seats: 2 },
     // Vilarejo Pochinok (dense village vehicles!)
     { id: 'veh-poch-tuktuk', kind: 'tuktuk', name: 'Tuk-Tuk Pochinok', x: 199, z: 96, rotY: 0.25 + vehYawJitter(), color: pickCarColor('tuktuk'), seats: 2 },
     { id: 'veh-poch-sports', kind: 'sports', name: 'Esportivo Pochinok', x: 211, z: 78, rotY: Math.PI + 0.12, color: 0xc92525, seats: 2 },
-    { id: 'veh-poch-pickup', kind: 'pickup', name: 'Picape do Vilarejo', x: 211, z: 126, rotY: -0.15 + vehYawJitter(), color: pickCarColor('pickup'), seats: 2 },
-    { id: 'veh-poch-jeep', kind: 'jeep', name: 'Jipe da Praça', x: 146, z: 82, rotY: Math.PI * 0.5 + vehYawJitter(), color: pickCarColor('jeep'), seats: 2 },
+    { id: 'veh-poch-pickup', kind: 'pickup', name: 'Picape do Vilarejo', x: 211, z: 126, rotY: -0.15 + vehYawJitter(), color: pickCarColor('pickup'), seats: 4 },
+    { id: 'veh-poch-jeep', kind: 'jeep', name: 'Jipe da Praça', x: 146, z: 82, rotY: Math.PI * 0.5 + vehYawJitter(), color: pickCarColor('jeep'), seats: 4 },
     { id: 'veh-poch-moto', kind: 'moto', name: 'Moto Pochinok', x: 198, z: 112, rotY: Math.PI - 0.14, color: pickCarColor('moto'), seats: 2 },
     // Peak
-    { id: 'veh-peak-jeep', kind: 'jeep', name: 'Jipe de Peak', x: -24, z: -108, rotY: 0.35 + vehYawJitter(), color: pickCarColor('jeep'), seats: 2 },
+    { id: 'veh-peak-jeep', kind: 'jeep', name: 'Jipe de Peak', x: -24, z: -108, rotY: 0.35 + vehYawJitter(), color: pickCarColor('jeep'), seats: 4 },
     { id: 'veh-peak-sports', kind: 'sports', name: 'Cupê da Colina', x: -6, z: -120, rotY: -Math.PI * 0.5 + vehYawJitter(), color: pickCarColor('sports'), seats: 2 },
     { id: 'veh-peak-moto', kind: 'moto', name: 'Moto da Colina', x: -18, z: -98, rotY: Math.PI * 0.72, color: pickCarColor('moto'), seats: 2 },
     // Observatório
-    { id: 'veh-obs-jeep', kind: 'jeep', name: 'Jipe do Observatório', x: -230, z: -132, rotY: -0.35 + vehYawJitter(), color: pickCarColor('jeep'), seats: 2 },
-    { id: 'veh-obs-pickup', kind: 'pickup', name: 'Picape Científica', x: -246, z: -138, rotY: 0.22 + vehYawJitter(), color: pickCarColor('pickup'), seats: 2 },
+    { id: 'veh-obs-jeep', kind: 'jeep', name: 'Jipe do Observatório', x: -230, z: -132, rotY: -0.35 + vehYawJitter(), color: pickCarColor('jeep'), seats: 4 },
+    { id: 'veh-obs-pickup', kind: 'pickup', name: 'Picape Científica', x: -246, z: -138, rotY: 0.22 + vehYawJitter(), color: pickCarColor('pickup'), seats: 4 },
     // Mill
     { id: 'veh-mill-truck', kind: 'truck', name: 'Caminhão de Mill', x: 246, z: -138, rotY: Math.PI * 0.15, color: pickCarColor('truck'), seats: 2 },
-    { id: 'veh-mill-pickup', kind: 'pickup', name: 'Caminhonete Mill', x: 230, z: -128, rotY: -0.3 + vehYawJitter(), color: pickCarColor('pickup'), seats: 2 },
+    { id: 'veh-mill-pickup', kind: 'pickup', name: 'Caminhonete Mill', x: 230, z: -128, rotY: -0.3 + vehYawJitter(), color: pickCarColor('pickup'), seats: 4 },
     // Clock Tower
     { id: 'veh-clock-sports', kind: 'sports', name: 'Esportivo Vermelho', x: -212, z: -18, rotY: -Math.PI * 0.46, color: 0xc92525, seats: 2 },
-    { id: 'veh-clock-pickup', kind: 'pickup', name: 'Caminhonete Oeste', x: -196, z: -30, rotY: Math.PI * 0.52, color: pickCarColor('pickup'), seats: 2 },
+    { id: 'veh-clock-pickup', kind: 'pickup', name: 'Caminhonete Oeste', x: -196, z: -30, rotY: Math.PI * 0.52, color: pickCarColor('pickup'), seats: 4 },
     { id: 'veh-clock-moto', kind: 'moto', name: 'Moto Clock Tower', x: -202, z: -36, rotY: -0.25, color: pickCarColor('moto'), seats: 2 },
     // Factory
     { id: 'veh-factory-truck', kind: 'truck', name: 'Caminhão Industrial', x: 268, z: -14, rotY: Math.PI * 0.45, color: pickCarColor('truck'), seats: 2 },
-    { id: 'veh-factory-jeep', kind: 'jeep', name: 'Jipe da Factory', x: 268, z: -36, rotY: -0.35, color: pickCarColor('jeep'), seats: 2 },
+    { id: 'veh-factory-jeep', kind: 'jeep', name: 'Jipe da Factory', x: 268, z: -36, rotY: -0.35, color: pickCarColor('jeep'), seats: 4 },
     // Renan Village Central Island
     { id: 'veh-renan-tuktuk', kind: 'tuktuk', name: 'Tuk-Tuk Renan Village', x: -90, z: 66, rotY: Math.PI * 0.4, color: 0xdba523, seats: 2 },
-    { id: 'veh-renan-jeep', kind: 'jeep', name: 'Jipe da Ilha Central', x: -78, z: 80, rotY: -0.45, color: pickCarColor('jeep'), seats: 2 },
+    { id: 'veh-renan-jeep', kind: 'jeep', name: 'Jipe da Ilha Central', x: -78, z: 80, rotY: -0.45, color: pickCarColor('jeep'), seats: 4 },
     { id: 'veh-renan-moto', kind: 'moto', name: 'Moto Ilha Central', x: -66, z: 76, rotY: -Math.PI * 0.5, color: pickCarColor('moto'), seats: 2 },
-    // Parked ON the Offshore Oil Rig Bridge!
+    // v58: fora da pista da ponte (bloqueava a passagem) — no convés
     {
       id: 'veh-oilbridge-pickup',
       kind: 'pickup',
-      name: 'Picape na Ponte Oceânica',
-      x: -196,
-      z: 70.5,
+      name: 'Picape da Plataforma',
+      x: -276,
+      z: 61,
       rotY: -Math.PI * 0.5 + 0.08,
       color: 0xd68c1c,
-      seats: 2,
-      overrideY: getBridgeDeckHeightAt(-196, 70.5) ?? OIL_RIG_CENTER.deckY,
+      seats: 4,
+      overrideY: OIL_RIG_CENTER.deckY,
     },
     // Tactical Helicopter parked on the Offshore Oil Rig Helipad ("Plataforma de Petróleo")!
     {
@@ -796,7 +810,7 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
       z: 262,
       rotY: Math.PI - 0.18,
       color: 0x2565a8,
-      seats: 2,
+      seats: 4,
       overrideY: getBridgeDeckHeightAt(BRIDGE_CONFIG.centerX + 2.5, 262) ?? BRIDGE_CONFIG.deckY,
     },
     // Ilha Sentosa
@@ -807,49 +821,45 @@ export function generateWorldBlueprint(seed = DEFAULT_MAP_SEED, _mapId: 'bermuda
     { id: 'boat-sentosa', kind: 'boat', name: 'Lancha do Canal Sul', x: -230, z: 250, rotY: 0.2, color: 0x1e7e91, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     { id: 'boat-oeste', kind: 'boat', name: 'Lancha da Plataforma', x: -300, z: 72, rotY: -0.6, color: 0xc92525, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     // Parte 14: resgate no Farol + picape no Mercado
-    { id: 'veh-farol-pickup', kind: 'pickup', name: 'Picape de Resgate', x: 146, z: 272, rotY: 0.3, color: 0xb91c1c, seats: 2 },
+    { id: 'veh-farol-pickup', kind: 'pickup', name: 'Picape de Resgate', x: 146, z: 272, rotY: 0.3, color: 0xb91c1c, seats: 4 },
     { id: 'veh-mercado-moto', kind: 'moto', name: 'Moto do Mercado', x: 128, z: -158, rotY: -0.4, color: pickCarColor('moto'), seats: 2 },
     // v30: veículos na entrada do parque (ponta leste)
     { id: 'veh-parque-sports', kind: 'sports', name: 'Esportivo do Parque', x: 292, z: 338, rotY: Math.PI * 0.5, color: 0xec4899, seats: 2 },
     { id: 'veh-parque-moto', kind: 'moto', name: 'Moto do Parque', x: 292, z: 354, rotY: -Math.PI * 0.5, color: pickCarColor('moto'), seats: 2 },
     {
-      id: 'veh-ponte-parque-pickup', kind: 'pickup', name: 'Picape na Ponte do Parque',
-      x: 353.4, z: 196, rotY: 0.05, color: 0x0e7490, seats: 2,
-      overrideY: getBridgeDeckHeightAt(353.4, 196) ?? 7.6,
+      id: 'veh-ponte-parque-pickup', kind: 'pickup', name: 'Picape do Cabo Leste',
+      x: 340, z: 110, rotY: 0.05, color: 0x0e7490, seats: 4,
     },
     { id: 'veh-ponte-parque-moto', kind: 'moto', name: 'Moto da Saída do Parque', x: 362, z: 286, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
     { id: 'boat-parque', kind: 'boat', name: 'Lancha do Parque', x: 408, z: 478, rotY: 0.3, color: 0xfacc15, seats: 2, overrideY: WATER_LEVEL + 0.15 },
     // v49: Base Aérea Águia do Sul — caça pilotável na pista + apoio
     { id: 'fighter-base-aerea', kind: 'fighter', name: 'Caça Águia Furtivo', x: AIRPORT_CENTER.x + AIRPORT_LAYOUT.runway.x, z: AIRPORT_CENTER.z + 72, rotY: Math.PI, color: 0x59636e, seats: 1, overrideY: AIRPORT_CENTER.groundY + 0.16 },
     { id: 'heli-base-aerea', kind: 'helicopter', name: 'Helicóptero da Base Aérea', x: AIRPORT_CENTER.x + 22, z: AIRPORT_CENTER.z - 104, rotY: Math.PI * 0.5, color: 0x3b4d3b, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.18 },
-    { id: 'veh-base-jeep', kind: 'jeep', name: 'Jipe Militar da Base', x: AIRPORT_CENTER.x + 70, z: AIRPORT_CENTER.z + 14, rotY: -Math.PI * 0.5, color: 0x4c5e3a, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
+    { id: 'veh-base-jeep', kind: 'jeep', name: 'Jipe Militar da Base', x: AIRPORT_CENTER.x + 70, z: AIRPORT_CENTER.z + 14, rotY: -Math.PI * 0.5, color: 0x4c5e3a, seats: 4, overrideY: AIRPORT_CENTER.groundY + 0.14 },
     { id: 'veh-base-truck', kind: 'truck', name: 'Caminhão Militar da Base', x: AIRPORT_CENTER.x + 64, z: AIRPORT_CENTER.z - 58, rotY: Math.PI, color: 0x4b5c49, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
     { id: 'veh-base-moto', kind: 'moto', name: 'Moto da Base Aérea', x: AIRPORT_CENTER.x + 84, z: AIRPORT_CENTER.z + 8, rotY: Math.PI * 0.5, color: 0x2b2f36, seats: 2, overrideY: AIRPORT_CENTER.groundY + 0.14 },
     // v54: cidadezinha, porto, barragem e praia com transporte próprio
-    { id: 'veh-cabo-pickup', kind: 'pickup', name: 'Picape da Cidadezinha', x: 350, z: 74, rotY: 0.05, color: pickCarColor('pickup'), seats: 2 },
-    { id: 'veh-cabo-moto', kind: 'moto', name: 'Moto do Cabo', x: 362, z: 98, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
+    { id: 'veh-cabo-pickup', kind: 'pickup', name: 'Picape da Cidadezinha', x: 350, z: 74, rotY: 0.05, color: pickCarColor('pickup'), seats: 4 },
+    { id: 'veh-cabo-moto', kind: 'moto', name: 'Moto do Cabo', x: 359.5, z: 98, rotY: Math.PI, color: pickCarColor('moto'), seats: 2 },
     { id: 'veh-porto-truck', kind: 'truck', name: 'Caminhão do Porto', x: -104, z: 176, rotY: Math.PI * 0.5, color: pickCarColor('truck'), seats: 2 },
-    { id: 'veh-barragem-jeep', kind: 'jeep', name: 'Jipe da Barragem', x: -155, z: 118, rotY: 0.04, color: 0x4c5e3a, seats: 2, overrideY: 8.35 },
+    { id: 'veh-barragem-jeep', kind: 'jeep', name: 'Jipe da Barragem', x: -155, z: 118, rotY: 0.04, color: 0x4c5e3a, seats: 4, overrideY: 8.35 },
     { id: 'boat-praia', kind: 'boat', name: 'Lancha da Praia Azul', x: 86, z: 462, rotY: -0.25, color: 0x1e7e91, seats: 2, overrideY: WATER_LEVEL + 0.15 },
   ];
 
-  // 9 Long-Range Functional Ziplines (verified clear of all buildings, roofs, fences & roads!)
+  // v58: poucas tirolesas, longe uma da outra e com sentido — canto a
+  // canto, montanha -> parte baixa ou atravessando água. Entrada/saída
+  // fora da estrada (borda do asfalto >= 6m) e longe de estrutura.
   const ziplines: ZiplineDef[] = [
-    makeZipline('zip-obs-clock', 'Tirolesa Observatório → Clock Tower', 'Observatório', 'Clock Tower', -236, -104, -218, -38, 2.2, 32),
-    makeZipline('zip-obs-peak', 'Tirolesa Observatório → Peak', 'Observatório', 'Peak', -200, -114, -62, -124, 2.2, 32),
-    makeZipline('zip-mill-factory', 'Tirolesa Mill → Factory', 'Mill', 'Factory', 236, -104, 246, -42, 2.2, 32),
-    makeZipline('zip-peak-bima', 'Tirolesa Peak → Vila Bimasakti', 'Peak', 'Vila Bimasakti', 34, -92, 57.5, 8, 2.0, 30),
-    makeZipline('zip-peak-clock', 'Tirolesa Peak → Clock Tower', 'Peak', 'Clock Tower', -54, -96, -172, -32, 2.4, 32),
-    makeZipline('zip-bima-renan', 'Tirolesa Bimasakti → Renan Village', 'Vila Bimasakti', 'Renan Village', 16, 48, -53, 61, 1.8, 29),
-    makeZipline('zip-renan-bridge', 'Tirolesa Renan Village → Ponte Sul', 'Renan Village', 'Ponte Sul', -56, 92, 26, 166, 1.3, 30),
-    makeZipline('zip-factory-poch', 'Tirolesa Factory → Pochinok', 'Factory', 'Vilarejo Pochinok', 260, 18, 224, 34, 1.6, 28),
-    makeZipline('zip-sentosa-poch', 'Tirolesa do Mar (Sentosa ↔ Pochinok)', 'Ilha Sentosa', 'Vilarejo Pochinok', 102, 304, 192, 160, 4.0, 36),
-    makeZipline('zip-sentosa-parque', 'Tirolesa Sentosa → Parque Estrela do Sul', 'Ilha Sentosa', 'Parque Estrela do Sul', 210, 332, 318, 332, 2.0, 32),
+    makeZipline('zip-base-porto', 'Tirolesa Base Aérea → Porto', 'Base Aérea Águia do Sul', 'Porto de Bermuda', -372, -64, -177, 160, 0.4, 34),
+    makeZipline('zip-peak-renan', 'Tirolesa Peak → Renan Village', 'Peak', 'Renan Village', -60, -88, -72, 44, 1.0, 32),
+    makeZipline('zip-mill-poch', 'Tirolesa Mill → Pochinok', 'Mill', 'Vilarejo Pochinok', 222, -104, 218, 28, 1.2, 32),
+    makeZipline('zip-sentosa-poch', 'Tirolesa do Mar (Sentosa ↔ Pochinok)', 'Ilha Sentosa', 'Vilarejo Pochinok', 102, 304, 192, 160, 2.0, 36),
+    makeZipline('zip-sentosa-parque', 'Tirolesa Sentosa → Parque Estrela do Sul', 'Ilha Sentosa', 'Parque Estrela do Sul', 210, 318, 300, 318, 1.2, 32),
   ];
 
   // 8 Functional battle royale Launch Pads ("Lançadores") across the giant map!
   const launchPads: LaunchPadDef[] = [
-    makeLaunchPad('lp-bima-peak', 'Lançador Bimasakti → Peak', 'Vila Bimasakti', 'Peak', 36, -6, -14, -96, 30),
+    makeLaunchPad('lp-bima-peak', 'Lançador Duas Serras → Peak', 'Vila Bimasakti', 'Peak', 36, -6, -14, -96, 30),
     makeLaunchPad('lp-peak-obs', 'Lançador Peak → Observatório', 'Peak', 'Observatório', -36, -128, -214, -126, 34),
     makeLaunchPad('lp-obs-clock', 'Lançador Observatório → Clock Tower', 'Observatório', 'Clock Tower', -224, -122, -196, -18, 28),
     makeLaunchPad('lp-clock-renan', 'Lançador Clock Tower → Renan Village', 'Clock Tower', 'Renan Village', -192, -6, -84, 62, 30),
@@ -1136,8 +1146,37 @@ export function buildWorldColliders(
     tag: 'bridge-rail-east',
   });
 
-  // Renan Village & Offshore Oil Rig Bridge side guardrails
+  // Renan Village & Offshore Oil Rig Bridge side guardrails.
+  // v58: a crista da barragem já tem parapeto próprio com vão no
+  // cruzamento; gerar grade genérica da ponte-barragem fechava a
+  // passagem leste-oeste p/ a plataforma. E a grade da Ponte Oceânica
+  // ganha vão sobre a crista (x -164,2..-151,8), senão o ferro lateral
+  // atravessava a pista norte-sul da barragem.
   for (const rb of RENAN_BRIDGES) {
+    if (rb.style === 'dam') continue;
+    if (rb.style === 'offshore') {
+      const hwOff = rb.width * 0.5;
+      for (const side of [-1, 1]) {
+        const rz = rb.z1 + side * (hwOff - 0.1);
+        for (const [x1, x2] of [[rb.x2, -164.2], [-151.8, rb.x1]] as const) {
+          walls.push({
+            minX: x1, maxX: x2, minY: rb.deckY - 1.5, maxY: rb.deckY + 2.2,
+            minZ: rz - 0.32, maxZ: rz + 0.32, tag: `${rb.id}-rail`,
+          });
+        }
+      }
+      // v59: pilares da Ponte Oceânica sólidos na água (nadando/
+      // mergulhando/de barco entrava dentro deles)
+      for (const px of [-136.3, -185.7, -210.3, -235, -259.7]) {
+        for (const pz of [69, 75]) {
+          cylinders.push({
+            x: px, z: pz, radius: 0.95, minY: -9, maxY: rb.deckY - 0.6,
+            tag: 'ponte-oceanica-pilar',
+          });
+        }
+      }
+      continue;
+    }
     const dx = rb.x2 - rb.x1;
     const dz = rb.z2 - rb.z1;
     const len = Math.hypot(dx, dz);
@@ -1258,6 +1297,8 @@ export function buildWorldColliders(
  *  no cruzamento da Ponte Oceânica, torres de comporta sólidas. */
 function addDamColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: WalkableSlab[]): void {
   const { x, zNorth, zSouth, deckY, width } = DAM_LAYOUT;
+  const zMidBasin = (zNorth + zSouth) / 2;
+  const lenBasin = (zSouth - zNorth) * 0.82;
   slabs.push({
     minX: x - width / 2, maxX: x + width / 2,
     minZ: zNorth, maxZ: zSouth,
@@ -1273,14 +1314,115 @@ function addDamColliders(walls: AABB[], cylinders: CylinderCollider[], slabs: Wa
       });
     }
   }
-  for (const tz of [22, 75, 128]) {
+  for (const tz of [22, 98, 128]) { // v58: torre fora do cruzamento z72
     cylinders.push({ x: x + width / 2 + 1.6, z: tz, radius: 2.2, minY: deckY - 2, maxY: deckY + 5.4, tag: 'barragem-torre' });
   }
+  // v58: comportas do vertedouro e postes da crista sólidos (visual
+  // sem colisor = entrar dentro); postes fora do vão do cruzamento.
+  for (const sz of DAM_LAYOUT.spillwayZ) {
+    walls.push({
+      minX: x - width / 2 - 0.2, maxX: x - width / 2 + 1.0,
+      minY: deckY - 0.5, maxY: deckY + 1.7, minZ: sz - 3.75, maxZ: sz + 3.75,
+      tag: 'barragem-comporta',
+    });
+  }
+  for (const pz of [10, 30, 50, 90, 110, 130]) {
+    for (const side of [-1, 1]) {
+      cylinders.push({
+        x: x + side * (width / 2 - 0.5), z: pz, radius: 0.18,
+        minY: deckY, maxY: deckY + 4.4, tag: 'barragem-poste',
+      });
+    }
+  }
   // parede da barragem sólida abaixo da crista (não atravessa a nado)
+  // v59: parede em TODO o comprimento visual (antes parava 4 m antes
+  // das pontas) + parte de baixo oeste sólida: face inclinada,
+  // contrafortes, lâmina do vertedouro e bacia de dissipação. Antes
+  // só a caixa central tinha colisor — nadando/mergulhando por baixo
+  // entrava dentro do talude, dos contrafortes e da bacia.
   walls.push({
     minX: x - 4.6, maxX: x + 4.6, minY: -8, maxY: deckY - 0.55,
-    minZ: zNorth + 4, maxZ: zSouth - 4, tag: 'barragem-parede',
+    minZ: zNorth, maxZ: zSouth, tag: 'barragem-parede',
   });
+  // Talude oeste em degraus acompanhando a face inclinada visual
+  // (centro x-7,6/y3,6, rotZ -0,62): cada faixa de altura fecha até
+  // a face; quem nada encosta no concreto, não entra nele.
+  const slopeBands: Array<[number, number, number]> = [
+    // [minY, maxY, face oeste (offset de x)]
+    [-8, 0.6, -12.1], [0.6, 2.2, -10.6], [2.2, 3.8, -9.5],
+    [3.8, 5.4, -8.3], [5.4, deckY - 0.55, -7.0],
+  ];
+  for (const [minY, maxY, face] of slopeBands) {
+    walls.push({
+      minX: x + face, maxX: x - 4.4, minY, maxY,
+      minZ: zNorth, maxZ: zSouth, tag: 'barragem-talude',
+    });
+  }
+  // Contrafortes da face da baía (visual a cada 18 m, largura 2,4):
+  // protuberância sólida até x-10,2, do fundo até perto da crista.
+  for (let z = zNorth + 12; z < zSouth; z += 18) {
+    walls.push({
+      minX: x - 10.9, maxX: x - 4.4, minY: -8, maxY: deckY - 0.55,
+      minZ: z - 1.25, maxZ: z + 1.25, tag: 'barragem-contraforte',
+    });
+  }
+  // Bacia de dissipação sob o vertedouro: caixa visual x-18..x-8,
+  // topo y=-0,1. Parede submersa + laje de apoio no topo — nadando
+  // bate na borda, mergulhando não entra, barco passa por cima
+  // (casco acima do topo).
+  walls.push({
+    minX: x - 18, maxX: x - 7.8, minY: -8, maxY: -0.1,
+    minZ: zMidBasin - lenBasin / 2, maxZ: zMidBasin + lenBasin / 2,
+    tag: 'barragem-bacia',
+  });
+  slabs.push({
+    minX: x - 18, maxX: x - 7.8,
+    minZ: zMidBasin - lenBasin / 2, maxZ: zMidBasin + lenBasin / 2,
+    topY: -0.1, thickness: 1.2, surface: 'concrete',
+    floorLabel: 'Bacia da Barragem',
+  });
+  // Lâminas do vertedouro: água descendo é parede de água — encosta
+  // e é empurrado p/ fora, não atravessa p/ dentro da barragem.
+  // v59: faixas escalonadas seguindo a diagonal da lâmina (bloco
+  // retangular virava parede invisível no ar perto da crista)
+  const sheetBands: Array<[number, number, number, number]> = [
+    [-0.4, 1.5, -12.2, -10.6], [1.5, 3.5, -11.2, -9.5],
+    [3.5, 5.5, -10.2, -8.5], [5.5, deckY - 0.6, -9.2, -7.3],
+  ];
+  for (const sz of DAM_LAYOUT.spillwayZ) {
+    for (const [minY, maxY, fx1, fx2] of sheetBands) {
+      walls.push({
+        minX: x + fx1, maxX: x + fx2, minY, maxY,
+        minZ: sz - 3.2, maxZ: sz + 3.2, tag: 'barragem-vertedouro',
+      });
+    }
+  }
+  // v59: torre pende da crista sobre a lagoa — sem coluna invisível
+  // na água. Ponte de serviço e cap da torre ganham laje (caindo
+  // sobre eles não atravessa mais).
+  for (const tz of [22, 98, 128]) {
+    slabs.push({
+      minX: x + width / 2 - 2.1, maxX: x + width / 2 + 1.3,
+      minZ: tz - 0.8, maxZ: tz + 0.8,
+      topY: deckY + 2.73, thickness: 0.25, surface: 'metal',
+      floorLabel: 'Ponte de Serviço · Barragem',
+    });
+    slabs.push({
+      minX: x + width / 2 - 0.9, maxX: x + width / 2 + 4.1,
+      minZ: tz - 2.5, maxZ: tz + 2.5,
+      topY: deckY + 6.05, thickness: 0.7, surface: 'concrete',
+      floorLabel: 'Topo da Torre · Barragem',
+    });
+  }
+  // Pórticos do cruzamento: pilares sólidos (antes atravessava).
+  for (const pz of [62, 82]) {
+    for (const side of [-1, 1]) {
+      cylinders.push({
+        x: x + side * (width / 2 - 0.4), z: pz, radius: 0.42,
+        minY: deckY, maxY: deckY + 6.2, tag: 'barragem-portico',
+      });
+    }
+  }
 }
 
 /** Colisores do Parque Estrela do Sul: cerca com entrada, brinquedos sólidos,
@@ -1453,6 +1595,43 @@ function addResidentialFenceColliders(s: StructureDef, h: StructureColliderHelpe
   h.addWall(gateHalf, -1.5, padFront - thick, padX, wallH, padFront);
 }
 
+/**
+ * v57: colisor de parede COM janela espelhando a abertura visual
+ * (addWindowedWallZ/X do structuresBuilder: vão de yBottom+1,02 até
+ * yTop-0,68, largura min(1,65, span*0,42) em Z / min(1,8, span*0,36)
+ * em X). Antes a parede era sólida inteira: tiro batia em "parede
+ * invisível" na janela e não dava p/ pular por ela. Janela aberta
+ * estilo FF: atira e pula pelo vão, peitoril e verga sólidos.
+ */
+function addWindowWallZ(h: StructureColliderHelper,
+  x1: number, x2: number, yColliderBottom: number, yVisualBottom: number,
+  yTop: number, z1: number, z2: number): void {
+  const span = x2 - x1;
+  if (span < 2.15) { h.addWall(x1, yColliderBottom, z1, x2, yTop, z2); return; }
+  const winW = Math.min(1.65, span * 0.42);
+  const mid = (x1 + x2) * 0.5;
+  const wx1 = mid - winW * 0.5; const wx2 = mid + winW * 0.5;
+  const wy1 = yVisualBottom + 1.02; const wy2 = yTop - 0.68;
+  h.addWall(x1, yColliderBottom, z1, wx1, yTop, z2);
+  h.addWall(wx2, yColliderBottom, z1, x2, yTop, z2);
+  h.addWall(wx1, yColliderBottom, z1, wx2, wy1, z2); // peitoril
+  h.addWall(wx1, wy2, z1, wx2, yTop, z2); // verga
+}
+function addWindowWallX(h: StructureColliderHelper,
+  z1: number, z2: number, yColliderBottom: number, yVisualBottom: number,
+  yTop: number, x1: number, x2: number): void {
+  const span = z2 - z1;
+  if (span < 2.35) { h.addWall(x1, yColliderBottom, z1, x2, yTop, z2); return; }
+  const winW = Math.min(1.8, span * 0.36);
+  const mid = (z1 + z2) * 0.5;
+  const wz1 = mid - winW * 0.5; const wz2 = mid + winW * 0.5;
+  const wy1 = yVisualBottom + 1.02; const wy2 = yTop - 0.68;
+  h.addWall(x1, yColliderBottom, z1, x2, yTop, wz1);
+  h.addWall(x1, yColliderBottom, wz2, x2, yTop, z2);
+  h.addWall(x1, yColliderBottom, wz1, x2, wy1, wz2);
+  h.addWall(x1, wy2, wz1, x2, yTop, wz2);
+}
+
 function addTwoStoryHouseColliders(s: StructureDef, h: StructureColliderHelper) {
   const hw = s.width * 0.5;
   const hd = s.depth * 0.5;
@@ -1460,25 +1639,26 @@ function addTwoStoryHouseColliders(s: StructureDef, h: StructureColliderHelper) 
   const f1Y = 3.85;
   const wallH = 3.6;
 
-  h.addSlab(-hw - 0.25, -hd - 0.25, hw + 0.25, hd + 2.25, 0.28, 0.55, 'concrete', 'Térreo');
-  h.addRamp(-2.0, hd + 2.1, 2.0, hd + 3.4, 'z-', 0.0, 0.28, 'concrete');
+  // v55: piso térreo rente ao chão (0,02) — sem degrau, pé sobre a cor do piso.
+  h.addSlab(-hw - 0.25, -hd - 0.25, hw + 0.25, hd + 2.42, 0.02, 0.55, 'concrete', 'Térreo');
 
-  h.addWall(-hw, -1.8, hd - t, -1.2, f1Y, hd);
-  h.addWall(1.2, -1.8, hd - t, hw, f1Y, hd);
+  // v57: paredes com vão de janela (tiro/pulo pelo vão, sem parede invisível)
+  addWindowWallZ(h, -hw, -1.2, -1.8, 0.02, f1Y, hd - t, hd);
+  addWindowWallZ(h, 1.2, hw, -1.8, 0.02, f1Y, hd - t, hd);
   h.addWall(-hw, -1.8, -hd, -3.2, f1Y, -hd + t);
-  h.addWall(-1.2, -1.8, -hd, hw, f1Y, -hd + t);
-  h.addWall(-hw, -1.8, -hd, -hw + t, f1Y, hd);
-  h.addWall(hw - t, -1.8, -hd, hw, f1Y, hd);
+  addWindowWallZ(h, -1.2, hw, -1.8, 0.02, f1Y, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, -1.8, 0.02, f1Y, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, -1.8, 0.02, f1Y, hw - t, hw);
 
-  h.addWall(-hw + 0.9, 0.28, -0.8, -hw + 2.4, 1.15, 0.8);
-  h.addWall(-hw + 0.85, 0.28, -hd + 0.75, -hw + 1.95, 1.25, -hd + 1.85);
+  h.addWall(-hw + 0.9, 0.02, -0.8, -hw + 2.4, 1.15, 0.8);
+  h.addWall(-hw + 0.85, 0.02, -hd + 0.75, -hw + 1.95, 1.25, -hd + 1.85);
 
   // Colisão dos móveis principais (sofá, jantar, cozinha, estante, cama, guarda-roupa)
-  h.addWall(-hw + 0.55, 0.28, hd - 1.85, -hw + 3.4, 1.35, hd - 0.65);
-  h.addWall(-hw + 0.8, 0.28, hd - 3.8, -hw + 3.1, 0.9, hd - 3.25);
-  h.addWall(-2.05, 0.28, -0.75, 0.15, 1.1, 0.75);
-  h.addWall(0.35, 0.28, -hd + 0.4, 3.65, 2.35, -hd + 1.35);
-  h.addWall(-hw + 0.4, 0.28, 1.55, -hw + 1.0, 2.3, 3.15);
+  h.addWall(-hw + 0.55, 0.02, hd - 1.85, -hw + 3.4, 1.35, hd - 0.65);
+  h.addWall(-hw + 0.8, 0.02, hd - 3.8, -hw + 3.1, 0.9, hd - 3.25);
+  h.addWall(-2.05, 0.02, -0.75, 0.15, 1.1, 0.75);
+  h.addWall(0.35, 0.02, -hd + 0.4, 3.65, 2.35, -hd + 1.35);
+  h.addWall(-hw + 0.4, 0.02, 1.55, -hw + 1.0, 2.3, 3.15);
   h.addWall(-hw + 0.55, f1Y, -hd + 0.4, -hw + 2.75, f1Y + 1.0, -hd + 2.95);
   h.addWall(-hw + 0.45, f1Y, 0.75, -hw + 1.35, f1Y + 2.5, 2.95);
   h.addWall(-1.65, f1Y, hd - 1.55, 0.45, f1Y + 1.1, hd - 0.65);
@@ -1488,17 +1668,33 @@ function addTwoStoryHouseColliders(s: StructureDef, h: StructureColliderHelper) 
   const stairZStart = 2.0;
   const stairZEnd = -2.7;
   // Note: Stair handrails are strictly pass-through visual geometry (zero rail collider!)
-  h.addRamp(stairX1, stairZEnd, stairX2, stairZStart, 'z-', 0.28, f1Y, 'wood');
+  h.addRamp(stairX1, stairZEnd, stairX2, stairZStart, 'z-', 0.02, f1Y, 'wood');
 
   h.addSlab(-hw, -hd, stairX1 + 0.05, hd, f1Y, 0.35, 'wood', '1º Andar');
   h.addSlab(stairX1, -hd, hw, stairZEnd + 0.1, f1Y, 0.35, 'wood', '1º Andar');
   h.addSlab(-hw, hd - 0.1, hw - 1.2, hd + 2.1, f1Y, 0.3, 'concrete', 'Varanda · 1º Andar');
 
-  h.addWall(-hw, f1Y, hd - t, -1.2, f1Y + wallH, hd);
-  h.addWall(1.2, f1Y, hd - t, hw, f1Y + wallH, hd);
-  h.addWall(-hw, f1Y, -hd, hw, f1Y + wallH, -hd + t);
-  h.addWall(-hw, f1Y, -hd, -hw + t, f1Y + wallH, hd);
-  h.addWall(hw - t, f1Y, -hd, hw, f1Y + wallH, hd);
+  addWindowWallZ(h, -hw, -1.2, f1Y, f1Y, f1Y + wallH, hd - t, hd);
+  addWindowWallZ(h, 1.2, hw, f1Y, f1Y, f1Y + wallH, hd - t, hd);
+  addWindowWallZ(h, -hw, hw, f1Y, f1Y, f1Y + wallH, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, f1Y, f1Y, f1Y + wallH, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, f1Y, f1Y, f1Y + wallH, hw - t, hw);
+  // v57: colunas da varanda e chaminé sólidas (antes atravessava)
+  for (const px of [-hw + 0.28, -1.65, 1.65, hw - 1.48]) {
+    h.addWall(px - 0.22, 0.02, hd + 1.66, px + 0.22, f1Y, hd + 2.1);
+  }
+  h.addWall(-hw + 1.6, f1Y + wallH + 0.8, -hd * 0.55, -hw + 2.55, f1Y + wallH + 3.65, -hd * 0.55 + 0.95);
+  // v57: extras do jardim sólidos (sebe, canteiro, mesa/bancos, postes)
+  if (s.kind === 'house-garden') {
+    for (const side of [-1, 1]) {
+      h.addWall(side * (hw + 1.3) - 0.3, 0.3, hd + 1.2, side * (hw + 1.3) + 0.3, 0.85, hd + 5.6);
+      h.addWall(side * 3.4 - 1.3, 0.3, hd + 2.9, side * 3.4 + 1.3, 0.62, hd + 4.3);
+      h.addWall(side * 1.5 - 0.12, 0.3, hd + 5.08, side * 1.5 + 0.12, 2.2, hd + 5.32);
+    }
+    const tx = -(hw + 2.4);
+    h.addWall(tx - 0.95, 0.3, -2.4, tx + 0.95, 1.03, 0.4); // mesa + bancos
+    h.addWall(hw + 2.05, 0.3, hd + 4.45, hw + 2.35, 2.95, hd + 4.75); // casinha passarinho
+  }
 
   const railH = 1.08;
   h.addWall(-hw, f1Y, hd + 1.9, hw - 1.2, f1Y + railH, hd + 2.15);
@@ -1508,9 +1704,9 @@ function addTwoStoryHouseColliders(s: StructureDef, h: StructureColliderHelper) 
   // Solid walkable pitched roof slabs (stepped tiers <= 0.70m so player lands & walks smoothly across the entire roof without falling through!)
   const roofBaseY = f1Y + wallH; // 7.45m
   h.addSlab(-hw - 0.85, -hd - 0.85, hw + 0.85, hd + 0.85, roofBaseY + 0.35, 0.45, 'concrete', 'Telhado da Casa');
-  h.addSlab(-hw * 0.72, -hd - 0.7, hw * 0.72, hd + 0.7, roofBaseY + 1.05, 0.45, 'concrete', 'Telhado da Casa');
-  h.addSlab(-hw * 0.44, -hd - 0.55, hw * 0.44, hd + 0.55, roofBaseY + 1.75, 0.45, 'concrete', 'Telhado da Casa');
-  h.addSlab(-hw * 0.18, -hd - 0.4, hw * 0.18, hd + 0.4, roofBaseY + 2.35, 0.45, 'concrete', 'Telhado da Casa');
+  h.addSlab(-hw - 0.7, -hd * 0.72, hw + 0.7, hd * 0.72, roofBaseY + 1.05, 0.45, 'concrete', 'Telhado da Casa');
+  h.addSlab(-hw - 0.55, -hd * 0.44, hw + 0.55, hd * 0.44, roofBaseY + 1.75, 0.45, 'concrete', 'Telhado da Casa');
+  h.addSlab(-hw - 0.4, -hd * 0.18, hw + 0.4, hd * 0.18, roofBaseY + 2.35, 0.45, 'concrete', 'Telhado da Casa');
 }
 
 function addClockTowerColliders(h: StructureColliderHelper) {
@@ -1539,11 +1735,11 @@ function addClockTowerColliders(h: StructureColliderHelper) {
   h.addSlab(-5.5, hd - 0.1, 5.5, hd + 2.2, f1, 0.35, 'concrete', 'Varanda · Clock Tower');
   h.addWall(-5.5, f1, hd + 1.95, 5.5, f1 + 1.1, hd + 2.25);
 
-  h.addWall(-hw, f1, hd - t, -1.5, f2, hd);
-  h.addWall(1.5, f1, hd - t, hw, f2, hd);
-  h.addWall(-hw, f1, -hd, hw, f2, -hd + t);
-  h.addWall(-hw, f1, -hd, -hw + t, f2, hd);
-  h.addWall(hw - t, f1, -hd, hw, f2, hd);
+  addWindowWallZ(h, -hw, -1.5, f1, f1, f2, hd - t, hd);
+  addWindowWallZ(h, 1.5, hw, f1, f1, f2, hd - t, hd);
+  addWindowWallZ(h, -hw, hw, f1, f1, f2, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, f1, f1, f2, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, f1, f1, f2, hw - t, hw);
 
   h.addRamp(-7.4, -3.6, -5.0, 3.8, 'z+', f1, f2, 'concrete');
 
@@ -1617,27 +1813,27 @@ function addApartmentsColliders(h: StructureColliderHelper) {
   const f2 = 7.4;
   const roof = 11.0;
 
-  h.addSlab(-hw - 0.2, -hd - 0.2, hw + 0.2, hd + 1.2, 0.28, 0.5, 'concrete', 'Térreo · Prédio');
-  h.addRamp(-1.8, hd + 1.1, 1.8, hd + 2.0, 'z-', 0, 0.28, 'concrete');
+  // v55: térreo rente ao chão, sem degrau.
+  h.addSlab(-hw - 0.2, -hd - 0.2, hw + 0.2, hd + 1.2, 0.02, 0.5, 'concrete', 'Térreo · Prédio');
 
-  h.addWall(-hw, -2.0, hd - t, -1.5, f1, hd);
-  h.addWall(1.5, -2.0, hd - t, hw, f1, hd);
-  h.addWall(-hw, -2.0, -hd, hw, f1, -hd + t);
-  h.addWall(-hw, -2.0, -hd, -hw + t, f1, hd);
-  h.addWall(hw - t, -2.0, -hd, hw, f1, hd);
+  addWindowWallZ(h, -hw, -1.5, -2.0, 0.02, f1, hd - t, hd);
+  addWindowWallZ(h, 1.5, hw, -2.0, 0.02, f1, hd - t, hd);
+  addWindowWallZ(h, -hw, hw, -2.0, 0.02, f1, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, -2.0, 0.02, f1, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, -2.0, 0.02, f1, hw - t, hw);
 
-  h.addRamp(hw - 2.6, -3.2, hw - 0.45, 2.8, 'z-', 0.28, f1, 'concrete');
+  h.addRamp(hw - 2.6, -3.2, hw - 0.45, 2.8, 'z-', 0.02, f1, 'concrete');
 
   h.addSlab(-hw, -hd, hw - 2.5, hd, f1, 0.35, 'concrete', '1º Andar · Prédio');
   h.addSlab(hw - 2.6, -hd, hw, -3.1, f1, 0.35, 'concrete', '1º Andar · Prédio');
   h.addSlab(-hw, hd - 0.1, 3.0, hd + 1.9, f1, 0.3, 'concrete', 'Varanda 1º Andar');
   h.addWall(-hw, f1, hd + 1.65, 3.0, f1 + 1.05, hd + 1.95);
 
-  h.addWall(-hw, f1, hd - t, -1.5, f2, hd);
-  h.addWall(1.5, f1, hd - t, hw, f2, hd);
-  h.addWall(-hw, f1, -hd, hw, f2, -hd + t);
-  h.addWall(-hw, f1, -hd, -hw + t, f2, hd);
-  h.addWall(hw - t, f1, -hd, hw, f2, hd);
+  addWindowWallZ(h, -hw, -1.5, f1, f1, f2, hd - t, hd);
+  addWindowWallZ(h, 1.5, hw, f1, f1, f2, hd - t, hd);
+  addWindowWallZ(h, -hw, hw, f1, f1, f2, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, f1, f1, f2, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, f1, f1, f2, hw - t, hw);
 
   h.addRamp(-hw + 0.45, -3.0, -hw + 2.6, 3.0, 'z+', f1, f2, 'concrete');
 
@@ -1646,11 +1842,11 @@ function addApartmentsColliders(h: StructureColliderHelper) {
   h.addSlab(-3.0, hd - 0.1, hw, hd + 1.9, f2, 0.3, 'concrete', 'Varanda 2º Andar');
   h.addWall(-3.0, f2, hd + 1.65, hw, f2 + 1.05, hd + 1.95);
 
-  h.addWall(-hw, f2, hd - t, -1.5, roof, hd);
-  h.addWall(1.5, f2, hd - t, hw, roof, hd);
-  h.addWall(-hw, f2, -hd, hw, roof, -hd + t);
-  h.addWall(-hw, f2, -hd, -hw + t, roof, hd);
-  h.addWall(hw - t, f2, -hd, hw, roof, hd);
+  addWindowWallZ(h, -hw, -1.5, f2, f2, roof, hd - t, hd);
+  addWindowWallZ(h, 1.5, hw, f2, f2, roof, hd - t, hd);
+  addWindowWallZ(h, -hw, hw, f2, f2, roof, -hd, -hd + t);
+  addWindowWallX(h, -hd, hd, f2, f2, roof, -hw, -hw + t);
+  addWindowWallX(h, -hd, hd, f2, f2, roof, hw - t, hw);
 
   h.addRamp(hw - 2.6, -3.2, hw - 0.45, 2.8, 'z-', f2, roof, 'concrete');
 
@@ -1757,6 +1953,19 @@ function addOilRigColliders(h: StructureColliderHelper) {
   h.addWall(-17.5, heliY, -15.5, -3.5, heliY + 0.9, -15.1);
   h.addWall(-17.5, heliY, -15.5, -17.1, heliY + 0.9, -1.8);
   h.addWall(-3.9, heliY, -15.5, -3.5, heliY + 0.9, -1.8);
+
+  // v58: objetos que dava p/ entrar dentro — cabine do guindaste,
+  // colunas do heliponto e tubo de perfuração sólidos.
+  h.addWall(11.5, 0, 8.5, 14.8, 3.6, 11.8); // cabine do guindaste
+  for (const hx of [-16.6, -4.4]) {
+    for (const hz of [-14.6, -2.6]) {
+      h.addWall(hx - 0.4, 0, hz - 0.4, hx + 0.4, heliY - 0.55, hz + 0.4);
+    }
+  }
+  h.addWall(6.68, -10, -7.32, 7.32, 22, -6.68); // tubo de perfuração (v59: também abaixo do convés)
+  // borda sul do heliponto com vão só na chegada da escada
+  h.addWall(-17.5, heliY, -2.15, -15.4, heliY + 0.9, -1.8);
+  h.addWall(-12.8, heliY, -2.15, -3.5, heliY + 0.9, -1.8);
 
   // Underwater solid jacket leg colliders (if diving under the Oil Rig!)
   for (const lx of [-15, 15]) {
@@ -1886,6 +2095,12 @@ function addHarborAndShipColliders(h: StructureColliderHelper) {
   // Exterior Steel Staircase climbing from Ship Main Deck (lx in [11.4, 13.8], lz in [6.6, 10.8]) up to Captain's Upper Bridge Deck
   h.addRamp(11.4, 6.6, 13.8, 10.8, 'z-', shipDeckY, bridgeFloor1Y, 'metal');
   h.addSlab(11.4, 5.2, 24.5, 19.5, bridgeFloor1Y, 0.38, 'metal', 'Ponte de Comando · Navio');
+  // v58: cabeços do cais, funil e mastro sólidos (antes entrava dentro)
+  for (let bx = -22; bx <= 22; bx += 8) {
+    h.addWall(bx - 0.34, 0, 0.51, bx + 0.34, 0.75, 1.19);
+  }
+  h.addWall(20.15, bridgeFloor1Y, 11.45, 22.85, bridgeFloor1Y + 4.2, 14.15);
+  h.addWall(17.22, bridgeFloor1Y, 12.52, 17.78, bridgeFloor1Y + 6.2, 13.08);
   // Upper Bridge safety railings (leaving stair arrival gap at West-North corner)
   h.addWall(14.0, bridgeFloor1Y, 19.15, 24.5, bridgeFloor1Y + 1.1, 19.5);
   h.addWall(24.15, bridgeFloor1Y, 5.2, 24.5, bridgeFloor1Y + 1.1, 19.5);
@@ -1908,9 +2123,10 @@ export function resolveWorldCollisions(
   pos: { x: number; y: number; z: number },
   colliders: WorldColliders,
   radius = PLAYER_RADIUS,
+  height = PLAYER_HEIGHT,
 ): void {
-  const feetY = pos.y + 0.28;
-  const headY = pos.y + PLAYER_HEIGHT - 0.12;
+  const feetY = pos.y + Math.min(0.28, height * 0.3);
+  const headY = pos.y + height - 0.08;
   for (let pass = 0; pass < 3; pass++) {
     const near = collidersNear(colliders, pos.x, pos.z); // v53: só a vizinhança
     for (const w of near.walls) {
@@ -1938,6 +2154,7 @@ export function resolveWorldCollisions(
       }
     }
     for (const c of near.cylinders) {
+      if (c.disabled) continue; // v61: árvore escondida pela densidade
       if (headY <= c.minY || feetY >= c.maxY) continue;
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
@@ -2007,12 +2224,20 @@ export function sampleSupportHeight(
   // para a perna não entrar na estrada/cantos.
   if (sample.roadWeight > 0 && bestY > WATER_LEVEL + 0.5) {
     // v45: apoio na pista nivelada (mesma altura do asfalto visual)
-    const roadY = sample.roadSurfaceY ?? bestY + 0.12 * sample.roadWeight;
+    // v57: mistura pelo peso — com peso ~0 na borda do acostamento o
+    // apoio não pode herdar a altura cheia da pista (platô invisível
+    // que despencava no fim da influência, ex.: rampa sul da barragem).
+    const rawRoadY = sample.roadSurfaceY ?? bestY + 0.12 * sample.roadWeight;
+    const k = Math.max(0, Math.min(1, (sample.roadWeight - 0.08) / 0.5));
+    const roadY = bestY + (rawRoadY - bestY) * (k * k * (3 - 2 * k));
     if (roadY <= currentY + maxStepUp && roadY > bestY) {
       bestY = roadY; bestSurface = 'road'; bestLabel = 'Estrada';
     }
   }
   const bridgeY = getBridgeDeckHeightAt(x, z);
+  // v57: sobre tabuleiro, apoio = tabuleiro (campo da rua pode ficar
+  // ~0,07 acima na cabeceira nivelada com o deck).
+  if (bridgeY !== null && Math.abs(bestY - bridgeY) <= 0.2) bestY = bridgeY;
   if (bridgeY !== null && bridgeY <= currentY + maxStepUp && bridgeY > bestY) {
     bestY = bridgeY;
     bestSurface = 'road';
@@ -2077,14 +2302,24 @@ export function sampleSupportHeight(
 /** Movimento varrido: subpassos <=0,1m, sem atravessar canto/parede. */
 export function moveWithWorldCollision(
   pos: { x: number; y: number; z: number }, dx: number, dz: number,
-  colliders: WorldColliders, radius = PLAYER_RADIUS,
+  colliders: WorldColliders, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT,
 ): void {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
   for (let i = 0; i < steps; i++) {
     pos.x += dx / steps;
     pos.z += dz / steps;
-    resolveWorldCollisions(pos, colliders, radius);
+    resolveWorldCollisions(pos, colliders, radius, height);
   }
+}
+
+/** v59: altura/raio de colisão por postura — deitado passa sob vão
+ *  baixo e ocupa o comprimento do corpo; agachado não bate a cabeça
+ *  onde em pé bate. Antes tudo colidia como em pé (1,7 m). */
+export function stanceCollider(stance: 'stand' | 'crouch' | 'prone'):
+  { radius: number; height: number } {
+  if (stance === 'prone') return { radius: 0.5, height: 0.62 };
+  if (stance === 'crouch') return { radius: 0.44, height: 1.24 };
+  return { radius: PLAYER_RADIUS, height: PLAYER_HEIGHT };
 }
 
 function segmentAabbT(
@@ -2129,6 +2364,28 @@ export function cameraClearFraction(
     });
     if (t > 0.02 && t < best) best = t;
   }
+  // v59: câmera também encurta em tronco/poste/pedra (cilindro) e em
+  // veículo parado (caixa girada aprox. pela AABB dos cantos) — antes
+  // atravessava árvore e carro, cortando o personagem na tela.
+  for (const c of nearCam.cylinders) {
+    if (c.disabled) continue;
+    const t = segmentAabbT(origin, d, {
+      minX: c.x - c.radius, maxX: c.x + c.radius,
+      minZ: c.z - c.radius, maxZ: c.z + c.radius,
+      minY: c.minY, maxY: c.maxY,
+    });
+    if (t > 0.02 && t < best) best = t;
+  }
+  for (const dv of colliders.dynamicVehicles) {
+    const cos = Math.abs(Math.cos(dv.yaw)); const sin = Math.abs(Math.sin(dv.yaw));
+    const ex = dv.hw * cos + dv.hl * sin;
+    const ez = dv.hw * sin + dv.hl * cos;
+    const t = segmentAabbT(origin, d, {
+      minX: dv.x - ex, maxX: dv.x + ex, minZ: dv.z - ez, maxZ: dv.z + ez,
+      minY: dv.y - 0.2, maxY: dv.y + dv.h,
+    });
+    if (t > 0.02 && t < best) best = t;
+  }
   return best;
 }
 
@@ -2138,6 +2395,24 @@ export function vehicleRunOverDamage(speedMps: number, kind: VehicleKind): numbe
   if (s < 3) return 0;
   const mass = kind === 'truck' ? 1.35 : kind === 'moto' ? 0.65 : kind === 'boat' ? 0.8 : 1;
   return Math.min(190, Math.round((16 + (s - 3) * 7.5) * mass));
+}
+
+/** v58: atropelamento joga a pessoa longe e p/ cima, proporcional à
+ *  velocidade e à massa; veículo perde velocidade no impacto. */
+export function vehicleRunOverImpulse(speedMps: number, kind: VehicleKind): {
+  damage: number; horizontal: number; vertical: number; vehicleSlow: number;
+} {
+  const s = Math.abs(speedMps);
+  const damage = vehicleRunOverDamage(s, kind);
+  if (damage <= 0) return { damage: 0, horizontal: 0, vertical: 0, vehicleSlow: 1 };
+  const mass = kind === 'truck' ? 1.25 : kind === 'moto' ? 0.72
+    : kind === 'tuktuk' ? 0.82 : kind === 'boat' ? 0.9 : 1;
+  return {
+    damage,
+    horizontal: Math.min(15, (3 + s * 0.58) * mass),
+    vertical: Math.min(9.5, (2.4 + s * 0.34) * Math.sqrt(mass)),
+    vehicleSlow: kind === 'truck' ? 0.9 : kind === 'moto' ? 0.68 : 0.8,
+  };
 }
 
 export function vehicleHitsPoint(
@@ -2213,6 +2488,7 @@ export function resolvePlayerStep(
       // 2. Solid Cylindrical Colliders (Tree Trunks, Palm Trunks, Large Coastal Boulders!)
       for (let i = 0; i < nearStep.cylinders.length; i++) {
         const c = nearStep.cylinders[i];
+        if (c.disabled) continue;
         if (headCheckY <= c.minY || feetCheckY >= c.maxY) continue;
         const dx = nx - c.x;
         const dz = nz - c.z;
@@ -2488,7 +2764,7 @@ export function applyVehicleWeaponDamage(
 
 export function getVehicleColliderDims(kind: VehicleKind): { hw: number; hl: number; h: number } {
   switch (kind) {
-    case 'jeep': return { hw: 1.12, hl: 2.2, h: 1.85 };
+    case 'jeep': return { hw: 1.3, hl: 2.55, h: 2.15 }; // v59 exército grandão 4 lugares
     case 'pickup': return { hw: 1.12, hl: 2.5, h: 1.78 };
     case 'sports': return { hw: 1.08, hl: 2.32, h: 1.32 };
     case 'tuktuk': return { hw: 0.88, hl: 1.55, h: 1.88 };
@@ -2498,6 +2774,73 @@ export function getVehicleColliderDims(kind: VehicleKind): { hw: number; hl: num
     case 'helicopter': return { hw: 1.55, hl: 3.2, h: 3.0 };
     case 'fighter': return { hw: 3.4, hl: 5.6, h: 2.8 };
   }
+}
+
+/** v60: encaixe medido do boneco sentado (bbox real Aurora/Atlas
+ *  com capacete: topo da cabeça 1,84 m da origem, largura do
+ *  passageiro 0,75 m). originDrop = quanto a origem do modelo fica
+ *  abaixo do assento; lean = reclinação do encosto. Esportivo:
+ *  assento baixo + encosto reclinado + teto um pouco mais alto,
+ *  sem virar carro gigante — cabeça com folga sob o teto. */
+export interface VehicleSeatFit {
+  originDrop: number; lean: number; roofY: number; glassHalfWidth: number;
+}
+export function vehicleSeatFit(kind: VehicleKind): VehicleSeatFit {
+  switch (kind) {
+    case 'sports': return { originDrop: 0.8, lean: 0.3, roofY: 1.52, glassHalfWidth: 0.78 };
+    case 'pickup': return { originDrop: 0.98, lean: 0.14, roofY: 1.76, glassHalfWidth: 0.86 };
+    case 'jeep': return { originDrop: 1.0, lean: 0.1, roofY: 2.18, glassHalfWidth: 1.04 };
+    case 'tuktuk': return { originDrop: 0.96, lean: 0.08, roofY: 1.76, glassHalfWidth: 0.74 };
+    case 'truck': return { originDrop: 1.0, lean: 0.08, roofY: 2.34, glassHalfWidth: 1.08 };
+    case 'moto': return { originDrop: 0.92, lean: 0.18, roofY: 99, glassHalfWidth: 99 };
+    case 'boat': return { originDrop: 0.84, lean: 0.1, roofY: 99, glassHalfWidth: 99 };
+    case 'helicopter': return { originDrop: 0.96, lean: 0.12, roofY: 2.05, glassHalfWidth: 0.88 };
+    case 'fighter': return { originDrop: 0.92, lean: 0.34, roofY: 2.55, glassHalfWidth: 0.62 };
+  }
+}
+
+/** v59/v60: todos os assentos por modelo (mesmos valores do builder
+ *  visual). Exército (jeep) grandão = 4, esportivo/moto = 2, pickup
+ *  estilo Saveiro = 2 na frente + 2 sentados na caçamba atrás. */
+export function vehicleSeats(kind: VehicleKind): Array<{ x: number; y: number; z: number }> {
+  switch (kind) {
+    case 'jeep': return [
+      { x: -0.51, y: 0.9, z: -0.29 }, { x: 0.51, y: 0.9, z: -0.29 },
+      { x: -0.51, y: 0.9, z: -1.62 }, { x: 0.51, y: 0.9, z: -1.62 },
+    ];
+    case 'pickup': return [
+      { x: -0.44, y: 0.72, z: 0.25 }, { x: 0.44, y: 0.72, z: 0.25 },
+      { x: -0.45, y: 0.92, z: -1.55 }, { x: 0.45, y: 0.92, z: -1.55 },
+    ];
+    case 'sports': return [{ x: -0.36, y: 0.38, z: -0.16 }, { x: 0.36, y: 0.38, z: -0.16 }];
+    case 'moto': return [{ x: 0, y: 0.76, z: -0.14 }, { x: 0, y: 0.84, z: -0.58 }];
+    case 'tuktuk': return [{ x: 0, y: 0.66, z: 0.16 }, { x: 0.18, y: 0.72, z: -0.68 }];
+    case 'truck': return [{ x: -0.56, y: 1.36, z: 1.82 }, { x: 0.56, y: 1.36, z: 1.82 }];
+    case 'boat': return [{ x: -0.45, y: 1.05, z: -0.55 }, { x: 0.45, y: 1.05, z: -1.65 }];
+    case 'helicopter': return [{ x: -0.44, y: 0.88, z: 0.98 }, { x: 0.44, y: 0.88, z: 0.98 }];
+    case 'fighter': return [{ x: 0, y: 1.55, z: 3.2 }];
+  }
+}
+/** Assento do motorista = primeiro assento (fonte única, sem divergir). */
+export function vehicleDriverSeat(kind: VehicleKind): { x: number; y: number; z: number } {
+  return vehicleSeats(kind)[0];
+}
+export function vehicleSeatCount(kind: VehicleKind): number {
+  return vehicleSeats(kind).length;
+}
+/** Posição mundial da origem do modelo sentado num assento. */
+export function vehicleSeatWorld(
+  v: { x: number; y: number; z: number; yaw: number; def: { kind: VehicleKind } },
+  seatIndex: number,
+): { x: number; y: number; z: number } {
+  const seats = vehicleSeats(v.def.kind);
+  const seat = seats[Math.min(seatIndex, seats.length - 1)];
+  const cos = Math.cos(v.yaw); const sin = Math.sin(v.yaw);
+  return {
+    x: v.x + seat.x * cos + seat.z * sin,
+    y: v.y + seat.y - vehicleSeatFit(v.def.kind).originDrop,
+    z: v.z - seat.x * sin + seat.z * cos,
+  };
 }
 
 export function getVehicleSpecs(kind: VehicleKind): {
@@ -2511,17 +2854,17 @@ export function getVehicleSpecs(kind: VehicleKind): {
 } {
   switch (kind) {
     case 'sports':
-      return { topSpeed: 23, reverseSpeed: 8, accel: 10.5, brake: 24, turnRate: 1.55, radius: 1.65, maxLean: 0.04 };
+      return { topSpeed: 25, reverseSpeed: 8, accel: 11, brake: 26, turnRate: 1.45, radius: 1.65, maxLean: 0.04 }; // esportivo: rápido, freio forte
     case 'moto':
-      return { topSpeed: 22, reverseSpeed: 6, accel: 11, brake: 22, turnRate: 1.9, radius: 0.9, maxLean: 0.42 };
+      return { topSpeed: 23, reverseSpeed: 6, accel: 11, brake: 22, turnRate: 1.85, radius: 0.9, maxLean: 0.42 }; // moto: ágil
     case 'pickup':
-      return { topSpeed: 18, reverseSpeed: 7, accel: 8, brake: 20, turnRate: 1.35, radius: 1.75, maxLean: 0.05 };
+      return { topSpeed: 19, reverseSpeed: 7, accel: 8, brake: 21, turnRate: 1.32, radius: 1.75, maxLean: 0.05 }; // pickup nova: média
     case 'jeep':
-      return { topSpeed: 17.5, reverseSpeed: 7, accel: 8.5, brake: 20, turnRate: 1.45, radius: 1.65, maxLean: 0.06 };
+      return { topSpeed: 15.5, reverseSpeed: 6, accel: 6.5, brake: 18, turnRate: 1.3, radius: 1.65, maxLean: 0.06 }; // jipe rústico/velho: lento
     case 'tuktuk':
-      return { topSpeed: 15, reverseSpeed: 6, accel: 7.5, brake: 18, turnRate: 1.7, radius: 1.3, maxLean: 0.12 };
+      return { topSpeed: 13.5, reverseSpeed: 5, accel: 6, brake: 16, turnRate: 1.55, radius: 1.3, maxLean: 0.12 }; // tuktuk: devagar, vira fácil
     case 'truck':
-      return { topSpeed: 15, reverseSpeed: 6, accel: 6, brake: 17, turnRate: 1.05, radius: 2.2, maxLean: 0.03 };
+      return { topSpeed: 13, reverseSpeed: 5, accel: 4.8, brake: 15, turnRate: 0.95, radius: 2.2, maxLean: 0.03 }; // caminhão: pesado
     case 'boat':
       return { topSpeed: 17, reverseSpeed: 5, accel: 6.5, brake: 12, turnRate: 1.15, radius: 1.8, maxLean: 0.1 };
     case 'helicopter':
@@ -2641,6 +2984,94 @@ export function findSafeVehicleExitPoint(
   return { x: candidates[0].x, y: sup.y + 0.04, z: candidates[0].z };
 }
 
+
+/** v59: empurrão mínimo p/ tirar a caixa girada do veículo (OBB) de
+ *  uma AABB. Antes a colisão do carro era um CÍRCULO de raio menor
+ *  que o comprimento (pickup hl 2,5 x raio 1,75; caminhão 3,2 x 2,2):
+ *  frente/traseira e cantos entravam em parede/árvore/casa sem bater.
+ *  SAT nos 4 eixos (mundo x/z + locais do veículo). */
+export function vehicleObbPushFromAabb(
+  cx: number, cz: number, yaw: number, hw: number, hl: number,
+  w: { minX: number; maxX: number; minZ: number; maxZ: number },
+): { x: number; z: number } | null {
+  const cos = Math.cos(yaw); const sin = Math.sin(yaw);
+  // eixos locais: lx -> (cos,-sin), lz -> (sin,cos)
+  const axes: Array<[number, number]> = [[1, 0], [0, 1], [cos, -sin], [sin, cos]];
+  const wcx = (w.minX + w.maxX) / 2; const wcz = (w.minZ + w.maxZ) / 2;
+  const whx = (w.maxX - w.minX) / 2; const whz = (w.maxZ - w.minZ) / 2;
+  let bestPen = Infinity; let bestAx = 0; let bestAz = 0;
+  for (const [ax, az] of axes) {
+    const vehR = hw * Math.abs(ax * cos - az * sin) + hl * Math.abs(ax * sin + az * cos);
+    const wallR = whx * Math.abs(ax) + whz * Math.abs(az);
+    const dist = (cx - wcx) * ax + (cz - wcz) * az;
+    const pen = vehR + wallR - Math.abs(dist);
+    if (pen <= 0) return null;
+    if (pen < bestPen) {
+      bestPen = pen;
+      const sign = dist >= 0 ? 1 : -1;
+      bestAx = ax * sign; bestAz = az * sign;
+    }
+  }
+  return { x: bestAx * (bestPen + 0.01), z: bestAz * (bestPen + 0.01) };
+}
+
+/** v59: empurrão da OBB do veículo p/ fora de um cilindro (tronco/poste). */
+export function vehicleObbPushFromCylinder(
+  cx: number, cz: number, yaw: number, hw: number, hl: number,
+  c: { x: number; z: number; radius: number },
+): { x: number; z: number } | null {
+  const cos = Math.cos(yaw); const sin = Math.sin(yaw);
+  const relX = c.x - cx; const relZ = c.z - cz;
+  const lx = relX * cos - relZ * sin;
+  const lz = relX * sin + relZ * cos;
+  const qx = Math.max(-hw, Math.min(lx, hw));
+  const qz = Math.max(-hl, Math.min(lz, hl));
+  const dx = lx - qx; const dz = lz - qz;
+  const dSq = dx * dx + dz * dz;
+  if (dSq >= c.radius * c.radius) return null;
+  let pushLx: number; let pushLz: number;
+  if (dSq > 1e-8) {
+    const d = Math.sqrt(dSq);
+    pushLx = -(dx / d) * (c.radius - d + 0.01);
+    pushLz = -(dz / d) * (c.radius - d + 0.01);
+  } else {
+    // centro do cilindro dentro da caixa: sai pelo lado mais perto
+    const pens: Array<[number, number, number]> = [
+      [lx + hw, -(lx + hw + c.radius), 0], [hw - lx, hw - lx + c.radius, 0],
+      [lz + hl, 0, -(lz + hl + c.radius)], [hl - lz, 0, hl - lz + c.radius],
+    ];
+    pens.sort((a, b) => a[0] - b[0]);
+    pushLx = pens[0][1]; pushLz = pens[0][2];
+  }
+  return { x: pushLx * cos + pushLz * sin, z: -pushLx * sin + pushLz * cos };
+}
+
+/** v59: OBB x OBB (veículo x veículo parado) via SAT nos eixos dos dois. */
+export function vehicleObbPushFromObb(
+  cx: number, cz: number, yaw: number, hw: number, hl: number,
+  o: { x: number; z: number; yaw: number; hw: number; hl: number },
+): { x: number; z: number } | null {
+  const axes: Array<[number, number]> = [];
+  for (const y of [yaw, o.yaw]) {
+    axes.push([Math.cos(y), -Math.sin(y)], [Math.sin(y), Math.cos(y)]);
+  }
+  const radiusOn = (y: number, a: number, b: number, ax: number, az: number) =>
+    a * Math.abs(ax * Math.cos(y) - az * Math.sin(y))
+    + b * Math.abs(ax * Math.sin(y) + az * Math.cos(y));
+  let bestPen = Infinity; let bestAx = 0; let bestAz = 0;
+  for (const [ax, az] of axes) {
+    const pen = radiusOn(yaw, hw, hl, ax, az) + radiusOn(o.yaw, o.hw, o.hl, ax, az)
+      - Math.abs((cx - o.x) * ax + (cz - o.z) * az);
+    if (pen <= 0) return null;
+    if (pen < bestPen) {
+      bestPen = pen;
+      const sign = (cx - o.x) * ax + (cz - o.z) * az >= 0 ? 1 : -1;
+      bestAx = ax * sign; bestAz = az * sign;
+    }
+  }
+  return { x: bestAx * (bestPen + 0.01), z: bestAz * (bestPen + 0.01) };
+}
+
 export function stepGroundVehicle(
   v: VehicleState,
   throttleInput: number,
@@ -2649,6 +3080,7 @@ export function stepGroundVehicle(
   boost: boolean,
   dt: number,
   colliders: WorldColliders,
+  extraWalls: AABB[] = [],
 ): void {
   const clampedDt = Math.min(dt, 0.05);
   v.lastCollisionDamage = 0;
@@ -2712,57 +3144,53 @@ export function stepGroundVehicle(
   v.vz = fwdZ * v.speed;
 
   const limit = WORLD_HALF_SIZE - 22;
-  let nx = Math.max(-limit, Math.min(limit, v.x + v.vx * clampedDt));
-  let nz = Math.max(-limit, Math.min(limit, v.z + v.vz * clampedDt));
-
-  // Solid collision against building walls, bridge guardrails, and tree trunks (with crash damage!)
+  const dims = getVehicleColliderDims(v.def.kind);
+  // v59: deslocamento varrido em subpassos (<=0,18 m) resolvendo a
+  // caixa girada inteira contra paredes, cilindros e outros veículos.
+  // Antes: um passo só + círculo menor que o carro = frente/canto
+  // atravessando parede, árvore e carro parado sem bater.
+  const totalDx = v.vx * clampedDt;
+  const totalDz = v.vz * clampedDt;
+  const subSteps = Math.max(1, Math.ceil(Math.hypot(totalDx, totalDz) / 0.18));
+  let nx = v.x;
+  let nz = v.z;
   const feetY = v.y + 0.35;
-  const topY = v.y + getVehicleColliderDims(v.def.kind).h;
+  const topY = v.y + dims.h;
   const speedBeforeImpact = Math.abs(v.speed);
   let hitObstacle = false;
-
-  for (let pass = 0; pass < 2; pass++) {
-    const nearVeh = collidersNear(colliders, nx, nz); // v53
-    for (let i = 0; i < nearVeh.walls.length; i++) {
-      const w = nearVeh.walls[i];
-      if (topY <= w.minY || feetY >= w.maxY) continue;
-      const cx = Math.max(w.minX, Math.min(nx, w.maxX));
-      const cz = Math.max(w.minZ, Math.min(nz, w.maxZ));
-      const dx = nx - cx;
-      const dz = nz - cz;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < specs.radius * specs.radius) {
-        if (dSq > 1e-6) {
-          const d = Math.sqrt(dSq);
-          const push = specs.radius - d;
-          nx += (dx / d) * push;
-          nz += (dz / d) * push;
-        } else {
-          nx = v.x;
-          nz = v.z;
-        }
-        v.speed *= 0.45;
-        hitObstacle = true;
+  for (let step = 0; step < subSteps; step++) {
+    nx = Math.max(-limit, Math.min(limit, nx + totalDx / subSteps));
+    nz = Math.max(-limit, Math.min(limit, nz + totalDz / subSteps));
+    for (let pass = 0; pass < 3; pass++) {
+      const nearVeh = collidersNear(colliders, nx, nz);
+      for (const w of nearVeh.walls) {
+        if (topY <= w.minY || feetY >= w.maxY) continue;
+        const push = vehicleObbPushFromAabb(nx, nz, v.yaw, dims.hw, dims.hl, w);
+        if (push) { nx += push.x; nz += push.z; hitObstacle = true; }
+      }
+      // v59: parede de gel/arena também é sólida p/ veículo
+      for (const w of extraWalls) {
+        if (topY <= w.minY || feetY >= w.maxY) continue;
+        const push = vehicleObbPushFromAabb(nx, nz, v.yaw, dims.hw, dims.hl, w);
+        if (push) { nx += push.x; nz += push.z; hitObstacle = true; }
+      }
+      for (const c of nearVeh.cylinders) {
+        if (c.disabled) continue;
+        if (topY <= c.minY || feetY >= c.maxY) continue;
+        const push = vehicleObbPushFromCylinder(nx, nz, v.yaw, dims.hw, dims.hl, c);
+        if (push) { nx += push.x; nz += push.z; hitObstacle = true; }
+      }
+      for (const dv of colliders.dynamicVehicles) {
+        if (dv.id === v.def.id) continue;
+        if (topY <= dv.y - 0.2 || feetY >= dv.y + dv.h) continue;
+        if (Math.hypot(nx - dv.x, nz - dv.z) > dims.hl + dv.hl + 1) continue;
+        const push = vehicleObbPushFromObb(nx, nz, v.yaw, dims.hw, dims.hl, dv);
+        if (push) { nx += push.x; nz += push.z; hitObstacle = true; }
       }
     }
-
-    for (let i = 0; i < nearVeh.cylinders.length; i++) {
-      const c = nearVeh.cylinders[i];
-      if (topY <= c.minY || feetY >= c.maxY) continue;
-      const dx = nx - c.x;
-      const dz = nz - c.z;
-      const minDist = specs.radius + c.radius;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minDist * minDist && dSq > 1e-6) {
-        const d = Math.sqrt(dSq);
-        const push = minDist - d;
-        nx += (dx / d) * push;
-        nz += (dz / d) * push;
-        v.speed *= 0.48;
-        hitObstacle = true;
-      }
-    }
+    if (hitObstacle) break; // bateu: não continua empurrando p/ dentro
   }
+  if (hitObstacle) v.speed *= 0.42;
 
   // Apply crash damage if the vehicle collided at speed (>= 6.0 m/s)
   if (hitObstacle && speedBeforeImpact >= 6.0) {
@@ -2821,7 +3249,7 @@ export function canExitHelicopter(v: VehicleState, colliders: WorldColliders): b
     && Math.hypot(v.speed, v.strafeSpeed ?? 0) < (v.def.kind === 'fighter' ? 9 : 6.5) && Math.abs(v.vy) < 4.5;
 }
 
-export function stepHelicopter(
+function stepHelicopterOnce(
   v: VehicleState,
   forwardInput: number,
   turnInput: number,
@@ -2920,7 +3348,6 @@ export function stepHelicopter(
     v.strafeSpeed *= Math.exp(-3.0 * clampedDt);
   }
 
-  const speedBeforeImpact = Math.hypot(v.speed, v.strafeSpeed);
   const fwdX = Math.sin(v.yaw);
   const fwdZ = Math.cos(v.yaw);
   // v51 (bug do Erick): com a frente em +Z, a DIREITA de quem pilota
@@ -2940,6 +3367,32 @@ export function stepHelicopter(
   const heliTop = ny + 3.0;
   const heliRadius = 2.45;
   let hitObstacle = false;
+  let maxIntoSpeed = 0;
+  // v61 (voo travando): raspar numa estrutura cortava 45% da velocidade
+  // POR FRAME (a 120 Hz quase parava, tremendo no lugar). Agora desliza:
+  // só a componente CONTRA o obstáculo é removida, a tangencial segue —
+  // e o dano é pela velocidade contra, não pela total (raspar rápido
+  // de lado não quebra o helicóptero frame após frame).
+  const slideHeli = (dx: number, dz: number, d: number): void => {
+    const unx = dx / d; const unz = dz / d;
+    let velX = fwdX * v.speed + rightX * (v.strafeSpeed ?? 0);
+    let velZ = fwdZ * v.speed + rightZ * (v.strafeSpeed ?? 0);
+    const vn = velX * unx + velZ * unz;
+    if (vn < 0) {
+      maxIntoSpeed = Math.max(maxIntoSpeed, -vn);
+      const magBefore = Math.hypot(velX, velZ);
+      velX -= unx * vn; velZ -= unz * vn;
+      // encostar redireciona, não freia: mantém a magnitude tangencial
+      const magAfter = Math.hypot(velX, velZ);
+      if (magAfter > 0.01 && magBefore > magAfter) {
+        velX *= magBefore / magAfter; velZ *= magBefore / magAfter;
+      }
+      v.speed = velX * fwdX + velZ * fwdZ;
+      v.strafeSpeed = velX * rightX + velZ * rightZ;
+      v.vx = velX; v.vz = velZ;
+    }
+    hitObstacle = true;
+  };
   const nearHeli = collidersNear(colliders, nx, nz); // v53
   for (let i = 0; i < nearHeli.walls.length; i++) {
     const w = nearHeli.walls[i];
@@ -2954,13 +3407,12 @@ export function stepHelicopter(
       const push = heliRadius - d;
       nx += (dx / d) * push;
       nz += (dz / d) * push;
-      v.speed *= 0.55;
-      v.strafeSpeed = (v.strafeSpeed ?? 0) * 0.55;
-      hitObstacle = true;
+      slideHeli(dx, dz, d);
     }
   }
   for (let i = 0; i < nearHeli.cylinders.length; i++) {
     const c = nearHeli.cylinders[i];
+    if (c.disabled) continue;
     if (heliTop <= c.minY || heliBottom >= c.maxY) continue;
     const dx = nx - c.x;
     const dz = nz - c.z;
@@ -2971,14 +3423,12 @@ export function stepHelicopter(
       const push = minDist - d;
       nx += (dx / d) * push;
       nz += (dz / d) * push;
-      v.speed *= 0.55;
-      v.strafeSpeed = (v.strafeSpeed ?? 0) * 0.55;
-      hitObstacle = true;
+      slideHeli(dx, dz, d);
     }
   }
 
-  if ((hitObstacle && speedBeforeImpact >= 8.5) || (preLandVy < -10.5 && ny <= minFloorY + 0.05)) {
-    const crashDmg = Math.max(12, Math.round((Math.max(speedBeforeImpact, Math.abs(preLandVy)) - 7.5) * 6.5));
+  if ((hitObstacle && maxIntoSpeed >= 8.5) || (preLandVy < -10.5 && ny <= minFloorY + 0.05)) {
+    const crashDmg = Math.max(12, Math.round((Math.max(maxIntoSpeed, Math.abs(preLandVy)) - 7.5) * 6.5));
     v.lastCollisionDamage = crashDmg;
     v.hp = Math.max(0, v.hp - crashDmg);
     v.damageFlashTimer = 0.35;
@@ -3114,7 +3564,7 @@ export { HARBOR_CENTER, OIL_RIG_CENTER, RENAN_BRIDGES };
  *  voa pelo mapa inteiro, curva inclinando e pousa reduzindo. */
 export const FIGHTER_TAKEOFF_SPEED = 24;
 export const MAX_FIGHTER_ALTITUDE = 150;
-export function stepFighterJet(
+function stepFighterJetOnce(
   v: VehicleState, throttleInput: number, turnInput: number,
   climbInput: number, boost: boolean, dt: number, colliders: WorldColliders,
 ): void {
@@ -3185,8 +3635,29 @@ export function stepFighterJet(
   let nz = Math.max(-limit, Math.min(limit, v.z + v.vz * clampedDt));
   // colisão com estruturas altas / hangares (não atravessa)
   const bottom = ny + 0.25; const top = ny + 2.9; const radius = 3.1;
-  const speedBefore = Math.abs(v.speed);
   let hit = false;
+  let maxIntoSpeed = 0;
+  // v61: desliza na estrutura (só perde a componente contra ela) em
+  // vez de cortar 58% da velocidade por frame raspando — era o voo
+  // andando e travando encostado em hangar/torre.
+  const slideJet = (dx: number, dz: number, d: number): void => {
+    const unx = dx / d; const unz = dz / d;
+    const fwdX = Math.sin(v.yaw); const fwdZ = Math.cos(v.yaw);
+    let velX = fwdX * v.speed; let velZ = fwdZ * v.speed;
+    const vn = velX * unx + velZ * unz;
+    if (vn < 0) {
+      maxIntoSpeed = Math.max(maxIntoSpeed, -vn);
+      const magBefore = Math.hypot(velX, velZ);
+      velX -= unx * vn; velZ -= unz * vn;
+      const magAfter = Math.hypot(velX, velZ);
+      if (magAfter > 0.01 && magBefore > magAfter) {
+        velX *= magBefore / magAfter; velZ *= magBefore / magAfter;
+      }
+      v.speed = velX * fwdX + velZ * fwdZ;
+      v.vx = velX; v.vz = velZ;
+    }
+    hit = true;
+  };
   const nearJet = collidersNear(colliders, nx, nz); // v53
   for (const w of nearJet.walls) {
     if (top <= w.minY || bottom >= w.maxY) continue;
@@ -3195,28 +3666,69 @@ export function stepFighterJet(
     const dx = nx - cx; const dz = nz - cz; const dSq = dx * dx + dz * dz;
     if (dSq < radius * radius && dSq > 1e-6) {
       const d = Math.sqrt(dSq); const push = radius - d;
-      nx += (dx / d) * push; nz += (dz / d) * push; hit = true;
+      nx += (dx / d) * push; nz += (dz / d) * push; slideJet(dx, dz, d);
     }
   }
   for (const c of nearJet.cylinders) {
+    if (c.disabled) continue;
     if (top <= c.minY || bottom >= c.maxY) continue;
     const dx = nx - c.x; const dz = nz - c.z;
     const minDist = radius + c.radius; const dSq = dx * dx + dz * dz;
     if (dSq < minDist * minDist && dSq > 1e-6) {
       const d = Math.sqrt(dSq); const push = minDist - d;
-      nx += (dx / d) * push; nz += (dz / d) * push; hit = true;
+      nx += (dx / d) * push; nz += (dz / d) * push; slideJet(dx, dz, d);
     }
   }
-  if (hit) {
-    if (speedBefore > 13) {
-      const dmg = Math.round((speedBefore - 10) * 7);
-      v.lastCollisionDamage = dmg;
-      v.hp = Math.max(0, v.hp - dmg);
-      v.damageFlashTimer = 0.4;
-      if (v.hp <= 0) v.destroyed = true;
-    }
-    v.speed *= 0.42;
+  if (hit && maxIntoSpeed > 13) {
+    const dmg = Math.round((maxIntoSpeed - 10) * 7);
+    v.lastCollisionDamage = dmg;
+    v.hp = Math.max(0, v.hp - dmg);
+    v.damageFlashTimer = 0.4;
+    if (v.hp <= 0) v.destroyed = true;
   }
   v.x = nx; v.z = nz; v.y = ny;
   v.wheelSpin += (v.speed / 0.42) * clampedDt;
+}
+
+/**
+ * v61: voo em subpassos de no máximo 1/90 s. Com dt variável (pacing
+ * 90@120Hz alterna 8/17 ms, queda de FPS vai a 33–50 ms) um passo só
+ * fazia o helicóptero/caça andar em saltos e a colisão empurrar de
+ * uma vez; subpasso mantém o mesmo comportamento em qualquer taxa.
+ */
+export function stepHelicopter(
+  v: VehicleState,
+  forwardInput: number,
+  turnInput: number,
+  ascendInput: number,
+  descendInput: number,
+  boost: boolean,
+  dt: number,
+  colliders: WorldColliders,
+  strafeInput = 0,
+): void {
+  const total = Math.min(Math.max(dt, 0), 0.05);
+  const steps = Math.max(1, Math.ceil(total / (1 / 90)));
+  const h = total / steps;
+  let damage = 0;
+  for (let i = 0; i < steps; i++) {
+    stepHelicopterOnce(v, forwardInput, turnInput, ascendInput, descendInput, boost, h, colliders, strafeInput);
+    damage = Math.max(damage, v.lastCollisionDamage);
+  }
+  v.lastCollisionDamage = damage;
+}
+
+export function stepFighterJet(
+  v: VehicleState, throttleInput: number, turnInput: number,
+  climbInput: number, boost: boolean, dt: number, colliders: WorldColliders,
+): void {
+  const total = Math.min(Math.max(dt, 0), 0.05);
+  const steps = Math.max(1, Math.ceil(total / (1 / 90)));
+  const h = total / steps;
+  let damage = 0;
+  for (let i = 0; i < steps; i++) {
+    stepFighterJetOnce(v, throttleInput, turnInput, climbInput, boost, h, colliders);
+    damage = Math.max(damage, v.lastCollisionDamage);
+  }
+  v.lastCollisionDamage = damage;
 }

@@ -6,6 +6,8 @@ import { mergeStaticGroupMeshes } from './meshOptimizer';
 export interface LaunchPadVisuals {
   group: THREE.Group;
   updatePads: (elapsed: number) => void;
+  /** v58: gira a plataforma p/ o lado apontado e inclina o berço. */
+  setPadAim: (id: string, dirX: number, dirZ: number, angleDeg: number) => void;
 }
 
 /**
@@ -41,15 +43,21 @@ export function buildLaunchPads(launchPads: LaunchPadDef[] = LAUNCH_PADS): Launc
   });
 
   const rings: THREE.Mesh[] = [];
+  const swivels = new Map<string, {
+    swivel: THREE.Group; cradle: THREE.Group;
+    yaw: number; targetYaw: number; angle: number; targetAngle: number;
+  }>();
 
   for (const pad of launchPads) {
     const lp = new THREE.Group();
     lp.name = pad.id;
     lp.position.set(pad.x, pad.y, pad.z);
 
-    // Orient launcher barrel cleanly toward its landing destination!
+    // v58: base fixa; conjunto superior gira acompanhando a mira.
     const aimYaw = Math.atan2(pad.targetX - pad.x, pad.targetZ - pad.z);
-    lp.rotation.y = aimYaw;
+    const swivel = new THREE.Group();
+    swivel.rotation.y = aimYaw;
+    lp.add(swivel);
 
     // 1. Anchored octagonal concrete base plinth (sinks -0.5m into ground so it never floats)
     const base = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.25, 0.7, 8), concreteMat);
@@ -61,13 +69,13 @@ export function buildLaunchPads(launchPads: LaunchPadDef[] = LAUNCH_PADS): Launc
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.68, 0.24, 16), darkSteel);
     ring.position.y = 0.32;
     ring.castShadow = true;
-    lp.add(ring);
+    swivel.add(ring);
 
     // 3. Glowing Perimeter Ready Ring
     const glowRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.065, 8, 24), glowMat);
     glowRing.rotation.x = Math.PI / 2;
     glowRing.position.y = 0.44;
-    lp.add(glowRing);
+    swivel.add(glowRing);
     glowRing.userData.keepSeparate = true;
     rings.push(glowRing);
 
@@ -76,12 +84,12 @@ export function buildLaunchPads(launchPads: LaunchPadDef[] = LAUNCH_PADS): Launc
       const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.35, 1.15), darkSteel);
       bracket.position.set(sx, 1.02, -0.15);
       bracket.castShadow = true;
-      lp.add(bracket);
+      swivel.add(bracket);
 
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.3, 12), hazardYellow);
       cap.rotation.z = Math.PI / 2;
       cap.position.set(sx, 1.55, -0.15);
-      lp.add(cap);
+      swivel.add(cap);
     }
 
     // 5. Angled Catapult Cradle / Launch Cannon Assembly (42 deg upward toward +Z target!)
@@ -119,27 +127,47 @@ export function buildLaunchPads(launchPads: LaunchPadDef[] = LAUNCH_PADS): Launc
       cradle.add(bar);
     }
 
-    lp.add(cradle);
+    swivel.add(cradle);
 
     // 6. Twin Rear Hydraulic Cylinders
     for (const sx of [-0.52, 0.52]) {
       const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.6, 8), hazardYellow);
       piston.position.set(sx, 1.0, 0.68);
       piston.rotation.x = 0.42;
-      lp.add(piston);
+      swivel.add(piston);
     }
 
+    swivels.set(pad.id, {
+      swivel, cradle, yaw: aimYaw, targetYaw: aimYaw,
+      angle: 42, targetAngle: 42,
+    });
     mergeStaticGroupMeshes(lp, (o) => Boolean(o.userData?.keepSeparate));
     group.add(lp);
   }
 
   return {
     group,
+    setPadAim: (id, dirX, dirZ, angleDeg) => {
+      const st = swivels.get(id);
+      if (!st) return;
+      st.targetYaw = Math.atan2(dirX, dirZ);
+      st.targetAngle = Math.max(20, Math.min(62, angleDeg));
+    },
     updatePads: (elapsed: number) => {
       const pulse = 0.68 + Math.sin(elapsed * 3.4) * 0.28;
       glowMat.emissiveIntensity = pulse;
       for (let i = 0; i < rings.length; i++) {
         rings[i].rotation.z = elapsed * 0.6;
+      }
+      // giro suave p/ o lado apontado (curto caminho angular)
+      for (const st of swivels.values()) {
+        let d = st.targetYaw - st.yaw;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        st.yaw += d * 0.22;
+        st.angle += (st.targetAngle - st.angle) * 0.22;
+        st.swivel.rotation.y = st.yaw;
+        st.cradle.rotation.x = -st.angle * Math.PI / 180;
       }
     },
   };

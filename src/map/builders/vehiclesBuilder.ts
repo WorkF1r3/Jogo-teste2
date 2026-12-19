@@ -175,6 +175,73 @@ function addBucketSeat(
   }
 }
 
+
+/** v60: detalhes realistas originais dos carros (sem copiar modelo):
+ *  costura de porta, maçaneta, friso lateral, saia, grade com
+ *  filetes, farol DRL, placa, escape, painel/console/vents e
+ *  costura dos bancos. Tudo mesh estática com material compartilhado
+ *  -> entra no merge e não adiciona draw call por detalhe. */
+function addCarRealismDetails(
+  g: THREE.Group,
+  o: {
+    halfW: number; frontZ: number; rearZ: number; doorZ: number;
+    doorTopY: number; sillY: number; dashY: number; dashZ: number;
+    seatXs: number[]; seatY: number; seatZ: number;
+    trim: THREE.Material; chrome: THREE.Material; head: THREE.Material;
+    tail: THREE.Material; dashGlow: THREE.Material; seatMat: THREE.Material;
+  },
+): void {
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number,
+    mat: THREE.Material, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m;
+  };
+  for (const sx of [-1, 1]) {
+    const x = sx * (o.halfW + 0.012);
+    // costura da porta (frente/trás/baixo) + maçaneta + friso + saia
+    box(0.018, o.doorTopY - o.sillY, 0.022, x, (o.doorTopY + o.sillY) / 2, o.doorZ + 0.52, o.trim);
+    box(0.018, o.doorTopY - o.sillY, 0.022, x, (o.doorTopY + o.sillY) / 2, o.doorZ - 0.52, o.trim);
+    box(0.018, 0.022, 1.06, x, o.sillY + 0.04, o.doorZ, o.trim);
+    box(0.03, 0.045, 0.2, x, o.doorTopY - 0.14, o.doorZ - 0.34, o.chrome);
+    box(0.02, 0.05, Math.abs(o.frontZ - o.rearZ) * 0.62, x, o.sillY + 0.22,
+      (o.frontZ + o.rearZ) / 2, o.chrome);
+    box(0.06, 0.14, Math.abs(o.frontZ - o.rearZ) * 0.52, sx * (o.halfW - 0.02),
+      o.sillY - 0.02, (o.frontZ + o.rearZ) / 2, o.trim);
+    // DRL + seta + refletor traseiro + escape
+    box(0.34, 0.035, 0.03, sx * o.halfW * 0.62, o.dashY - 0.18, o.frontZ + 0.02, o.head);
+    box(0.16, 0.03, 0.03, sx * o.halfW * 0.88, o.dashY - 0.24, o.frontZ + 0.01, o.dashGlow);
+    box(0.3, 0.04, 0.03, sx * o.halfW * 0.6, o.dashY - 0.2, o.rearZ - 0.02, o.tail);
+    const exh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.16, 10), o.chrome);
+    exh.rotation.x = Math.PI / 2;
+    exh.position.set(sx * o.halfW * 0.55, o.sillY - 0.04, o.rearZ - 0.05);
+    g.add(exh);
+    // forro de porta + apoio de braço
+    box(0.04, 0.34, 0.95, sx * (o.halfW - 0.1), o.doorTopY - 0.2, o.doorZ, o.seatMat);
+    box(0.09, 0.05, 0.5, sx * (o.halfW - 0.14), o.doorTopY - 0.34, o.doorZ, o.trim);
+  }
+  // grade com filetes + placa dianteira/traseira
+  for (let i = 0; i < 3; i++) {
+    box(o.halfW * 1.1, 0.028, 0.025, 0, o.sillY + 0.3 + i * 0.09, o.frontZ + 0.03, o.chrome);
+  }
+  box(0.44, 0.13, 0.02, 0, o.sillY + 0.12, o.frontZ + 0.04, o.chrome);
+  box(0.44, 0.13, 0.02, 0, o.sillY + 0.16, o.rearZ - 0.04, o.chrome);
+  // painel: topo, tela, vents, console central, câmbio
+  box(o.halfW * 1.72, 0.09, 0.42, 0, o.dashY, o.dashZ, o.trim);
+  box(0.42, 0.24, 0.035, 0.12, o.dashY + 0.16, o.dashZ - 0.08, o.dashGlow, -0.18);
+  for (const vx of [-0.62, -0.34, 0.42, 0.68]) {
+    box(0.16, 0.045, 0.03, vx * o.halfW, o.dashY + 0.02, o.dashZ - 0.2, o.chrome);
+  }
+  box(0.3, 0.22, 0.85, 0, o.seatY + 0.08, o.seatZ + 0.28, o.trim);
+  const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.2, 8), o.chrome);
+  lever.position.set(0, o.seatY + 0.28, o.seatZ + 0.42); lever.rotation.x = -0.25; g.add(lever);
+  // costura dos bancos (listras no encosto)
+  for (const sx of o.seatXs) {
+    for (let i = 0; i < 3; i++) {
+      box(0.3, 0.025, 0.02, sx, o.seatY + 0.22 + i * 0.15, o.seatZ - 0.145, o.chrome, -0.16);
+    }
+  }
+}
+
 /**
  * Adds an individually shatterable vehicle glass pane + hidden jagged broken-corner shard frame.
  * Kept separate from static mesh merging so individual windows break when shot!
@@ -265,12 +332,13 @@ export function buildVehicles(
   const caliperMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.45 });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x183c52,
-    roughness: 0.07,
+    roughness: 0.05,
     metalness: 0.16,
     clearcoat: 1.0,
     clearcoatRoughness: 0.06,
     transparent: true,
-    opacity: 0.46,
+    opacity: 0.4,
+    envMapIntensity: 1.4,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -362,7 +430,7 @@ export function buildVehicles(
   discGeo.rotateZ(Math.PI / 2);
   const hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.3, 10);
   hubGeo.rotateZ(Math.PI / 2);
-  const spokeGeo = new THREE.BoxGeometry(0.29, 0.36, 0.045);
+  const spokeGeo = new THREE.BoxGeometry(0.29, 0.38, 0.055);
 
   const addWheel: WheelFn = (parent, x, y, z, scale = 1) => {
     const w = new THREE.Group();
@@ -375,12 +443,12 @@ export function buildVehicles(
     caliper.position.set(x < 0 ? -0.04 : 0.04, 0.11, -0.09);
     const hub = new THREE.Mesh(hubGeo, hubMat);
     w.add(sidewall, tread, rim, disc, caliper, hub);
-    for (let s = 0; s < 3; s++) {
+    for (let s = 0; s < 5; s++) {
       const sp = new THREE.Mesh(spokeGeo, rimMat);
-      sp.rotation.x = (s / 3) * Math.PI;
+      sp.rotation.x = (s / 5) * Math.PI;
       w.add(sp);
     }
-    mergeStaticGroupMeshes(w); // roda inteira em poucos draw calls (gira como grupo)
+    mergeStaticGroupMeshes(w, undefined, 0, { keepUv: true }); // roda inteira em poucos draw calls (gira como grupo)
     w.scale.setScalar(scale);
     w.position.set(x, y, z);
     parent.add(w);
@@ -395,6 +463,7 @@ export function buildVehicles(
     car.rotation.order = 'YXZ';
 
     const wreckPivot = new THREE.Group();
+    if (v.kind === 'jeep') wreckPivot.scale.setScalar(1.16); // v59 exército grandão
     car.add(wreckPivot);
 
     const staticGroup = new THREE.Group();
@@ -409,10 +478,11 @@ export function buildVehicles(
         color: v.color,
         bumpMap: textures.vehiclePaintBump,
         bumpScale: 0.012,
-        roughness: isGlossy ? 0.2 : 0.46,
-        metalness: isGlossy ? 0.5 : 0.28,
-        clearcoat: isGlossy ? 0.95 : 0.35,
-        clearcoatRoughness: isGlossy ? 0.12 : 0.28,
+        roughness: isGlossy ? 0.15 : 0.32,
+        metalness: isGlossy ? 0.68 : 0.45,
+        clearcoat: 1,
+        clearcoatRoughness: isGlossy ? 0.07 : 0.16,
+        envMapIntensity: 1.35, // v60: pintura metálica metalizada
       });
       bodyMatCache.set(matKey, bodyMat);
     }
@@ -613,6 +683,8 @@ export function buildVehicles(
     mergeStaticGroupMeshes(
       staticGroup,
       (obj) => Boolean(obj.userData?.isShatterableGlass || obj.userData?.isShardGroup),
+      0,
+      { keepUv: true }, // v61: queimado troca p/ material com map+bump
     );
 
     // Tag all meshes in the vehicle with userData.vehicleId so weapon raycasts hit vehicles
@@ -811,8 +883,8 @@ function buildRoundedSportsCar(
   staticGroup.add(lowerBody);
 
   // Twin visible racing bucket seats, steering wheel & glowing gauge cluster
-  addBucketSeat(staticGroup, -0.4, 0.44, -0.1, seatMat, true, trim, dashGlowMat);
-  addBucketSeat(staticGroup, 0.4, 0.44, -0.1, seatMat, false);
+  addBucketSeat(staticGroup, -0.36, 0.38, -0.16, seatMat, true, trim, dashGlowMat);
+  addBucketSeat(staticGroup, 0.36, 0.38, -0.16, seatMat, false);
 
   // Front aerodynamic intake grille + splitter
   const grille = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.22, 0.08), trim);
@@ -822,10 +894,10 @@ function buildRoundedSportsCar(
   // Sleek greenhouse roof panel + A/B/C pillars
   const cabinRoof = createRoundedProfileMesh(
     [
-      [-0.96, 1.4],
-      [0.44, 1.4],
-      [0.24, 1.54],
-      [-0.64, 1.54],
+      [-0.98, 1.5],
+      [0.46, 1.5],
+      [0.26, 1.64],
+      [-0.66, 1.64],
     ],
     1.54,
     body,
@@ -837,19 +909,19 @@ function buildRoundedSportsCar(
 
   for (const sx of [-0.72, 0.72]) {
     const aPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.72, 6), trim);
-    aPillar.position.set(sx, 1.17, 0.68);
+    aPillar.position.set(sx, 1.24, 0.68);
     aPillar.rotation.x = -0.82;
     const cPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.76, 6), trim);
-    cPillar.position.set(sx, 1.17, -1.04);
+    cPillar.position.set(sx, 1.24, -1.04);
     cPillar.rotation.x = 0.88;
     staticGroup.add(aPillar, cPillar);
   }
 
   // Individually shatterable front windshield, rear window & side door glass
   addShatterableVehicleGlass(staticGroup, glassPanes, {
-    geometry: new THREE.BoxGeometry(1.42, 0.66, 0.04),
+    geometry: new THREE.BoxGeometry(1.46, 0.72, 0.04),
     x: 0,
-    y: 1.18,
+    y: 1.25,
     z: 0.68,
     rx: -0.82,
     width: 1.42,
@@ -858,9 +930,9 @@ function buildRoundedSportsCar(
     brokenGlassMat: brokenGlass,
   });
   addShatterableVehicleGlass(staticGroup, glassPanes, {
-    geometry: new THREE.BoxGeometry(1.38, 0.7, 0.04),
+    geometry: new THREE.BoxGeometry(1.42, 0.76, 0.04),
     x: 0,
-    y: 1.18,
+    y: 1.25,
     z: -1.04,
     rx: 0.88,
     width: 1.38,
@@ -868,11 +940,11 @@ function buildRoundedSportsCar(
     glassMat: glass,
     brokenGlassMat: brokenGlass,
   });
-  for (const sx of [-0.74, 0.74]) {
+  for (const sx of [-0.78, 0.78]) {
     addShatterableVehicleGlass(staticGroup, glassPanes, {
-      geometry: new THREE.BoxGeometry(1.16, 0.44, 0.04),
+      geometry: new THREE.BoxGeometry(1.2, 0.52, 0.04),
       x: sx,
-      y: 1.18,
+      y: 1.25,
       z: -0.18,
       ry: Math.PI / 2,
       width: 1.16,
@@ -932,9 +1004,14 @@ function buildRoundedSportsCar(
     addWheel(dynamicRoot, 0.96, 0.38, -1.32, 0.94),
   );
 
+  addCarRealismDetails(staticGroup, {
+    halfW: 1.0, frontZ: 2.24, rearZ: -2.22, doorZ: -0.1, doorTopY: 0.98,
+    sillY: 0.36, dashY: 0.92, dashZ: 0.52, seatXs: [-0.36, 0.36],
+    seatY: 0.38, seatZ: -0.16, trim, chrome, head, tail, dashGlow: dashGlowMat, seatMat,
+  });
   return [
-    { x: -0.4, y: 0.42, z: -0.05 },
-    { x: 0.4, y: 0.42, z: -0.05 },
+    { x: -0.36, y: 0.38, z: -0.16 },
+    { x: 0.36, y: 0.38, z: -0.16 },
   ];
 }
 
@@ -976,8 +1053,8 @@ function buildRoundedPickup(
   );
   staticGroup.add(hull);
 
-  addBucketSeat(staticGroup, -0.44, 0.74, 0.25, seatMat, true, trim, dashGlowMat);
-  addBucketSeat(staticGroup, 0.44, 0.74, 0.25, seatMat, false);
+  addBucketSeat(staticGroup, -0.44, 0.72, 0.25, seatMat, true, trim, dashGlowMat);
+  addBucketSeat(staticGroup, 0.44, 0.72, 0.25, seatMat, false);
 
   // Slatted front chrome/dark grille
   const grille = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.34, 0.08), trim);
@@ -1044,14 +1121,12 @@ function buildRoundedPickup(
     });
   }
 
-  const bedTop = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.14, 1.62), trim);
-  bedTop.position.set(0, 1.18, -1.42);
-  staticGroup.add(bedTop);
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.92), crateMat);
-  crate.position.set(-0.2, 1.54, -1.46);
-  crate.rotation.y = 0.24;
-  crate.castShadow = true;
-  staticGroup.add(crate);
+  // v59 pickup estilo Saveiro: caçamba aberta com 2 assentos atrás
+  const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.12, 1.62), trim);
+  bedFloor.position.set(0, 0.8, -1.42);
+  staticGroup.add(bedFloor);
+  addBucketSeat(staticGroup, -0.45, 0.92, -1.55, seatMat, false);
+  addBucketSeat(staticGroup, 0.45, 0.92, -1.55, seatMat, false);
 
   const barArch = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 8, 16, Math.PI), chrome);
   barArch.position.set(0, 1.18, -0.62);
@@ -1090,9 +1165,14 @@ function buildRoundedPickup(
     addWheel(dynamicRoot, 1.02, 0.43, -1.46, 1.06),
   );
 
+  addCarRealismDetails(staticGroup, {
+    halfW: 1.02, frontZ: 2.36, rearZ: -2.34, doorZ: 0.25, doorTopY: 1.18,
+    sillY: 0.48, dashY: 1.14, dashZ: 0.86, seatXs: [-0.44, 0.44],
+    seatY: 0.72, seatZ: 0.25, trim, chrome, head, tail, dashGlow: dashGlowMat, seatMat,
+  });
   return [
-    { x: -0.44, y: 0.76, z: 0.25 },
-    { x: 0.44, y: 0.76, z: 0.25 },
+    { x: -0.44, y: 0.72, z: 0.25 },
+    { x: 0.44, y: 0.72, z: 0.25 },
   ];
 }
 
@@ -1173,6 +1253,23 @@ function buildRoundedJeep(
     brokenGlassMat: brokenGlass,
   });
 
+  // v59: banco traseiro do exército (4 lugares) + vidro lateral/
+  // traseiro quebrável (todos os carros com vidro)
+  addBucketSeat(staticGroup, -0.44, 0.78, -1.4, seatMat, false);
+  addBucketSeat(staticGroup, 0.44, 0.78, -1.4, seatMat, false);
+  for (const sx of [-0.9, 0.9]) {
+    addShatterableVehicleGlass(staticGroup, glassPanes, {
+      geometry: new THREE.BoxGeometry(0.05, 0.52, 1.9),
+      x: sx, y: 1.58, z: -0.72, width: 1.9, height: 0.52,
+      glassMat: glass, brokenGlassMat: brokenGlass,
+    });
+  }
+  addShatterableVehicleGlass(staticGroup, glassPanes, {
+    geometry: new THREE.BoxGeometry(1.56, 0.52, 0.05),
+    x: 0, y: 1.58, z: -1.7, width: 1.56, height: 0.52,
+    glassMat: glass, brokenGlassMat: brokenGlass,
+  });
+
   const canopy = createRoundedProfileMesh(
     [
       [-1.85, 1.88],
@@ -1233,6 +1330,11 @@ function buildRoundedJeep(
     addWheel(dynamicRoot, 1.02, 0.44, -1.3, 1.1),
   );
 
+  addCarRealismDetails(staticGroup, {
+    halfW: 0.99, frontZ: 2.06, rearZ: -2.02, doorZ: -0.25, doorTopY: 1.18,
+    sillY: 0.5, dashY: 1.18, dashZ: 0.34, seatXs: [-0.44, 0.44],
+    seatY: 0.78, seatZ: -0.25, trim, chrome, head, tail, dashGlow: dashGlowMat, seatMat,
+  });
   return [
     { x: -0.44, y: 0.78, z: -0.25 },
     { x: 0.44, y: 0.78, z: -0.25 },
@@ -1277,9 +1379,9 @@ function buildRoundedTukTuk(
   );
   staticGroup.add(hull);
 
-  addBucketSeat(staticGroup, 0, 0.68, 0.16, seatMat, true, trim, dashGlowMat);
+  addBucketSeat(staticGroup, 0, 0.66, 0.16, seatMat, true, trim, dashGlowMat);
   const bench = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.46), seatMat);
-  bench.position.set(0, 0.74, -0.68);
+  bench.position.set(0, 0.72, -0.68);
   const benchBack = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.48, 0.12), seatMat);
   benchBack.position.set(0, 0.98, -0.92);
   staticGroup.add(bench, benchBack);
@@ -1311,6 +1413,19 @@ function buildRoundedTukTuk(
     brokenGlassMat: brokenGlass,
   });
 
+  // v59: vidro lateral/traseiro do tuktuk
+  for (const sx of [-0.74, 0.74]) {
+    addShatterableVehicleGlass(staticGroup, glassPanes, {
+      geometry: new THREE.BoxGeometry(0.04, 0.5, 1.5),
+      x: sx, y: 1.48, z: -0.35, width: 1.5, height: 0.5,
+      glassMat: glass, brokenGlassMat: brokenGlass,
+    });
+  }
+  addShatterableVehicleGlass(staticGroup, glassPanes, {
+    geometry: new THREE.BoxGeometry(1.3, 0.5, 0.04),
+    x: 0, y: 1.48, z: -1.14, width: 1.3, height: 0.5,
+    glassMat: glass, brokenGlassMat: brokenGlass,
+  });
   for (const sx of [-0.66, 0.66]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.88, 8), chrome);
     post.position.set(sx, 1.38, -1.16);
@@ -1334,9 +1449,14 @@ function buildRoundedTukTuk(
     addWheel(dynamicRoot, 0.76, 0.34, -0.92, 0.84),
   );
 
+  addCarRealismDetails(staticGroup, {
+    halfW: 0.74, frontZ: 1.4, rearZ: -1.36, doorZ: -0.3, doorTopY: 1.04,
+    sillY: 0.4, dashY: 1.06, dashZ: 0.66, seatXs: [0],
+    seatY: 0.66, seatZ: 0.16, trim, chrome, head, tail, dashGlow: dashGlowMat, seatMat,
+  });
   return [
-    { x: 0, y: 0.68, z: 0.16 },
-    { x: 0.18, y: 0.74, z: -0.68 },
+    { x: 0, y: 0.66, z: 0.16 },
+    { x: 0.18, y: 0.72, z: -0.68 },
   ];
 }
 
@@ -1365,8 +1485,8 @@ function buildRoundedCargoTruck(
   frame.castShadow = true;
   staticGroup.add(frame);
 
-  addBucketSeat(staticGroup, -0.56, 1.38, 1.82, seatMat, true, trim, dashGlowMat);
-  addBucketSeat(staticGroup, 0.56, 1.38, 1.82, seatMat, false);
+  addBucketSeat(staticGroup, -0.56, 1.36, 1.82, seatMat, true, trim, dashGlowMat);
+  addBucketSeat(staticGroup, 0.56, 1.36, 1.82, seatMat, false);
 
   const cabLower = createRoundedProfileMesh(
     [
@@ -1434,6 +1554,11 @@ function buildRoundedCargoTruck(
     });
   }
 
+  addShatterableVehicleGlass(staticGroup, glassPanes, {
+    geometry: new THREE.BoxGeometry(1.9, 0.56, 0.04),
+    x: 0, y: 2.03, z: 1.12, width: 1.9, height: 0.56,
+    glassMat: glass, brokenGlassMat: brokenGlass,
+  });
   const bed = createRoundedProfileMesh(
     [
       [-3.05, 0.92],
@@ -1499,9 +1624,14 @@ function buildRoundedCargoTruck(
     addWheel(dynamicRoot, 1.24, 0.52, -2.18, 1.3),
   );
 
+  addCarRealismDetails(staticGroup, {
+    halfW: 1.19, frontZ: 3.02, rearZ: -3.1, doorZ: 1.95, doorTopY: 1.74,
+    sillY: 0.92, dashY: 1.72, dashZ: 2.5, seatXs: [-0.56, 0.56],
+    seatY: 1.36, seatZ: 1.82, trim, chrome, head, tail, dashGlow: dashGlowMat, seatMat,
+  });
   return [
-    { x: -0.56, y: 1.4, z: 1.82 },
-    { x: 0.56, y: 1.4, z: 1.82 },
+    { x: -0.56, y: 1.36, z: 1.82 },
+    { x: 0.56, y: 1.36, z: 1.82 },
   ];
 }
 
