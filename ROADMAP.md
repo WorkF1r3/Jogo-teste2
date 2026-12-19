@@ -6,6 +6,91 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v62 (voo suave, sem piscar)
+- Câmera de veículo com feed-forward: sem encaixe por atraso em voo
+  (era o helicóptero andando/travando); rotor só envia nível ao mudar.
+- stepHelicopter/stepFighterJet em subpassos ≤1/90 s (dt variável
+  30/60/120/jitter com deriva pequena em teste) e colisão deslizante:
+  raspar em estrutura mantém velocidade tangencial, dano só pela
+  componente contra o obstáculo.
+- Pavimento da base sem sobreposição coplanar: pátio não invade mais
+  a taxiway (divisa de duas cores piscando), ligações só pista→taxiway,
+  faixa amarela na divisa, heliponto/piso do hangar com degrau.
+- Varredura de sobreposição do mapa inteiro: crista da barragem sem
+  parede/asfalto coplanares, laje/concreto com polygonOffset; parque
+  congelado fora da varredura de correções.
+- APK v62, versionCode 67, mesmo package/assinatura, instala por cima;
+  GitHub Jogo-teste2 + zip completo atualizados. Não testado no
+  Ace 2 Pro nem entre dois celulares reais.
+
+## Feito na v61 (performance, vegetação)
+- Vegetação partida em células de 150 m (158 InstancedMesh): frustum
+  culling e shadow culling reais; mesmas 8.039 instâncias/404 mil tris
+  no total, média no frustum −57% (Ultra) e −76% (Mínimo), sombra
+  Alto −85%/Ultra −72% (medido headless, não é FPS de aparelho).
+- Densidade por degrau em todas as categorias, piso 0,5 p/
+  árvore/palmeira/pedra e 0,75 poste, colisor acompanha a instância.
+- meshOptimizer só emite color/uv quando o material lê (keepUv nos
+  veículos p/ o material queimado): geometria do mapa −38 MB.
+- AutoQualityController: sobe de volta com folga de frame time
+  sustentada + cooldown; FramePacer por deadline (90@120Hz≈90);
+  meta efetiva única (saver/tela); fraco nasce 30 FPS; LOD de bot
+  pelo degrau; pool de tracers.
+- APK v61, versionCode 66, mesmo package/assinatura, sem GitHub,
+  parque congelado. Não testado no Ace 2 Pro.
+
+## Feito na v60 (carros realistas, cabeça dentro)
+- Encaixe sentado medido na bbox real dos modelos (topo 1,84 m):
+  originDrop/lean por modelo, esportivo assento 0,38 + reclinação
+  0,30 + teto 1,52 (folga 0,10 m), cotovelos dentro do vidro,
+  mãos do motorista no volante, passageiro/bots/online idem.
+- Detalhes realistas originais fundidos (porta, grade, DRL, placa,
+  escape, painel/console, bancos, roda 5 raios, vidro/pintura).
+- APK v60, versionCode 65, mesmo package/assinatura, sem GitHub,
+  parque congelado. Não testado no Ace 2 Pro.
+
+## Feito na v59 (barragem baixo, carro, postura, nado, assentos)
+- Parte de baixo da barragem sólida; porto desenterrado; pilares sólidos.
+- Veículo OBB varrido; assento do motorista; câmera sem cortar.
+- Crouch/prone colisão/transição; nado suave; z-fighting corrigido.
+- Vidro em todos; exército 4, esportivo/moto 2, Saveiro 2+caçamba;
+  bots aliados e passageiro online sentam nos lugares.
+- vc64, instala por cima; sem GitHub; parque congelado.
+- Próximo ciclo: performance (vegetação por célula, geometria, qualidade automática).
+
+## Feito na v58 (plataforma, veículos e tirolesas)
+- Cruzamento barragem×Ponte Oceânica aberto nos dois sentidos (sem ferro);
+  crista -> plataforma -> heliponto -> helicóptero alcançável.
+- Objetos da região sólidos; velocidade por modelo; atropelamento com voo.
+- Lançador gira/inclina acompanhando a mira; 5 tirolesas longe, fora da rua.
+- vc63, instala por cima; sem GitHub; parque congelado.
+
+## Feito na v57 (curvas, pontes e janelas)
+- Quina grau-2 com fillet bissetriz (sem 90° seco); Porto sem grampo.
+- Cruzamento enxuto sem blob; zebra com folga dos dois lados.
+- Cabeceiras Renan/barragem/Oceânica niveladas com rampa visual+apoio;
+  varredura de apoio nos dois sentidos de todas as pontes.
+- Janela de casa/apartamento com vão no colisor, sem vidro falso;
+  varanda/chaminé/jardim com colisor.
+- Otimização: scratch no campo de pista, asfalto com menos vértices.
+- vc62, instala por cima; sem GitHub; parque congelado.
+
+## Feito na v56 (rua fora das casas)
+- Invariante rua×estrutura medido: asfalto não entra em casa/prédio.
+- Curva estável sem barriga por índice; asfalto até o portão do parque.
+- Escada/cornija/telhado: apoio = visual.
+- vc61, instala por cima; sem GitHub neste ciclo.
+
+## Feito na v55 (volta ao antigo: estradas/casas bug por bug)
+- Jogo novo/Unity de teste ignorado a pedido do Erick; sem GitHub nesta versão.
+- Estradas spline curvas, asfalto contínuo sem rotatória, canto sem buraco,
+  aterro na borda da lagoa, mapa/rota/postes na mesma curva.
+- Casas com piso térreo rente ao chão (só cor, sem degrau), lotes planos,
+  escada normal; parque congelado.
+- Vila Duas Serras original: rua cheia de casas entre duas montanhas.
+- Gráfico: luz/IBL/sombra/material melhores, sem prometer GTA6.
+- vc60, instala por cima preservando tudo.
+
 ## Feito na v54 (mapa remontado organizado + barragem)
 - Regiões: Serra Norte montanhosa, planalto alto, planície plana/reta,
   costa baixa (porto/praia), base aérea e parque planos, Cidadezinha
