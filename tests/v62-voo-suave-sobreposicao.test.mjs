@@ -41,8 +41,8 @@ const jitter = (seconds) => {
 
 test('v62 identidade vc67 instala por cima, landscape', () => {
   const m = read('android/AndroidManifest.xml');
-  assert.match(m, /android:versionCode="67"/);
-  assert.match(m, /62\.0-voo-suave-sobreposicao/);
+  assert.match(m, /android:versionCode="68"/);
+  assert.match(m, /63\.0-personagem-movimento-combate/);
   assert.match(m, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(m, /sensorLandscape/);
 });

@@ -70,7 +70,8 @@ import {
   type JumpPlane, type ParachuteRig, type PlaneCabin, type PlaneLook,
 } from './flight.ts';
 import {
-  angleDelta, damp, groundMoveSpeed, isSprinting, landingAbsorb, normalizeMoveInput,
+  angleDelta, cameraBobOffset, damp, drawWeights, gaitFrequency, groundMoveSpeed, isSprinting,
+  landingAbsorb, normalizeMoveInput, recoilKick, reloadWeights,
   stepPlanarVelocity, stepStanceBlend, turnToward, type PoseOptions, type StanceBlend,
 } from './movement.ts';
 
@@ -245,6 +246,7 @@ export interface Bot {
   weaponMesh: THREE.Group;
   figure?: HumanFigure; // v24: modelo humano novo (sem quadrado)
   animSpeed?: number; animTurnRate?: number; stanceBlend?: StanceBlend;
+  kickAt?: number; kickStrength?: number; // v63 tranco do tiro no corpo
   velX?: number; velZ?: number; landImpact?: number; netStance?: Stance; knockUntil?: number;
   seatVehicle?: VehicleState | null; seatIndex?: number; // v59 passageiro bot
   gender?: Gender; outfitId?: string; backpackId?: string; helmetLevel?: number; vestLevel?: number;
@@ -335,6 +337,7 @@ export interface HumanState {
   reloadLeft: number;
   drawLeft?: number;
   bloom?: number;
+  recoil?: number; recoilYaw?: number; kickAt?: number;
   healLeft: number;
   grenadeCd: number;
   wallCd: number;
@@ -546,7 +549,13 @@ export class Match {
   private reloadLeft = 0;
   private healLeft = 0;
   private scoped = false;
+  private adsBlend = 0; // v63: ADS sobe em ~160ms, não salta
   private recoil = 0;
+  private recoilYaw = 0;
+  private recoilRoll = 0;
+  private kickAt = -10;
+  private kickStrength = 0;
+  private fireBufferUntil = -1; // toque semi durante o cooldown não some
   private bloom = 0;
   // v42: cache do freio da assistência (recalcular alvo+paredes a cada
   // pointermove a 120Hz travava o dedo; 30Hz basta pro freio)
@@ -558,6 +567,9 @@ export class Match {
   private headIntentUntil = -1;
   private lastDragUpAt = -10;
   private drawLeft = 0;
+  private drawTotal = 0.2;
+  private guestFireCd = 0;
+  private weaponSway = 0;
   private sprintingNow = false;
   private facing = 0;
   private landedAt = -1;
@@ -574,6 +586,23 @@ export class Match {
   private tracerPool: THREE.Mesh[] = [];
   private tracerGeo: THREE.CylinderGeometry | null = null;
   private tracerDir = new THREE.Vector3();
+  // v63 FX de tiro em pools (1 draw call p/ partículas, 1 p/ cápsulas)
+  private fxPoints: THREE.Points | null = null;
+  private fxPos: Float32Array | null = null;
+  private fxCol: Float32Array | null = null;
+  private fxVel: Float32Array | null = null;
+  private fxLife: Float32Array | null = null;
+  private fxMaxLife: Float32Array | null = null;
+  private fxCursor = 0;
+  private shellMesh: THREE.InstancedMesh | null = null;
+  private shellState: Array<{ pos: THREE.Vector3; vel: THREE.Vector3; rot: number; spin: number; life: number }> = [];
+  private shellCursor = 0;
+  private shellDummy = new THREE.Object3D();
+  private muzzleLight: THREE.PointLight | null = null;
+  private muzzleLightLife = 0;
+  private activeFlashes: Array<{ group: THREE.Group; life: number; max: number; seed: number }> = [];
+  private fxScratch = new THREE.Vector3();
+  private fxScratchB = new THREE.Vector3();
   private recentShots: Array<{ x: number; z: number; t: number; enemy?: boolean }> = [];
   // Parte 3: veículos / tirolesa / lançador / granada / parede
   vehicles: VehicleState[] = [];
@@ -907,6 +936,13 @@ export class Match {
       seatedLean: opts.seatedLean,
       seatedDriver: opts.seatedDriver,
       strafe: opts.strafe,
+      velocityStrafe: opts.velocityStrafe ?? opts.strafe,
+      velocityForward: opts.velocityForward ?? 1,
+      ads: opts.ads,
+      firing: opts.firing,
+      draw: opts.draw ?? (bot.human && (bot.human.drawLeft ?? 0) > 0
+        ? 1 - (bot.human.drawLeft ?? 0) / Math.max(0.08, bot.weapon?.drawTime ?? 0.2) : -1),
+      kick: opts.kick ?? recoilKick(this.time - (bot.kickAt ?? -10), bot.kickStrength ?? 0.8),
       recoil: opts.recoil,
       weaponReach: bot.weapon ? WEAPON_MODEL_SPECS[bot.weapon.id].foregrip.z - WEAPON_MODEL_SPECS[bot.weapon.id].grip.z : 0.28,
     });
@@ -940,13 +976,20 @@ export class Match {
     const slot = this.slots[this.activeSlot];
     const spec = slot ? WEAPON_MODEL_SPECS[slot.id] : null;
     const grip = spec?.grip ?? { x: 0, y: 0, z: 0 };
-    const reloadK = this.reloadLeft > 0 && slot
-      ? Math.sin(Math.min(1, 1 - this.reloadLeft / Math.max(0.1, WEAPONS[slot.id].reloadTime)) * Math.PI)
-      : 0;
+    const reloadP = this.reloadLeft > 0 && slot
+      ? 1 - this.reloadLeft / Math.max(0.1, WEAPONS[slot.id].reloadTime) : -1;
+    const rw = reloadP >= 0 ? reloadWeights(reloadP) : null;
+    const dw = this.drawLeft > 0
+      ? drawWeights(1 - this.drawLeft / Math.max(0.08, this.drawTotal)) : null;
+    const kick = recoilKick(this.time - this.kickAt, this.kickStrength);
+    this.weaponSway = damp(this.weaponSway, Math.max(-1, Math.min(1, turnRate * 0.22)), 8, 1 / 60);
     this.playerWeapon.rotation.set(
-      this.pitch - this.recoil * 2.2 + reloadK * 0.38 - this.stanceBlend.prone * 0.06,
-      -turnRate * 0.01,
-      turnRate * 0.008 + reloadK * 0.16,
+      this.pitch - this.recoil * 1.35 - kick * 0.085
+        + (rw ? rw.tilt * 0.34 : 0) + (dw ? dw.tilt * 0.5 : 0)
+        - this.stanceBlend.prone * 0.06,
+      -this.weaponSway * 0.055 + this.recoilYaw * 1.4,
+      this.weaponSway * 0.035 + (rw ? rw.tilt * 0.24 : 0)
+        + (dw ? dw.tilt * 0.42 : 0) + this.recoilRoll * kick,
     );
     const hand = this.host.hero.handAnchor('R');
     if (hand) {
@@ -958,6 +1001,12 @@ export class Match {
       const off = new THREE.Vector3(grip.x, grip.y, grip.z)
         .applyEuler(this.playerWeapon.rotation);
       this.playerWeapon.position.copy(localHand).sub(off);
+      // arma recua p/ o ombro no tiro, desce no saque/recarga e
+      // atrasa de leve na virada (sway) sem sair da mão direita
+      this.playerWeapon.position.z -= kick * 0.04 + (dw ? (1 - dw.raise) * 0.1 : 0);
+      this.playerWeapon.position.y -= (dw ? (1 - dw.raise) * 0.16 : 0)
+        + (rw ? rw.tilt * 0.05 : 0);
+      this.playerWeapon.position.x -= this.weaponSway * 0.018;
     } else {
       this.playerWeapon.position.set(-0.2 - grip.x, 1.34 - grip.y, 0.34 - grip.z);
     }
@@ -2214,7 +2263,9 @@ export class Match {
       return;
     }
     const zoom = scopeZoom(this.slots[this.activeSlot]?.attachments ?? []);
-    let sens = lookSensitivityForMode(s, sensitivityModeFor(this.scoped, zoom));
+    const sensFree = lookSensitivityForMode(s, sensitivityModeFor(false, zoom));
+    const sensAds = lookSensitivityForMode(s, sensitivityModeFor(true, zoom));
+    let sens = sensFree + (sensAds - sensFree) * this.adsBlend;
     // v42: assistência SEM puxão por evento. Antes cada pointermove
     // puxava a mira pro alvo (a 120Hz virava grude/tremedeira e
     // dependia da taxa da tela). Agora só um freio leve enquanto
@@ -2355,12 +2406,8 @@ export class Match {
       const was = this.firing;
       this.firing = v && !this.playerDowned && this.hp > 0 && !this.paused;
       if (this.firing && !was) {
-        const slot = this.slots[this.activeSlot];
-        if (slot && this.drawLeft <= 0) {
-          this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${slot.id}:sil` : slot.id);
-          this.recoil = recoilAfterShot(this.recoil, WEAPONS[slot.id], recoilMult(slot.attachments ?? []));
-          this.bloom = bloomAfterShot(this.bloom, WEAPONS[slot.id]);
-        }
+        this.guestFireCd = Math.min(this.guestFireCd, 0);
+        this.predictedGuestShot(true);
       }
       return;
     }
@@ -2369,7 +2416,10 @@ export class Match {
     if (this.phase !== 'ground' || this.paused || (this.driving && this.driving.def.kind !== 'fighter') || this.ziplineRide) { this.firing = false; return; }
     const was = this.firing;
     this.firing = v;
-    if (v && !was && !this.driving) this.tryFire(true);
+    if (v && !was && !this.driving) {
+      if (this.fireCd > 0) this.fireBufferUntil = this.time + 0.12;
+      else this.tryFire(true);
+    }
   }
 
   /** Soco/corpo a corpo (botão 👊 do HUD): funciona com ou sem arma. */
@@ -2427,6 +2477,7 @@ export class Match {
       this.scoped = false;
       this.reloadLeft = 0;
       this.drawLeft = draw;
+      this.drawTotal = draw;
       this.bloom = 0;
       this.refreshPlayerWeapon();
       this.host.sfx('click');
@@ -2437,6 +2488,7 @@ export class Match {
     this.scoped = false; // trocar de arma sai da luneta
     this.reloadLeft = 0; // cancela a recarga, mas o saque leva um instante
     this.drawLeft = draw;
+    this.drawTotal = draw;
     this.bloom = 0;
     this.refreshPlayerWeapon();
     this.host.sfx('click');
@@ -2597,7 +2649,7 @@ export class Match {
     const slot = this.slots[this.activeSlot];
     if (!slot) return 0;
     return shotSpread(WEAPONS[slot.id], {
-      scoped: this.scoped,
+      scoped: this.adsBlend > 0.55,
       scopeZoom: scopeZoom(slot.attachments ?? []),
       speedMps: Math.hypot(this.playerVel.x, this.playerVel.z),
       stance: this.stance,
@@ -2605,17 +2657,44 @@ export class Match {
       assistStuck,
       assist: this.host.getSettings().aimAssist,
       bloom: this.bloom,
-      attachmentSpreadMult: spreadMult(slot.attachments ?? [], this.scoped),
+      attachmentSpreadMult: spreadMult(slot.attachments ?? [], this.adsBlend > 0.55),
     });
   }
 
   private aimDirection(): THREE.Vector3 {
     const p = this.pitch - this.recoil; // recoil chuta a mira para cima
+    const y = this.yaw + this.recoilYaw; // e desvia de lado (padrão da arma)
     return new THREE.Vector3(
-      -Math.sin(this.yaw) * Math.cos(p),
+      -Math.sin(y) * Math.cos(p),
       -Math.sin(p),
-      -Math.cos(this.yaw) * Math.cos(p),
+      -Math.cos(y) * Math.cos(p),
     ).normalize();
+  }
+
+  /** Tiro predito do convidado: flash/tracer/som/recuo na hora. */
+  private predictedGuestShot(firstPress = false): void {
+    const slot = this.slots[this.activeSlot];
+    if (!slot || this.drawLeft > 0 || this.reloadLeft > 0 || this.phase !== 'ground') return;
+    const def = WEAPONS[slot.id];
+    if (!def.auto && !firstPress) return;
+    if (slot.ammo <= 0) return;
+    slot.ammo -= 1;
+    this.guestFireCd += def.fireInterval;
+    this.kickAt = this.time;
+    this.kickStrength = Math.max(0.45, Math.min(1.7, def.recoil / 0.011));
+    this.recoil = recoilAfterShot(this.recoil, def, recoilMult(slot.attachments ?? []));
+    this.recoilYaw = Math.max(-0.018, Math.min(0.018,
+      this.recoilYaw + (this.rng() - 0.5) * def.recoil * 0.6));
+    this.bloom = bloomAfterShot(this.bloom, def);
+    this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
+    this.flashWeapon(this.playerWeapon, this.kickStrength);
+    this.spawnShell(this.playerWeapon, this.facing);
+    const ray = this.aimRay();
+    const wallDist = this.wallHitDistance(ray.origin, ray.dir, def.range);
+    const endDist = Math.min(def.range, wallDist);
+    const end = ray.origin.clone().addScaledVector(ray.dir, endDist);
+    this.tracer(this.muzzleWorld(), end);
+    if (wallDist < def.range) this.spawnImpact(end, ray.dir, 'wall');
   }
   /** v36: tiro converge para o CENTRO da tela (antes saía paralelo ao
    *  ombro e errava a mira/crosshair, batendo na parede do lado). */
@@ -2764,24 +2843,30 @@ export class Match {
   private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffd34d): void {
     const len = from.distanceTo(to);
     if (len < 0.5) return;
-    if (!this.tracerGeo) this.tracerGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 5);
+    if (!this.tracerGeo) this.tracerGeo = new THREE.CylinderGeometry(0.016, 0.016, 1, 5);
     let mesh = this.tracerPool.pop();
     if (!mesh) {
       mesh = new THREE.Mesh(
         this.tracerGeo,
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 }),
+        new THREE.MeshBasicMaterial({
+          transparent: true, opacity: 0.9, depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
       );
     }
     const mat = mesh.material as THREE.MeshBasicMaterial;
     mat.color.setHex(color);
-    mat.opacity = 0.9;
+    mat.opacity = 0.85;
     mesh.position.copy(from).add(to).multiplyScalar(0.5);
-    mesh.scale.set(1, len, 1);
+    // núcleo fino: perto não vira tubo, longe continua visível
+    const thick = Math.max(0.55, Math.min(1.6, len / 55));
+    mesh.scale.set(thick, len, thick);
     mesh.quaternion.setFromUnitVectors(
       UP_Y, this.tracerDir.copy(to).sub(from).normalize());
     mesh.visible = true;
     if (!mesh.parent) this.root.add(mesh);
-    this.tracers.push({ mesh, life: 0.09 });
+    mesh.userData.maxLife = 0.055 + Math.min(0.06, len / 1400);
+    this.tracers.push({ mesh, life: mesh.userData.maxLife as number });
     if (this.netRole === 'host' && this.netTracerQueue.length < 16) {
       const r1 = (v: number): number => Math.round(v * 10) / 10;
       this.netTracerQueue.push({
@@ -2797,6 +2882,230 @@ export class Match {
     if (flash) flash.getWorldPosition(v);
     else v.copy(this.headPos());
     return v;
+  }
+
+  /** Boca real da arma de um bot/humano (flash cacheado no grupo). */
+  private botMuzzleWorld(bot: Bot): THREE.Vector3 {
+    const flash = bot.weaponMesh.getObjectByName('muzzle-flash');
+    if (flash) {
+      const v = new THREE.Vector3();
+      flash.getWorldPosition(v);
+      return v;
+    }
+    const h = this.botHitHeights(bot);
+    return bot.pos.clone().add(new THREE.Vector3(
+      Math.sin(bot.yaw) * 0.55, h.chest + 0.22, Math.cos(bot.yaw) * 0.55));
+  }
+
+  private ensureShotFx(): void {
+    if (this.fxPoints) return;
+    const N = 320;
+    this.fxPos = new Float32Array(N * 3);
+    this.fxCol = new Float32Array(N * 3);
+    this.fxVel = new Float32Array(N * 3);
+    this.fxLife = new Float32Array(N);
+    this.fxMaxLife = new Float32Array(N);
+    for (let i = 0; i < N; i++) this.fxPos[i * 3 + 1] = -999;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.fxPos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.fxCol, 3));
+    this.fxPoints = new THREE.Points(geo, new THREE.PointsMaterial({
+      size: 0.085, vertexColors: true, transparent: true, opacity: 0.95,
+      depthWrite: false, sizeAttenuation: true,
+    }));
+    this.fxPoints.frustumCulled = false;
+    this.root.add(this.fxPoints);
+    const shellGeo = new THREE.CylinderGeometry(0.008, 0.009, 0.032, 6);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xd8a928, roughness: 0.3, metalness: 0.9,
+    });
+    this.shellMesh = new THREE.InstancedMesh(shellGeo, shellMat, 48);
+    this.shellMesh.frustumCulled = false;
+    this.shellMesh.count = 48;
+    for (let i = 0; i < 48; i++) {
+      this.shellState.push({
+        pos: new THREE.Vector3(0, -999, 0), vel: new THREE.Vector3(),
+        rot: 0, spin: 0, life: 0,
+      });
+      this.shellDummy.position.set(0, -999, 0);
+      this.shellDummy.updateMatrix();
+      this.shellMesh.setMatrixAt(i, this.shellDummy.matrix);
+    }
+    this.root.add(this.shellMesh);
+    this.muzzleLight = new THREE.PointLight(0xffa63d, 0, 9, 1.8);
+    this.root.add(this.muzzleLight);
+  }
+
+  /**
+   * Impacto da bala: poeira no chão/parede, faísca em metal/veículo,
+   * puff no corpo, estilhaço no gel. Pool único, escala por qualidade.
+   */
+  private spawnImpact(
+    pos: THREE.Vector3, dir: THREE.Vector3,
+    kind: 'flesh' | 'ground' | 'wall' | 'metal' | 'ice',
+  ): void {
+    this.ensureShotFx();
+    if (!this.fxPos || !this.fxCol || !this.fxVel || !this.fxLife || !this.fxMaxLife) return;
+    const scale = this.host.particleScale?.() ?? 1;
+    if (scale <= 0.05) return;
+    const base = kind === 'flesh' ? 5 : kind === 'metal' ? 7 : 6;
+    const count = Math.max(2, Math.round(base * scale));
+    const palette: Record<typeof kind, [number, number, number]> = {
+      flesh: [0.62, 0.16, 0.12],
+      ground: [0.72, 0.62, 0.42],
+      wall: [0.78, 0.76, 0.7],
+      metal: [1, 0.72, 0.25],
+      ice: [0.65, 0.9, 1],
+    };
+    const [r, g, b] = palette[kind];
+    const speed = kind === 'metal' ? 4.6 : kind === 'flesh' ? 2.2 : 3.1;
+    for (let n = 0; n < count; n++) {
+      const i = this.fxCursor;
+      this.fxCursor = (this.fxCursor + 1) % 320;
+      const i3 = i * 3;
+      this.fxPos[i3] = pos.x; this.fxPos[i3 + 1] = pos.y; this.fxPos[i3 + 2] = pos.z;
+      const back = 0.35 + this.rng() * 0.8;
+      this.fxVel[i3] = -dir.x * speed * back + (this.rng() - 0.5) * 2.4;
+      this.fxVel[i3 + 1] = Math.abs(dir.y) * -1.2 + 1.1 + this.rng() * 2.2;
+      this.fxVel[i3 + 2] = -dir.z * speed * back + (this.rng() - 0.5) * 2.4;
+      const shade = 0.75 + this.rng() * 0.45;
+      this.fxCol[i3] = r * shade; this.fxCol[i3 + 1] = g * shade; this.fxCol[i3 + 2] = b * shade;
+      const life = kind === 'metal' ? 0.22 + this.rng() * 0.2 : 0.34 + this.rng() * 0.34;
+      this.fxLife[i] = life;
+      this.fxMaxLife[i] = life;
+    }
+  }
+
+  /** Cápsula ejetada da janela da arma, com gravidade e um quique. */
+  private spawnShell(weaponGroup: THREE.Group, yaw: number): void {
+    const scale = this.host.particleScale?.() ?? 1;
+    if (scale < 0.35) return; // celular fraco: sem cápsula
+    this.ensureShotFx();
+    if (!this.shellMesh) return;
+    const port = (weaponGroup.children[0]?.userData.ejectPort
+      ?? weaponGroup.userData.ejectPort) as { x: number; y: number; z: number } | undefined;
+    const local = this.fxScratch.set(port?.x ?? 0.045, port?.y ?? 0.045, port?.z ?? 0.05);
+    weaponGroup.updateWorldMatrix(true, false);
+    const world = weaponGroup.localToWorld(local.clone());
+    if (world.distanceTo(this.host.camera.position) > 55) return;
+    const i = this.shellCursor;
+    this.shellCursor = (this.shellCursor + 1) % 48;
+    const sh = this.shellState[i];
+    sh.pos.copy(world);
+    // ejeta para a direita e para cima do atirador, girando
+    const rightX = Math.cos(yaw); const rightZ = -Math.sin(yaw);
+    sh.vel.set(
+      rightX * (1.5 + this.rng() * 0.7) + (this.rng() - 0.5) * 0.4,
+      2.1 + this.rng() * 0.8,
+      rightZ * (1.5 + this.rng() * 0.7) + (this.rng() - 0.5) * 0.4);
+    sh.rot = this.rng() * Math.PI * 2;
+    sh.spin = 14 + this.rng() * 16;
+    sh.life = 1.15;
+  }
+
+  /** Acende o clarão em camadas de qualquer arma (jogador/bot/humano). */
+  private flashWeapon(weaponGroup: THREE.Group, strength = 1): void {
+    const flash = weaponGroup.getObjectByName('muzzle-flash') as THREE.Group | null;
+    if (!flash) return;
+    this.ensureShotFx();
+    flash.visible = true;
+    flash.rotation.z = this.rng() * Math.PI * 2;
+    const existing = this.activeFlashes.find((f) => f.group === flash);
+    const entry = existing ?? { group: flash, life: 0, max: 0.16, seed: 0 };
+    entry.life = entry.max = 0.16;
+    entry.seed = this.rng();
+    if (!existing) this.activeFlashes.push(entry);
+    if (this.muzzleLight && strength > 0.05) {
+      flash.getWorldPosition(this.fxScratch);
+      if (this.fxScratch.distanceTo(this.host.camera.position) < 70) {
+        this.muzzleLight.position.copy(this.fxScratch);
+        this.muzzleLight.intensity = 14 * strength
+          * (flash.userData.silenced ? 0.15 : 1);
+        this.muzzleLightLife = 0.055;
+      }
+    }
+  }
+
+  private updateShotFx(dt: number): void {
+    // clarões: núcleo some em ~50ms, fumaça sobe e dissipa em 160ms
+    for (let i = this.activeFlashes.length - 1; i >= 0; i--) {
+      const f = this.activeFlashes[i];
+      f.life -= dt;
+      const age = 1 - Math.max(0, f.life) / f.max;
+      const baseScale = (f.group.userData.flashScale as number) ?? 1;
+      const pop = age < 0.3 ? 0.7 + age * 1.6 : 1.18 - (age - 0.3) * 0.5;
+      f.group.scale.setScalar(Math.max(0.05, baseScale * pop * (0.9 + f.seed * 0.25)));
+      for (const child of f.group.children) {
+        const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        if (!mat) continue;
+        if (child.name === 'flash-smoke') {
+          mat.opacity = age < 0.25 ? age * 0.5 : Math.max(0, 0.16 * (1 - age));
+          child.position.y = age * 0.14;
+          child.position.z = 0.24 + age * 0.22;
+          const ss = 0.7 + age * 2.1;
+          child.scale.set(ss, ss * 0.72, ss);
+        } else if (child.name === 'flash-core') {
+          mat.opacity = Math.max(0, 0.98 * (1 - age / 0.34));
+        } else if (child.name === 'flash-star') {
+          mat.opacity = Math.max(0, 0.85 * (1 - age / 0.42));
+        } else {
+          mat.opacity = Math.max(0, 0.8 * (1 - age / 0.55));
+        }
+      }
+      if (f.life <= 0) {
+        f.group.visible = false;
+        this.activeFlashes.splice(i, 1);
+      }
+    }
+    if (this.muzzleLight && this.muzzleLightLife > 0) {
+      this.muzzleLightLife -= dt;
+      if (this.muzzleLightLife <= 0) this.muzzleLight.intensity = 0;
+    }
+    if (this.fxPoints && this.fxPos && this.fxVel && this.fxLife) {
+      let dirty = false;
+      for (let i = 0; i < 320; i++) {
+        if (this.fxLife[i] <= 0) continue;
+        dirty = true;
+        this.fxLife[i] -= dt;
+        const i3 = i * 3;
+        if (this.fxLife[i] <= 0) { this.fxPos[i3 + 1] = -999; continue; }
+        this.fxVel[i3 + 1] -= 7.5 * dt;
+        const drag = Math.max(0, 1 - dt * 2.6);
+        this.fxVel[i3] *= drag; this.fxVel[i3 + 2] *= drag;
+        this.fxPos[i3] += this.fxVel[i3] * dt;
+        this.fxPos[i3 + 1] += this.fxVel[i3 + 1] * dt;
+        this.fxPos[i3 + 2] += this.fxVel[i3 + 2] * dt;
+      }
+      if (dirty) {
+        (this.fxPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+        (this.fxPoints.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+      }
+    }
+    if (this.shellMesh) {
+      let dirty = false;
+      for (let i = 0; i < 48; i++) {
+        const sh = this.shellState[i];
+        if (sh.life <= 0) continue;
+        dirty = true;
+        sh.life -= dt;
+        sh.vel.y -= 12.5 * dt;
+        sh.pos.addScaledVector(sh.vel, dt);
+        const floor = Math.max(getTerrainHeight(sh.pos.x, sh.pos.z), 0) + 0.02;
+        if (sh.pos.y < floor && sh.vel.y < 0) {
+          sh.pos.y = floor;
+          sh.vel.y *= -0.32;
+          sh.vel.x *= 0.55; sh.vel.z *= 0.55;
+          sh.spin *= 0.4;
+        }
+        sh.rot += sh.spin * dt;
+        this.shellDummy.position.copy(sh.pos);
+        if (sh.life <= 0) this.shellDummy.position.y = -999;
+        this.shellDummy.rotation.set(sh.rot, sh.rot * 0.7, 0);
+        this.shellDummy.updateMatrix();
+        this.shellMesh.setMatrixAt(i, this.shellDummy.matrix);
+      }
+      if (dirty) this.shellMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private refreshPlayerWeapon(): void {
@@ -2841,21 +3150,19 @@ export class Match {
       this.fireCd = 0.3;
       return;
     }
-    slot.ammo -= 1;
-    this.host.hero.playAction('shoot');
+    slot.ammo -= 1; // tranco vem do kick contínuo, sem reiniciar ação
     if (this.gameMode === 'training') {
       this.training.shots += 1;
       slot.reserve = 9999; // munição infinita no treino
     }
-    this.fireCd = def.fireInterval;
+    this.fireCd += def.fireInterval; // acumulador: cadência igual em 30/60/120Hz
+    this.kickAt = this.time;
+    this.kickStrength = Math.max(0.45, Math.min(1.7, def.recoil / 0.011));
     this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
     this.recentShots.push({ x: this.playerPos.x, z: this.playerPos.z, t: this.time });
 
-    const flash = this.playerWeapon.getObjectByName('muzzle-flash');
-    if (flash) {
-      flash.visible = true;
-      setTimeout(() => { flash.visible = false; }, 45);
-    }
+    this.flashWeapon(this.playerWeapon, this.kickStrength);
+    this.spawnShell(this.playerWeapon, this.facing);
     const settings = this.host.getSettings();
     const ray = this.aimRay();
     const origin = ray.origin;
@@ -2884,21 +3191,27 @@ export class Match {
         const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
         const right = new THREE.Vector3().crossVectors(dir, up).normalize();
         const trueUp = new THREE.Vector3().crossVectors(right, dir).normalize();
-        dir.addScaledVector(right, (this.rng() - 0.5) * 2 * spread)
-          .addScaledVector(trueUp, (this.rng() - 0.5) * 2 * spread)
+        // disco, não quadrado: raio sqrt(u) distribui igual na área
+        const ang = this.rng() * Math.PI * 2;
+        const rad = Math.sqrt(this.rng()) * spread;
+        dir.addScaledVector(right, Math.cos(ang) * rad)
+          .addScaledVector(trueUp, Math.sin(ang) * rad)
           .normalize();
       }
-      this.fireRay(origin, dir, def);
+      this.fireRay(origin, dir, def, pellet === 0);
     }
     // Recuo entra DEPOIS do tiro: o primeiro tiro vai no centro da
     // mira e os seguintes sobem, como no BR mobile.
     this.recoil = recoilAfterShot(this.recoil, def, recoilMult(slot.attachments ?? []));
+    this.recoilYaw = Math.max(-0.018, Math.min(0.018,
+      this.recoilYaw + (this.rng() - 0.5) * def.recoil * 0.6));
+    this.recoilRoll = (this.rng() - 0.5) * 0.05;
     this.bloom = bloomAfterShot(this.bloom, def);
     if (slot.ammo === 0) this.reload();
     this.emitSnapshot();
   }
 
-  private fireRay(origin: THREE.Vector3, dir: THREE.Vector3, def: WeaponDef): void {
+  private fireRay(origin: THREE.Vector3, dir: THREE.Vector3, def: WeaponDef, firstPellet = true): void {
     let bestDist = def.range;
     let hitBot: Bot | null = null;
     let headshot = false;
@@ -2940,18 +3253,35 @@ export class Match {
     for (let i = 1; i <= steps; i++) {
       const t = (bestDist * i) / steps;
       const p = origin.clone().addScaledVector(dir, t);
-      if (p.y < getTerrainHeight(p.x, p.z)) { terrainDist = t; break; }
+      if (p.y < getTerrainHeight(p.x, p.z)) {
+        // bisseção: tracer/impacto param na superfície, não enterrados
+        let lo = (bestDist * (i - 1)) / steps; let hi = t;
+        for (let k = 0; k < 7; k++) {
+          const mid = (lo + hi) / 2;
+          const mp = origin.clone().addScaledVector(dir, mid);
+          if (mp.y < getTerrainHeight(mp.x, mp.z)) hi = mid; else lo = mid;
+        }
+        terrainDist = hi;
+        break;
+      }
     }
     const endDist = Math.min(bestDist, wallDist, terrainDist);
     const end = origin.clone().addScaledVector(dir, endDist);
     this.tracer(this.muzzleWorld(), end);
+    if (endDist < def.range) {
+      const kind = hitBot && bestDist <= wallDist && bestDist <= terrainDist ? 'flesh'
+        : hitVehicle && vehicleDist <= wallDist && vehicleDist <= terrainDist ? 'metal'
+        : hitWall && iceDist <= terrainDist ? 'ice'
+        : terrainDist <= wallDist ? 'ground' : 'wall';
+      this.spawnImpact(end, dir, kind);
+    }
 
     if (!hitBot || bestDist > wallDist) {
       // acertou parede de gelo ou veículo (o que estiver mais perto)
       if (hitWall && iceDist <= vehicleDist && iceDist <= terrainDist && iceDist < def.range) {
         const dmg = damageAtDistance(def, iceDist);
         this.damageIceWall(hitWall, dmg);
-        this.host.sfx('hit', false);
+        if (firstPellet) this.host.sfx('hit', false);
         return;
       }
       if (hitVehicle && vehicleDist <= terrainDist && vehicleDist < def.range) {
@@ -2962,7 +3292,7 @@ export class Match {
           type: 'hit', damage: Math.round(dmg), headshot: false, killed: hitVehicle.destroyed,
           x: (proj.x * 0.5 + 0.5) * 100, y: (-proj.y * 0.5 + 0.5) * 100,
         });
-        this.host.sfx('hit', false);
+        if (firstPellet) this.host.sfx('hit', false);
         return;
       }
     }
@@ -2975,7 +3305,7 @@ export class Match {
         type: 'hit', damage: Math.round(dmg), headshot, killed,
         x: (proj.x * 0.5 + 0.5) * 100, y: (-proj.y * 0.5 + 0.5) * 100,
       });
-      this.host.sfx('hit', headshot);
+      if (firstPellet) this.host.sfx('hit', headshot);
     }
   }
 
@@ -3292,7 +3622,7 @@ export class Match {
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
       tr.life -= dt;
-      (tr.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, tr.life / 0.09) * 0.9;
+      (tr.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, tr.life / ((tr.mesh.userData.maxLife as number) ?? 0.09)) * 0.85;
       if (tr.life <= 0) {
         tr.mesh.visible = false;
         if (this.tracerPool.length < 64) this.tracerPool.push(tr.mesh);
@@ -3305,6 +3635,9 @@ export class Match {
     }
     if (this.paused) return;
     this.time += dt;
+    this.updateShotFx(dt);
+    this.adsBlend = damp(this.adsBlend, this.scoped ? 1 : 0, 11, dt);
+    this.recoilYaw *= Math.exp(-8 * dt);
     if (this.netRole === 'guest') {
       this.mirrorUpdate(dt, t);
       this.snapshotTimer -= dt;
@@ -3984,12 +4317,21 @@ export class Match {
       return;
     }
     // timers
-    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.fireCd -= dt; // pode ficar negativo: o resto vira o próximo tiro
     this.punchLeft = Math.max(0, this.punchLeft - dt);
     const wasDrawing = this.drawLeft > 0;
     this.drawLeft = Math.max(0, this.drawLeft - dt);
     this.applyAimMagnetism(dt);
-    if (this.firing) this.tryFire(wasDrawing && this.drawLeft <= 0);
+    if (this.firing || this.time <= this.fireBufferUntil) {
+      let shots = 0;
+      while (this.fireCd <= 0 && shots < 2) {
+        const before = this.fireCd;
+        this.tryFire(wasDrawing && this.drawLeft <= 0);
+        shots += 1;
+        if (this.fireCd === before) { this.fireCd = 0; break; }
+      }
+      if (this.fireCd < -0.05) this.fireCd = 0;
+    } else if (this.fireCd < 0) this.fireCd = 0;
     if (this.reloadLeft > 0) {
       this.reloadLeft -= dt;
       if (this.reloadLeft <= 0) {
@@ -4169,7 +4511,7 @@ export class Match {
       this.facing, targetFacing, dt, moving, this.stance);
     const rawTurnRate = dt > 0 ? angleDelta(this.facing, prevFacing) / dt : 0;
     this.facingTurnRate = damp(this.facingTurnRate, rawTurnRate, 10, dt);
-    this.cameraBobPhase += dt * (4.2 + speedMps * 0.72) * Math.min(1, moving * 1.7);
+    this.cameraBobPhase += dt * gaitFrequency(speedMps, this.stance) * Math.min(1, moving * 1.7);
 
     const hero = this.host.hero;
     const proneK = this.stanceBlend.prone;
@@ -4211,6 +4553,14 @@ export class Match {
         landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
         reload: reloadProgress,
         recoil: this.recoil,
+        kick: recoilKick(this.time - this.kickAt, this.kickStrength),
+        draw: this.drawLeft > 0 ? 1 - this.drawLeft / Math.max(0.08, this.drawTotal) : -1,
+        ads: this.adsBlend > 0.5,
+        firing: this.firing,
+        velocityForward: speedMps > 0.1
+          ? (vx * Math.sin(this.facing) + vz * Math.cos(this.facing)) / speedMps : 0,
+        velocityStrafe: speedMps > 0.1
+          ? (vx * Math.cos(this.facing) - vz * Math.sin(this.facing)) / speedMps : 0,
         weaponReach: this.slots[this.activeSlot] ? WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].foregrip.z - WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].grip.z : 0.28,
         underwater: this.underwater,
         swimSpeed: speedMps,
@@ -4222,14 +4572,16 @@ export class Match {
 
     // Câmera: altura mistura pela postura, balanço leve ao correr e
     // mergulho de pouso, sem tirar a sensibilidade das configurações.
-    const camDist = this.scoped ? 2.55 : this.swimming ? 6.4 : 5.9;
+    const camDist = this.swimming ? 6.4 : 5.9 + (2.55 - 5.9) * this.adsBlend;
     const headH = this.swimming
       ? 0.62 - underK * 0.25
       : 1.7 - crouchK * 0.45 - proneK * 0.95;
-    const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
-      * (this.scoped ? 0.25 : 1)
+    const bobOff = cameraBobOffset(
+      this.cameraBobPhase, speedMps, this.adsBlend > 0.5, this.stance);
+    const bob = bobOff.y * moving
       - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
-    const shoulder = new THREE.Vector3(cos, 0, -sin).multiplyScalar(this.scoped ? 0.42 : 0.78);
+    const shoulder = new THREE.Vector3(cos, 0, -sin)
+      .multiplyScalar(0.78 + (0.42 - 0.78) * this.adsBlend);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
       this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
@@ -4245,12 +4597,16 @@ export class Match {
       .add(new THREE.Vector3(0, headH + bob * 0.55 + this.recoil * camDist, 0))
       .add(shoulder);
     this.host.camera.lookAt(lookTarget);
+    this.host.camera.rotateZ(bobOff.roll * moving
+      + this.recoilRoll * recoilKick(this.time - this.kickAt, this.kickStrength));
   }
 
   private updateCameraFov(dt: number): void {
     const slot = this.slots[this.activeSlot];
     const sprintK = this.sprintingNow && Math.hypot(this.playerVel.x, this.playerVel.z) > 8 ? 1 : 0;
-    const target = this.scoped && slot ? scopedFov(slot.id, slot.attachments ?? []) : this.scoped ? 42 : 58 + sprintK * 3.5;
+    const hipFov = 58 + sprintK * 3.5;
+    const adsFov = slot ? scopedFov(slot.id, slot.attachments ?? []) : 42;
+    const target = hipFov + (adsFov - hipFov) * this.adsBlend;
     const cam = this.host.camera;
     if (Math.abs(cam.fov - target) > 0.1) {
       cam.fov = lerp(cam.fov, target, Math.min(1, dt * 16)); // v42: zoom sem nadar
@@ -4622,16 +4978,19 @@ export class Match {
       return;
     }
     const def = bot.weapon;
+    const targetStanceH = bot.combatPlayer
+      ? (this.stance === 'prone' ? 0.36 : this.stance === 'crouch' ? 0.85 : 1.15)
+      : bot.combatBot ? this.botHitHeights(bot.combatBot).chest : 1.15;
     const targetPos = bot.combatPlayer
-      ? this.playerPos.clone().add(new THREE.Vector3(0, 1.15, 0))
-      : bot.combatBot?.pos.clone().add(new THREE.Vector3(0, 1.15, 0));
+      ? this.playerPos.clone().add(new THREE.Vector3(0, targetStanceH, 0))
+      : bot.combatBot?.pos.clone().add(new THREE.Vector3(0, targetStanceH, 0));
     if (!targetPos) return;
-    const from = bot.pos.clone().add(new THREE.Vector3(0, 1.42, 0));
+    const from = bot.pos.clone().add(new THREE.Vector3(0, this.botHitHeights(bot).chest + 0.24, 0));
     const dist = from.distanceTo(targetPos);
     if (dist > def.range) return;
     if (this.segmentBlocked(from, targetPos)) return;
 
-    bot.fireCd = def.fireInterval * (2.1 - bot.skill * 0.55) * (0.85 + this.rng() * 0.5);
+    bot.fireCd += def.fireInterval * (2.1 - bot.skill * 0.55) * (0.85 + this.rng() * 0.5);
     if (def.id === 'sniper' || def.id === 'escopeta') bot.fireCd *= 1.5;
     this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time, enemy: bot.team === 'enemy' });
 
@@ -4650,10 +5009,20 @@ export class Match {
       end.y += (this.rng() - 0.5) * 1.8;
       end.z += (this.rng() - 0.5) * 3.2;
     }
-    const muzzle = from.clone().add(new THREE.Vector3(Math.sin(bot.yaw) * 0.7, 0, Math.cos(bot.yaw) * 0.7));
-    this.tracer(muzzle, end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+    bot.kickAt = this.time;
+    bot.kickStrength = Math.max(0.45, Math.min(1.7, def.recoil / 0.011));
+    this.flashWeapon(bot.weaponMesh, bot.kickStrength);
+    this.spawnShell(bot.weaponMesh, bot.yaw);
+    const shotDir = end.clone().sub(from).normalize();
+    this.tracer(this.botMuzzleWorld(bot), end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+    this.spawnImpact(end, shotDir, hit ? 'flesh' : 'ground');
     const playerDist = bot.pos.distanceTo(this.playerPos);
-    if (playerDist < 160) this.host.sfx('shot', `${def.id}@${Math.round(playerDist)}`);
+    if (playerDist < 190) {
+      const toBot = bot.pos.clone().sub(this.playerPos);
+      const pan = playerDist > 0.1
+        ? (toBot.x * Math.cos(this.yaw) - toBot.z * Math.sin(this.yaw)) / playerDist : 0;
+      this.host.sfx('shot', `${def.id}@${Math.round(playerDist)}#${pan.toFixed(2)}`);
+    }
 
     if (!hit) return;
     const headshot = this.rng() < 0.18;
@@ -8048,10 +8417,21 @@ export class Match {
       return;
     }
     slot.ammo -= 1;
-    human.fireCd = def.fireInterval;
+    human.fireCd += def.fireInterval;
+    bot.kickAt = this.time;
+    bot.kickStrength = Math.max(0.45, Math.min(1.7, def.recoil / 0.011));
+    this.flashWeapon(bot.weaponMesh, bot.kickStrength);
+    this.spawnShell(bot.weaponMesh, bot.yaw);
     this.recentShots.push({ x: bot.pos.x, z: bot.pos.z, t: this.time, enemy: bot.team === 'enemy' });
-    if (bot.pos.distanceTo(this.playerPos) < 130) {
-      this.host.sfx('shot', (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id);
+    {
+      const d = bot.pos.distanceTo(this.playerPos);
+      if (d < 190) {
+        const toBot = bot.pos.clone().sub(this.playerPos);
+        const pan = d > 0.1
+          ? (toBot.x * Math.cos(this.yaw) - toBot.z * Math.sin(this.yaw)) / d : 0;
+        const base = (slot.attachments ?? []).includes('silencer') ? `${def.id}:sil` : def.id;
+        this.host.sfx('shot', d < 3 ? base : `${base}@${Math.round(d)}#${pan.toFixed(2)}`);
+      }
     }
 
     // mira que gruda do convidado (ajuste dele, limitado pelo anfitrião)
@@ -8076,14 +8456,18 @@ export class Match {
         if (other === bot || !other.alive || other.team === bot.team
           || other.state === 'plane') continue;
         const bs = other.group.scale.x;
+        const hh = this.botHitHeights(other);
         consider(
-          other.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0)),
-          other.pos.clone().add(new THREE.Vector3(0, 1.72 * bs, 0)));
+          other.pos.clone().add(new THREE.Vector3(0, hh.chest * bs, 0)),
+          other.pos.clone().add(new THREE.Vector3(0, hh.head * bs, 0)));
       }
       if (bot.team === 'enemy' && this.hp > 0) {
+        const ph = this.stance === 'prone' ? { chest: 0.34, head: 0.52 }
+          : this.stance === 'crouch' ? { chest: 0.82, head: 1.18 }
+          : { chest: 1.18, head: 1.68 };
         consider(
-          this.playerPos.clone().add(new THREE.Vector3(0, 1.12, 0)),
-          this.playerPos.clone().add(new THREE.Vector3(0, 1.72, 0)));
+          this.playerPos.clone().add(new THREE.Vector3(0, ph.chest, 0)),
+          this.playerPos.clone().add(new THREE.Vector3(0, ph.head, 0)));
       }
       if (aimPoint) {
         const assisted = applyAimAssist(
@@ -8111,8 +8495,10 @@ export class Match {
           ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
         const right = new THREE.Vector3().crossVectors(pelletDir, up).normalize();
         const trueUp = new THREE.Vector3().crossVectors(right, pelletDir).normalize();
-        pelletDir.addScaledVector(right, (this.rng() - 0.5) * 2 * spread)
-          .addScaledVector(trueUp, (this.rng() - 0.5) * 2 * spread)
+        const ang = this.rng() * Math.PI * 2;
+        const rad = Math.sqrt(this.rng()) * spread;
+        pelletDir.addScaledVector(right, Math.cos(ang) * rad)
+          .addScaledVector(trueUp, Math.sin(ang) * rad)
           .normalize();
       }
       this.humanFireRay(bot, origin, pelletDir, def);
@@ -8133,8 +8519,9 @@ export class Match {
       if (other === bot || !other.alive || other.team === bot.team
         || other.state === 'plane') continue;
       const bs = other.group.scale.x;
-      const headC = other.pos.clone().add(new THREE.Vector3(0, 1.73 * bs, 0));
-      const bodyC = other.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0));
+      const hh = this.botHitHeights(other);
+      const headC = other.pos.clone().add(new THREE.Vector3(0, hh.head * bs, 0));
+      const bodyC = other.pos.clone().add(new THREE.Vector3(0, hh.chest * bs, 0));
       const tHead = this.raySphere(origin, dir, headC, 0.3 * bs);
       const tBody = this.raySphere(origin, dir, bodyC, 0.52 * bs);
       const t = Math.min(tHead, tBody);
@@ -8146,8 +8533,11 @@ export class Match {
       }
     }
     if (bot.team === 'enemy' && this.hp > 0 && this.phase === 'ground') {
-      const headC = this.playerPos.clone().add(new THREE.Vector3(0, 1.73, 0));
-      const bodyC = this.playerPos.clone().add(new THREE.Vector3(0, 1.12, 0));
+      const ph = this.stance === 'prone' ? { chest: 0.34, head: 0.52 }
+        : this.stance === 'crouch' ? { chest: 0.82, head: 1.18 }
+        : { chest: 1.18, head: 1.68 };
+      const headC = this.playerPos.clone().add(new THREE.Vector3(0, ph.head, 0));
+      const bodyC = this.playerPos.clone().add(new THREE.Vector3(0, ph.chest, 0));
       const tHead = this.raySphere(origin, dir, headC, 0.3);
       const tBody = this.raySphere(origin, dir, bodyC, 0.52);
       const t = Math.min(tHead, tBody);
@@ -8174,9 +8564,13 @@ export class Match {
     }
     const endDist = Math.min(bestDist, wallDist, terrainDist);
     const end = origin.clone().addScaledVector(dir, endDist);
-    const muzzle = bot.pos.clone().add(new THREE.Vector3(
-      Math.sin(bot.yaw) * 0.7, 1.42, Math.cos(bot.yaw) * 0.7));
-    this.tracer(muzzle, end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+    this.tracer(this.botMuzzleWorld(bot), end, bot.team === 'ally' ? 0x4ade80 : 0xff8a5c);
+    if (endDist < def.range) {
+      this.spawnImpact(end, dir,
+        (hitBot || hitPlayer) && bestDist <= wallDist && bestDist <= terrainDist ? 'flesh'
+        : hitWall && iceDist <= terrainDist ? 'ice'
+        : terrainDist <= wallDist ? 'ground' : 'wall');
+    }
 
     if (hitWall && iceDist < bestDist && iceDist <= terrainDist) {
       this.damageIceWall(hitWall, damageAtDistance(def, iceDist));
@@ -8966,6 +9360,17 @@ export class Match {
     if (this.phase === 'ground') this.applyAimMagnetism(dt);
     this.bloom = bloomRecovered(this.bloom, dt);
     this.drawLeft = Math.max(0, this.drawLeft - dt);
+    this.guestFireCd -= dt;
+    if (this.firing) {
+      let shots = 0;
+      while (this.guestFireCd <= 0 && shots < 2) {
+        const before = this.guestFireCd;
+        this.predictedGuestShot();
+        shots += 1;
+        if (this.guestFireCd === before) { this.guestFireCd = 0; break; }
+      }
+      if (this.guestFireCd < -0.05) this.guestFireCd = 0;
+    } else if (this.guestFireCd < 0) this.guestFireCd = 0;
     const lerpK = Math.min(1, dt * 12);
     for (const bot of this.bots) {
       if (bot.netTarget) {
@@ -9219,7 +9624,7 @@ export class Match {
     this.facing = turnToward(this.facing, targetFacing, dt, moving, this.stance);
     this.facingTurnRate = damp(this.facingTurnRate,
       dt > 0 ? angleDelta(this.facing, prevFacing) / dt : 0, 10, dt);
-    this.cameraBobPhase += dt * (4.2 + speedMps * 0.72) * Math.min(1, moving * 1.7);
+    this.cameraBobPhase += dt * gaitFrequency(speedMps, this.stance) * Math.min(1, moving * 1.7);
     hero.group.position.y = damp(hero.group.position.y, this.stanceBlend.prone * 0.18, 9, dt);
     hero.group.position.z = damp(hero.group.position.z, -this.stanceBlend.prone * 0.72, 9, dt);
     hero.group.rotation.x = damp(
@@ -9237,20 +9642,31 @@ export class Match {
         airborne: !this.grounded,
         verticalVelocity: this.vy,
         landing: landingAbsorb(this.time - this.landedAt, this.landImpact),
-        reload: this.reloadLeft > 0 ? 0.5 : -1,
+        reload: this.reloadLeft > 0 && this.slots[this.activeSlot]
+          ? 1 - this.reloadLeft / Math.max(0.1, WEAPONS[this.slots[this.activeSlot]!.id].reloadTime) : -1,
         recoil: this.recoil,
+        kick: recoilKick(this.time - this.kickAt, this.kickStrength),
+        draw: this.drawLeft > 0 ? 1 - this.drawLeft / Math.max(0.08, this.drawTotal) : -1,
+        ads: this.adsBlend > 0.5,
+        firing: this.firing,
+        velocityForward: speedMps > 0.1
+          ? (vx * Math.sin(this.facing) + vz * Math.cos(this.facing)) / speedMps : 0,
+        velocityStrafe: speedMps > 0.1
+          ? (vx * Math.cos(this.facing) - vz * Math.sin(this.facing)) / speedMps : 0,
         weaponReach: this.slots[this.activeSlot] ? WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].foregrip.z - WEAPON_MODEL_SPECS[this.slots[this.activeSlot]!.id].grip.z : 0.28,
       });
     this.playerGroup.position.copy(this.playerPos);
     this.playerGroup.rotation.y = this.facing;
     this.updatePlayerWeaponTransform(speedMps, this.facingTurnRate, t);
     this.playerWeapon.visible = true;
-    const camDist = this.scoped ? 2.55 : 5.9;
+    const camDist = 5.9 + (2.55 - 5.9) * this.adsBlend;
     const headH = 1.7 - this.stanceBlend.crouch * 0.45 - this.stanceBlend.prone * 0.95;
-    const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
+    const bobOff = cameraBobOffset(
+      this.cameraBobPhase, speedMps, this.adsBlend > 0.5, this.stance);
+    const bob = bobOff.y * moving
       - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
     const shoulder = new THREE.Vector3(cos, 0, -sin)
-      .multiplyScalar(this.scoped ? 0.42 : 0.78);
+      .multiplyScalar(0.78 + (0.42 - 0.78) * this.adsBlend);
     const camPos = new THREE.Vector3(
       this.playerPos.x + Math.sin(this.yaw) * Math.cos(this.pitch) * camDist,
       this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
@@ -9264,6 +9680,8 @@ export class Match {
       .add(new THREE.Vector3(0, headH + bob * 0.55 + this.recoil * camDist, 0))
       .add(shoulder);
     this.host.camera.lookAt(lookTarget);
+    this.host.camera.rotateZ(bobOff.roll * moving
+      + this.recoilRoll * recoilKick(this.time - this.kickAt, this.kickStrength));
     this.updateCameraFov(dt);
   }
 
