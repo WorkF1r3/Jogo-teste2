@@ -1,9 +1,4 @@
 node_modules/
 android/.build/
 android/debug.keystore
-*.keystore
-*.jks
-.env
-.env.*
-!.env.example
-.DS_Store
+*.idsig
