@@ -162,20 +162,120 @@ export function stepStanceBlend(
   return blend;
 }
 
-/** Frequência da passada pela velocidade real, sem patinar os pés. */
+/**
+ * Frequência angular da passada (rad/s) pela velocidade real.
+ * v63: a conta antiga fazia o pé "andar" a ~1,6 m/s enquanto o corpo
+ * ia a 4,7 m/s (e ~3,1 contra 6,9 correndo): patinação de mais de
+ * 2×, a causa principal do boneco deslizando/robô. Cadência e
+ * amplitude agora fecham com o comprimento do ciclo da passada:
+ * velocidade ≈ comprimento do ciclo × ciclos por segundo.
+ */
 export function gaitFrequency(speedMps: number, stance: StanceId = 'stand'): number {
   const speed = Math.max(0, speedMps);
-  if (stance === 'prone') return 2.0 + speed * 1.05;
-  if (stance === 'crouch') return 4.2 + speed * 0.95;
-  // cadência de gente correndo: sobe com a velocidade sem virar
-  // passinhos de robô nem passada gigante que patina
-  return 4.6 + speed * 0.78;
+  if (stance === 'prone') return 2.6 + speed * 1.65;
+  if (stance === 'crouch') return 4.4 + speed * 1.45;
+  return 3.1 + speed * 1.58;
 }
 export function strideAmplitude(speedMps: number, stance: StanceId = 'stand'): number {
   const speed = Math.max(0, speedMps);
-  if (stance === 'prone') return Math.min(0.46, 0.16 + speed * 0.14);
-  if (stance === 'crouch') return Math.min(0.54, 0.18 + speed * 0.1);
-  return Math.min(0.78, 0.2 + speed * 0.062);
+  if (stance === 'prone') return Math.min(0.5, 0.18 + speed * 0.16);
+  if (stance === 'crouch') return Math.min(0.62, 0.24 + speed * 0.12);
+  return Math.min(0.88, 0.32 + speed * 0.078);
+}
+/** Comprimento aproximado de um ciclo completo (2 passos), em metros. */
+export function gaitCycleLength(speedMps: number, stance: StanceId = 'stand'): number {
+  const legM = stance === 'prone' ? 0.72 : stance === 'crouch' ? 0.8 : 0.92;
+  return 4 * legM * Math.sin(strideAmplitude(speedMps, stance));
+}
+/** Velocidade que os pés "enxergam": perto da velocidade do corpo. */
+export function gaitFootSpeed(speedMps: number, stance: StanceId = 'stand'): number {
+  return gaitCycleLength(speedMps, stance)
+    * gaitFrequency(speedMps, stance) / (Math.PI * 2);
+}
+
+/**
+ * Curvas de uma passada (fase 0..2π, contato do pé esquerdo em 0):
+ * apoio firme com joelho quase reto, balanço com joelho dobrado e
+ * pé levantado, calcanhar primeiro e ponta por último. É o que tira
+ * o andar de "tesoura simétrica" de boneco procedural.
+ */
+export interface GaitCurves {
+  thigh: number; knee: number; ankle: number; lift: number; contact: number;
+}
+export function gaitCurves(phase: number, amplitude: number): GaitCurves {
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+  // balanço = metade do ciclo em que a perna vem para frente
+  const swing = Math.max(0, -c);
+  const stancePhase = Math.max(0, c);
+  return {
+    // coxa com leve assimetria: empurrão atrás dura mais que o avanço
+    thigh: (s + 0.12 * Math.sin(phase * 2)) * amplitude,
+    knee: 0.06 + swing * swing * (0.55 + amplitude * 0.75)
+      + stancePhase * 0.1,
+    ankle: -s * amplitude * 0.55 + swing * 0.28 - stancePhase * 0.12,
+    lift: swing * swing,
+    contact: stancePhase,
+  };
+}
+
+/** Envelope do tranco de um tiro: sobe em ~30 ms e volta em ~180 ms. */
+export function recoilKick(ageSeconds: number, strength = 1): number {
+  if (!Number.isFinite(ageSeconds) || ageSeconds < 0 || ageSeconds > 0.3) return 0;
+  const attack = Math.min(1, ageSeconds / 0.03);
+  const decay = Math.exp(-ageSeconds * 11);
+  return attack * decay * Math.max(0, Math.min(2, strength));
+}
+
+/**
+ * Fases da recarga (0..1): mão esquerda sai do apoio, tira o
+ * carregador, busca outro embaixo, encaixa e dá o tapa/ferrolho.
+ * Pesos separados p/ a pose e a arma acompanharem a mesma história.
+ */
+export interface ReloadWeights {
+  handDrop: number; magOut: number; magIn: number; charge: number; tilt: number;
+}
+export function reloadWeights(progress: number): ReloadWeights {
+  const p = clamp01(progress);
+  const bell = (a: number, b: number): number => {
+    if (p <= a || p >= b) return 0;
+    return Math.sin(((p - a) / (b - a)) * Math.PI);
+  };
+  return {
+    handDrop: bell(0.04, 0.86),
+    magOut: bell(0.08, 0.42),
+    magIn: bell(0.42, 0.78),
+    charge: bell(0.74, 0.99),
+    tilt: bell(0.05, 0.92),
+  };
+}
+
+/** Saque da arma (0..1): nasce baixa/inclinada e assenta no ombro. */
+export function drawWeights(progress: number): { raise: number; tilt: number; settle: number } {
+  const p = clamp01(progress);
+  const raise = smooth01(p);
+  return {
+    raise,
+    tilt: (1 - raise) * 0.55,
+    // pequeno excesso no fim (a arma "encaixa", não para seca)
+    settle: Math.sin(Math.min(1, Math.max(0, (p - 0.72) / 0.28)) * Math.PI) * 0.35,
+  };
+}
+
+/**
+ * Balanço da câmera sincronizado com a passada: dois apoios por
+ * ciclo, amplitude contida e quase zero mirando (sem enjoo).
+ */
+export function cameraBobOffset(
+  gaitPhase: number, speedMps: number, scoped = false, stance: StanceId = 'stand',
+): { y: number; roll: number } {
+  const speedK = clamp01(speedMps / 6.9);
+  const stanceK = stance === 'prone' ? 0.25 : stance === 'crouch' ? 0.55 : 1;
+  const amp = (0.012 + speedK * 0.026) * stanceK * (scoped ? 0.18 : 1);
+  return {
+    y: -Math.abs(Math.cos(gaitPhase)) * amp + amp * 0.55,
+    roll: Math.sin(gaitPhase) * amp * 0.16,
+  };
 }
 
 /** Inclinação lateral ao virar/andar de lado e para frente ao correr. */
@@ -208,6 +308,16 @@ export interface PoseOptions {
   landing?: number; // 0..1 absorção
   reload?: number; // 0..1 progresso, -1 sem recarregar
   recoil?: number;
+  /** v63: progresso do saque 0..1 (-1 = arma já assentada) */
+  draw?: number;
+  /** v63: tranco instantâneo do tiro 0..1 (envelope curto) */
+  kick?: number;
+  /** v63: direção do movimento relativa ao corpo (-1..1) */
+  velocityForward?: number;
+  velocityStrafe?: number;
+  /** v63: mirando de verdade (ADS), não só carregando a arma */
+  ads?: boolean;
+  firing?: boolean;
   underwater?: boolean;
   swimSpeed?: number;
   seated?: boolean;

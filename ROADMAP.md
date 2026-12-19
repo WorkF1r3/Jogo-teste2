@@ -6,6 +6,21 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v63 (personagem, movimento e combate)
+- Passada refeita: pé acompanha o corpo (antes patinava >2×), curvas
+  de apoio/balanço, virar parado, arrancar/parar com inclinação,
+  lado/trás, agachar fundo, pulo/caída, IK sem alocação por frame.
+- Tiro: cadência por acumulador igual em 30/60/120 Hz, buffer semi,
+  ADS em ~160 ms sem salto, recuo vetorial + tranco corpo/arma/câmera,
+  clarão em camadas + luz, tracer aditivo, impacto por material,
+  cápsula ejetada, som direcional; bots/aliados/online iguais,
+  convidado com tiro predito.
+- Recarga/saque coreografados com a mão esquerda, sway da arma,
+  bob de câmera na passada. Parque congelado, mapa intocado.
+- APK v63, versionCode 68, mesmo package/assinatura, instala por cima;
+  GitHub Jogo-teste2 + zip completo atualizados. Não testado no
+  Ace 2 Pro nem entre dois celulares reais.
+
 ## Feito na v62 (voo suave, sem piscar)
 - Câmera de veículo com feed-forward: sem encaixe por atraso em voo
   (era o helicóptero andando/travando); rotor só envia nível ao mudar.

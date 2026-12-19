@@ -153,7 +153,7 @@ test('v53 correções de tela/partida presentes no código', () => {
     'boot-error"]\')?.remove()',
   ]) assert.ok(main.includes(token), token);
   const audio = read('src/audio.ts');
-  for (const token of ['setInMatch', 'activeShots >= 10', 'reusa o buffer de ruído']) {
+  for (const token of ['setInMatch', 'activeShots >= 8', 'reusa o buffer de ruído']) {
     assert.ok(audio.includes(token), token);
   }
   const java = read('android/src/com/erick/ilhbermuda/parte1/MainActivity.java');
@@ -168,11 +168,11 @@ test('v53 correções de tela/partida presentes no código', () => {
 
 test('v53 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.ok(manifest.includes('android:versionCode="67"'));
+  assert.ok(manifest.includes('android:versionCode="68"'));
   assert.ok(manifest.includes('package="com.erick.ilhbermuda.parte1"'));
   assert.ok(manifest.includes('sensorLandscape'));
   const pkg = JSON.parse(read('package.json'));
-  assert.ok(pkg.version.startsWith('62.0.0'), pkg.version);
+  assert.ok(pkg.version.startsWith('63.0.0'), pkg.version);
 });
 
 test('auditoria online: reconexão, snapshot, loja, zumbi, vazamentos', async () => {

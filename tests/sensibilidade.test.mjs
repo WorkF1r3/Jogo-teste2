@@ -83,6 +83,7 @@ test('partida: mesmo arrastar gira proporcional à sensibilidade, sem reiniciar'
   // ADS na partida real
   match.toggleScope();
   assert.equal(match.isScoped, true);
+  match.adsBlend = 1; // v63: ADS sobe em ~160ms; aqui mede o blend completo
   const scoped = dragYaw(match, settings, 100);
   assert.ok(Math.abs(scoped / mid - 0.85) < 1e-6, 'mira de ferro gira 85% do livre (v42: menos pesada)');
 });
