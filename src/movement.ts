@@ -95,10 +95,14 @@ export function groundMoveSpeed(input: MoveInput, opts: GroundMoveOptions): numb
     && !opts.reloading && !opts.healing
     && (autoSprint || (opts.sprintHeld && input.forwardK > 0.45));
   let speed = (sprinting ? 6.9 : 4.7) * mult; // v48: rápido porém controlado
-  if (input.forwardK < -0.2) speed *= 0.74;
-  else if (Math.abs(input.x) > Math.abs(input.y)) speed *= 0.88;
   if (opts.stance === 'crouch') speed = 2.9 * mult;
   if (opts.stance === 'prone') speed = 1.7 * mult;
+  // v59: direção vale também agachado/deitado (antes rastejar p/
+  // trás/lado era tão rápido quanto p/ frente = anda torto)
+  if (input.forwardK < -0.2) speed *= opts.stance === 'prone' ? 0.55 : 0.74;
+  else if (Math.abs(input.x) > Math.abs(input.y)) {
+    speed *= opts.stance === 'prone' ? 0.62 : opts.stance === 'crouch' ? 0.8 : 0.88;
+  }
   if (opts.scoped) speed = Math.min(speed, (opts.scopeZoom ?? 0) >= 4 ? 2.7 : 3.5);
   else if (opts.firing) speed = Math.min(speed, 4.5);
   if (opts.reloading) speed = Math.min(speed, 4.3);
@@ -207,6 +211,9 @@ export interface PoseOptions {
   underwater?: boolean;
   swimSpeed?: number;
   seated?: boolean;
+  /** v60: reclinação do encosto (rad) e braços no volante do motorista */
+  seatedLean?: number;
+  seatedDriver?: boolean;
   /** distância punho->apoio da arma (m), p/ mão esquerda alcançar */
   weaponReach?: number;
   /** false = sem arma nas mãos (lobby/idle): braços relaxados balançam */

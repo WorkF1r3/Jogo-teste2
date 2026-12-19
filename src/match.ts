@@ -13,8 +13,8 @@ import {
   findNearbyVehicle, findNearbyZipline, findNearbyLaunchPad,
   findSafeVehicleExitPoint, sampleZiplinePoint, getZiplineLength,
   applyVehicleWeaponDamage, getVehicleColliderDims,
-  cameraClearFraction, moveWithWorldCollision, collidersInBox,
-  vehicleHitsPoint, vehicleRunOverDamage,
+  cameraClearFraction, moveWithWorldCollision, collidersInBox, stanceCollider,
+  vehicleHitsPoint, vehicleRunOverDamage, vehicleRunOverImpulse, vehicleDriverSeat, vehicleSeats, vehicleSeatCount, vehicleSeatWorld, vehicleSeatFit,
   type VehicleState, type WorldColliders,
 } from './map/worldData.ts';
 import type { LaunchPadDef, ZiplineDef } from './map/types.ts';
@@ -90,6 +90,10 @@ export interface MatchHost {
     updateVisual(state: VehicleState): void;
     setDestroyed(id: string, destroyed: boolean): void;
   } | null;
+  /** v58: plataforma do lançador gira/inclina acompanhando a mira. */
+  launchPadVisuals?(): {
+    setPadAim(id: string, dirX: number, dirZ: number, angleDeg: number): void;
+  } | null;
   /** Parte 5: pinta/restaura a carroceria com a skin de veículo equipada. */
   paintVehicle?(id: string, paint: { body: number; emissive: number; emissiveIntensity: number } | null): void;
   onSnapshot(s: MatchSnapshot): void;
@@ -102,6 +106,8 @@ export interface MatchHost {
   sfx(name: string, arg?: string | boolean): void;
   /** v40: escala de efeitos por qualidade (fraco = menos partícula). */
   particleScale?(): number;
+  /** v61: LOD de bot pelo degrau EFETIVO (automático incluído). */
+  botLodDistance?(): number;
 }
 
 export type MatchEvent =
@@ -239,7 +245,8 @@ export interface Bot {
   weaponMesh: THREE.Group;
   figure?: HumanFigure; // v24: modelo humano novo (sem quadrado)
   animSpeed?: number; animTurnRate?: number; stanceBlend?: StanceBlend;
-  velX?: number; velZ?: number; landImpact?: number; netStance?: Stance;
+  velX?: number; velZ?: number; landImpact?: number; netStance?: Stance; knockUntil?: number;
+  seatVehicle?: VehicleState | null; seatIndex?: number; // v59 passageiro bot
   gender?: Gender; outfitId?: string; backpackId?: string; helmetLevel?: number; vestLevel?: number;
   nameSprite: THREE.Sprite | null;
   jumpAt: number;
@@ -348,6 +355,7 @@ export interface HumanState {
   repairAcc: number;
   wallRechargeT: number; // Parte 13: recarga da parede de gel do convidado (BR)
   driving: VehicleState | null; // Parte 14: veículo que o convidado dirige (host simula)
+  passengerVehicle?: VehicleState | null; passengerSeat?: number; // v59 convidado passageiro
   launcherAimPadId?: string | null; // v46: convidado em cima do lançador apontando
   launchVel?: { x: number; y: number; z: number } | null; // v46: voo do lançador (host simula)
   coinsCollected: number;
@@ -398,6 +406,7 @@ export interface NetSnapshot {
 const TOTAL_PLAYERS = 50; // mínimo pedido: 50 por partida BR
 const PLANE_Y = 175;
 const clamp = THREE.MathUtils.clamp;
+const UP_Y = new THREE.Vector3(0, 1, 0); // v61: sem alocar por tiro
 const lerp = THREE.MathUtils.lerp;
 
 function mat(color: number, rough = 0.7): THREE.MeshStandardMaterial {
@@ -464,6 +473,11 @@ export class Match {
   private playerReady = false;
   private planeDir = new THREE.Vector3(1, 0, 0);
   private planePos = new THREE.Vector3();
+  // v61: câmera de veículo com feed-forward (sem atraso/solavanco no voo)
+  private camPrevClear: THREE.Vector3 | null = null;
+  private camScratchA = new THREE.Vector3();
+  private camScratchB = new THREE.Vector3();
+  private lastRotorLevelSent = -1;
   private planeT = 0;
   private prepLeft = 25; // v32: pré-jogo na cabine, contagem 25s
   private nickname: string;
@@ -522,6 +536,8 @@ export class Match {
   private underwater = false;
   private oxygen = OXYGEN_MAX;
   private swimVert = 0; // +1 subir, -1 mergulhar (botões do HUD/teclas)
+  private swimBlend = 0; // v59: transição suave superfície/submerso
+  private underBlend = 0;
   private heliVert = 0; // v33: +1 subir, -1 descer (botões do HUD/teclas)
   private fallVel = new THREE.Vector3();
   private firing = false;
@@ -553,12 +569,20 @@ export class Match {
   private zoneTick = 0;
   private airdrop: { pos: THREE.Vector3; group: THREE.Group; chute: THREE.Group; landed: boolean; spawned: boolean } | null = null;
   private tracers: Array<{ mesh: THREE.Mesh; life: number }> = [];
+  // v61: pool de tracers — antes cada tiro criava geometria+material novos
+  // e descartava 90ms depois (lixo de GPU/CPU no meio do tiroteio).
+  private tracerPool: THREE.Mesh[] = [];
+  private tracerGeo: THREE.CylinderGeometry | null = null;
+  private tracerDir = new THREE.Vector3();
   private recentShots: Array<{ x: number; z: number; t: number; enemy?: boolean }> = [];
   // Parte 3: veículos / tirolesa / lançador / granada / parede
   vehicles: VehicleState[] = [];
   private collidersCache: WorldColliders | null = null;
   private driving: VehicleState | null = null;
+  private passengerVehicle: VehicleState | null = null; // v59 jogador passageiro
+  private passengerSeat = 1;
   private runOverCd = new Map<Bot, number>();
+  private runOverPlayerCd = 0;
   private ziplineRide: { zip: ZiplineDef; reverse: boolean; t: number; length: number } | null = null;
   private launchVel: THREE.Vector3 | null = null;
   // v46: em cima do lançador apontando (não lança ao encostar/tocar)
@@ -880,6 +904,8 @@ export class Match {
       underwater: opts.underwater ?? false,
       swimSpeed: opts.swimSpeed,
       seated: opts.seated,
+      seatedLean: opts.seatedLean,
+      seatedDriver: opts.seatedDriver,
       strafe: opts.strafe,
       recoil: opts.recoil,
       weaponReach: bot.weapon ? WEAPON_MODEL_SPECS[bot.weapon.id].foregrip.z - WEAPON_MODEL_SPECS[bot.weapon.id].grip.z : 0.28,
@@ -1095,10 +1121,10 @@ export class Match {
       Math.cos(yaw) * Math.cos(this.cabinLook.pitch),
     );
     this.host.camera.lookAt(eye.clone().add(dir.multiplyScalar(10)));
-    this.host.hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
+    this.host.hero.update(t, 0, 0, false, { seated: true, seatedLean: 0.08, speedMps: 0 });
     this.bots.forEach((bot, i) => {
       this.poseBot(bot, t + i * 0.37, 0, 0, false, {
-        seated: i < this.cabin.seats.length, speedMps: 0,
+        seated: i < this.cabin.seats.length, seatedLean: 0.08, speedMps: 0,
       });
     });
     this.playerGroup.position.copy(this.playerPos);
@@ -1351,7 +1377,9 @@ export class Match {
     b: { minX: number; maxX: number; minZ: number; maxZ: number },
   ): void {
     const cols = this.colliders();
-    moveWithWorldCollision(pos, dx, dz, cols);
+    const sc = pos === this.playerPos && !this.swimming
+      ? stanceCollider(this.stance) : { radius: 0.42, height: 1.7 };
+    moveWithWorldCollision(pos, dx, dz, cols, sc.radius, sc.height);
     pos.x = clamp(pos.x, b.minX, b.maxX);
     pos.z = clamp(pos.z, b.minZ, b.maxZ);
     this.collideIce(pos);
@@ -1370,6 +1398,67 @@ export class Match {
   get isLauncherAiming(): boolean { return this.launcherAimPad !== null; }
   get isAutoSprinting(): boolean { return this.autoSprint; }
 
+  /** v59: assentos ocupados/livres (motorista, jogador, convidados, bots). */
+  private takenSeats(v: VehicleState): Set<number> {
+    const taken = new Set<number>();
+    if (v.occupied) taken.add(0);
+    if (this.passengerVehicle === v) taken.add(this.passengerSeat);
+    for (const b of this.bots) {
+      if (b.seatVehicle === v) taken.add(b.seatIndex ?? 1);
+      if (b.human?.passengerVehicle === v) taken.add(b.human.passengerSeat ?? 1);
+    }
+    return taken;
+  }
+  private freeSeat(v: VehicleState): number {
+    const taken = this.takenSeats(v);
+    for (let i = 1; i < vehicleSeatCount(v.def.kind); i++) {
+      if (!taken.has(i)) return i;
+    }
+    return -1;
+  }
+  private vehicleEnterable(v: VehicleState): boolean {
+    return !v.destroyed && !v.sunkInWater && (!v.occupied || this.freeSeat(v) > 0);
+  }
+  /** Bots aliados sentam nos lugares livres quando o jogador para. */
+  private boardAllyBots(v: VehicleState, t: number): void {
+    if (Math.abs(v.speed) > 2.5) return;
+    for (const bot of this.bots) {
+      if (!bot.alive || bot.team !== 'ally' || bot.human || bot.downed) continue;
+      if (bot.seatVehicle === v) continue;
+      if (bot.pos.distanceTo(new THREE.Vector3(v.x, v.y, v.z)) > 16) continue;
+      const seat = this.freeSeat(v);
+      if (seat < 0) break;
+      bot.seatVehicle = v; bot.seatIndex = seat;
+      this.toast(`🪑 ${bot.name} sentou no lugar ${seat + 1}`);
+    }
+    this.poseSeatedBots(v, t);
+  }
+  private poseSeatedBots(v: VehicleState, t: number): void {
+    for (const bot of this.bots) {
+      if (bot.seatVehicle !== v || !bot.alive) continue;
+      const w = vehicleSeatWorld(v, bot.seatIndex ?? 1);
+      bot.pos.set(w.x, w.y + 1.02, w.z);
+      bot.yaw = v.yaw;
+      bot.group.position.set(w.x, w.y, w.z);
+      bot.group.rotation.set(0.06, v.yaw, 0);
+      bot.weaponMesh.visible = false;
+      this.poseBot(bot, t, 0, 0, false, {
+        seated: true, seatedLean: vehicleSeatFit(v.def.kind).lean, speedMps: 0,
+      });
+    }
+  }
+  private releaseSeatedBots(v: VehicleState): void {
+    for (const bot of this.bots) {
+      if (bot.seatVehicle !== v) continue;
+      bot.seatVehicle = null;
+      bot.weaponMesh.visible = true;
+      const exit = findSafeVehicleExitPoint(v, this.colliders());
+      bot.pos.set(exit.x + (bot.seatIndex ?? 1) * 0.8, Math.max(exit.y, 0.15), exit.z);
+      bot.group.position.copy(bot.pos);
+      bot.group.rotation.set(0, bot.yaw, 0);
+    }
+  }
+
   /** Ação contextual perto do jogador (veículo/tirolesa/lançador/sair). */
   contextAction(): MatchSnapshot['context'] {
     if (this.gameMode !== 'br') return null;
@@ -1384,14 +1473,18 @@ export class Match {
       }
       return { kind: 'exit', label: `🚪 Sair do ${this.driving.def.name}` };
     }
+    if (this.passengerVehicle) {
+      return { kind: 'exit', label: `🚪 Descer do ${this.passengerVehicle.def.name} (lugar ${this.passengerSeat + 1})` };
+    }
     if (this.ziplineRide || this.launchVel) return null;
     const p = this.playerPos;
     const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
-      this.vehicles.filter((v) => !v.occupied));
+      this.vehicles.filter((v) => this.vehicleEnterable(v)));
     if (nearVeh) {
       const icon = nearVeh.vehicle.def.kind === 'fighter' ? '✈️' : nearVeh.vehicle.def.kind === 'helicopter' ? '🚁'
         : nearVeh.vehicle.def.kind === 'boat' ? '🚤' : nearVeh.vehicle.def.kind === 'moto' ? '🏍️' : '🚗';
-      const verb = (nearVeh.vehicle.def.kind === 'helicopter' || nearVeh.vehicle.def.kind === 'fighter') ? 'Pilotar' : 'Entrar';
+      const verb = nearVeh.vehicle.occupied ? 'Entrar de passageiro'
+        : (nearVeh.vehicle.def.kind === 'helicopter' || nearVeh.vehicle.def.kind === 'fighter') ? 'Pilotar' : 'Entrar';
       return { kind: 'vehicle', label: `${icon} ${verb}: ${nearVeh.vehicle.def.name}` };
     }
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
@@ -1432,12 +1525,12 @@ export class Match {
       this.pendingActions.push('interact');
       return;
     }
-    if (this.driving) { this.exitVehicle(); return; }
+    if (this.driving || this.passengerVehicle) { this.exitVehicle(); return; }
     if (this.launcherAimPad) { this.launchFromLauncher(); return; }
     if (this.ziplineRide || this.launchVel) return;
     const p = this.playerPos;
     const nearVeh = findNearbyVehicle(p.x, p.y, p.z, 4.4,
-      this.vehicles.filter((v) => !v.occupied));
+      this.vehicles.filter((v) => this.vehicleEnterable(v)));
     if (nearVeh) { this.enterVehicle(nearVeh.vehicle); return; }
     const nearZip = findNearbyZipline(p.x, p.y, p.z, 5.2);
     if (nearZip) { this.startZipline(nearZip.zip, nearZip.direction === 'reverse'); return; }
@@ -1446,7 +1539,17 @@ export class Match {
   }
 
   enterVehicle(v: VehicleState): void {
-    if (v.destroyed || v.sunkInWater || v.occupied) return;
+    if (v.destroyed || v.sunkInWater) return;
+    if (v.occupied) {
+      // v59: entra de passageiro no lugar livre (caçamba inclusive)
+      const seat = this.freeSeat(v);
+      if (seat < 0) { this.toast('🚗 Veículo lotado'); return; }
+      this.passengerVehicle = v; this.passengerSeat = seat;
+      this.scoped = false; this.firing = false; this.stance = 'stand';
+      this.toast(`🪑 Passageiro no lugar ${seat + 1} do ${v.def.name} · Sair p/ descer`);
+      this.emitSnapshot();
+      return;
+    }
     this.cancelAutoSprint();
     this.driving = v;
     v.occupied = true;
@@ -1476,8 +1579,19 @@ export class Match {
   }
 
   exitVehicle(): void {
+    if (this.passengerVehicle) {
+      const pv = this.passengerVehicle;
+      this.passengerVehicle = null;
+      const exit = findSafeVehicleExitPoint(pv, this.colliders());
+      this.playerPos.set(exit.x, Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15), exit.z);
+      this.playerWeapon.visible = true;
+      this.grounded = true; this.vy = 0;
+      this.emitSnapshot();
+      return;
+    }
     const v = this.driving;
     if (!v) return;
+    this.releaseSeatedBots(v);
     this.host.paintVehicle?.(v.def.id, null); // restaura a cor original
     v.occupied = false;
     this.driving = null;
@@ -1634,6 +1748,9 @@ export class Match {
   private refreshLauncherAimVisuals(): void {
     if (!this.launcherAimPad) { this.clearLauncherAimVisuals(); return; }
     const info = this.launcherAimInfo();
+    // v58: a plataforma gira p/ o lado apontado e inclina com o ângulo
+    this.host.launchPadVisuals?.()?.setPadAim(
+      this.launcherAimPad.id, -Math.sin(this.yaw), -Math.cos(this.yaw), info.angleDeg);
     if (!this.launcherAimLine) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position',
@@ -2174,18 +2291,50 @@ export class Match {
     this.emitSnapshot();
   }
 
+  /** v59: só levanta se houver espaço p/ a cabeça (vão baixo/teto):
+   *  antes levantava dentro da laje e a câmera cortava o personagem. */
+  private canRaiseTo(height: number): boolean {
+    const cols = this.colliders();
+    const r = 0.4;
+    const x = this.playerPos.x; const z = this.playerPos.z;
+    const feet = this.playerPos.y + 0.3;
+    const head = this.playerPos.y + height;
+    for (const w of cols.walls) {
+      if (head <= w.minY || feet >= w.maxY) continue;
+      if (x > w.minX - r && x < w.maxX + r && z > w.minZ - r && z < w.maxZ + r) return false;
+    }
+    for (const slab of cols.slabs) {
+      const bottom = slab.topY - slab.thickness;
+      if (head <= bottom || feet >= slab.topY) continue;
+      if (x > slab.minX - r && x < slab.maxX + r && z > slab.minZ - r && z < slab.maxZ + r) return false;
+    }
+    return true;
+  }
   toggleCrouch(): void {
-    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad) return;
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad || this.swimming) return;
     this.cancelAutoSprint();
     // Deitado -> agachado -> em pé, sem levantar de uma vez.
-    this.stance = this.stance === 'crouch' ? 'stand' : 'crouch';
+    if (this.stance === 'crouch') {
+      if (!this.canRaiseTo(1.7)) { this.toast('Sem espaço p/ levantar aqui'); return; }
+      this.stance = 'stand';
+    } else {
+      if (this.stance === 'prone' && !this.canRaiseTo(1.24)) return;
+      this.stance = 'crouch';
+    }
     if (this.netRole === 'guest') this.pendingActions.push('crouch');
     this.emitSnapshot();
   }
   toggleProne(): void {
-    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad) return;
+    if (this.phase !== 'ground' || this.driving || this.ziplineRide || this.launcherAimPad || this.swimming) return;
     this.cancelAutoSprint();
-    this.stance = this.stance === 'prone' ? 'stand' : 'prone';
+    // v59: deitado levanta p/ agachado (não teleporta p/ em pé torto)
+    if (this.stance === 'prone') {
+      if (!this.canRaiseTo(1.24)) return;
+      this.stance = 'crouch';
+    } else {
+      this.stance = 'prone';
+      this.scoped = false;
+    }
     if (this.netRole === 'guest') this.pendingActions.push('prone');
     this.emitSnapshot();
   }
@@ -2482,6 +2631,13 @@ export class Match {
     return { origin: this.host.camera.position.clone(), dir: this.aimDirection() };
   }
 
+  /** v59: peito/cabeça do alvo pela postura (deitado não é alvo em pé). */
+  private botHitHeights(bot: Bot): { chest: number; head: number } {
+    const stance = bot.human?.stance ?? bot.netStance ?? 'stand';
+    if (bot.downed || stance === 'prone') return { chest: 0.34, head: 0.52 };
+    if (stance === 'crouch') return { chest: 0.82, head: 1.18 };
+    return { chest: 1.18, head: 1.68 };
+  }
   private headPos(): THREE.Vector3 {
     const h = this.stance === 'prone' ? 0.55 : this.stance === 'crouch' ? 1.2 : 1.62;
     return this.playerPos.clone().add(new THREE.Vector3(0, h, 0));
@@ -2498,8 +2654,9 @@ export class Match {
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
       const scale = bot.group.scale.x;
-      const chest = bot.pos.clone().add(new THREE.Vector3(0, 1.18 * scale, 0));
-      const head = bot.pos.clone().add(new THREE.Vector3(0, 1.68 * scale, 0));
+      const hh = this.botHitHeights(bot);
+      const chest = bot.pos.clone().add(new THREE.Vector3(0, hh.chest * scale, 0));
+      const head = bot.pos.clone().add(new THREE.Vector3(0, hh.head * scale, 0));
       const toChest = chest.clone().sub(origin);
       const dist = toChest.length();
       if (dist > 240) continue;
@@ -2607,13 +2764,23 @@ export class Match {
   private tracer(from: THREE.Vector3, to: THREE.Vector3, color = 0xffd34d): void {
     const len = from.distanceTo(to);
     if (len < 0.5) return;
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, len, 5),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }),
-    );
+    if (!this.tracerGeo) this.tracerGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 5);
+    let mesh = this.tracerPool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(
+        this.tracerGeo,
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9 }),
+      );
+    }
+    const mat = mesh.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = 0.9;
     mesh.position.copy(from).add(to).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-    this.root.add(mesh);
+    mesh.scale.set(1, len, 1);
+    mesh.quaternion.setFromUnitVectors(
+      UP_Y, this.tracerDir.copy(to).sub(from).normalize());
+    mesh.visible = true;
+    if (!mesh.parent) this.root.add(mesh);
     this.tracers.push({ mesh, life: 0.09 });
     if (this.netRole === 'host' && this.netTracerQueue.length < 16) {
       const r1 = (v: number): number => Math.round(v * 10) / 10;
@@ -2738,8 +2905,9 @@ export class Match {
     for (const bot of this.bots) {
       if (!bot.alive || bot.team !== 'enemy' || bot.state === 'plane') continue;
       const bs = bot.group.scale.x;
-      const headC = bot.pos.clone().add(new THREE.Vector3(0, 1.73 * bs, 0));
-      const bodyC = bot.pos.clone().add(new THREE.Vector3(0, 1.12 * bs, 0));
+      const hh = this.botHitHeights(bot);
+      const headC = bot.pos.clone().add(new THREE.Vector3(0, (hh.head + 0.05) * bs, 0));
+      const bodyC = bot.pos.clone().add(new THREE.Vector3(0, (hh.chest - 0.06) * bs, 0));
       const tHead = this.raySphere(origin, dir, headC, 0.3 * bs);
       const tBody = this.raySphere(origin, dir, bodyC, 0.52 * bs);
       const t = Math.min(tHead, tBody);
@@ -3126,9 +3294,12 @@ export class Match {
       tr.life -= dt;
       (tr.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, tr.life / 0.09) * 0.9;
       if (tr.life <= 0) {
-        tr.mesh.removeFromParent();
-        tr.mesh.geometry.dispose();
-        (tr.mesh.material as THREE.Material).dispose();
+        tr.mesh.visible = false;
+        if (this.tracerPool.length < 64) this.tracerPool.push(tr.mesh);
+        else {
+          tr.mesh.removeFromParent();
+          (tr.mesh.material as THREE.Material).dispose();
+        }
         this.tracers.splice(i, 1);
       }
     }
@@ -3414,45 +3585,99 @@ export class Match {
     );
     const floorY = Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.6;
     camPos.y = Math.max(camPos.y, floorY);
-    const clear = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camPos);
-    this.host.camera.position.lerp(clear, Math.min(1, dt * 10));
-    this.host.camera.lookAt(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)));
+    const anchor = this.camScratchA.set(this.playerPos.x, this.playerPos.y + 1.3, this.playerPos.z);
+    const clear = this.clearCameraPos(anchor, camPos);
+    // v61 (voo travando): o encaixe antigo disparava pelo ATRASO da
+    // câmera — a 38–72 m/s o lerp ficava >3,2 m atrás do alvo e a
+    // câmera teleportava quase todo frame (solavanco). Agora ela
+    // acompanha o deslocamento do alvo (feed-forward, sem atraso) e
+    // só suaviza o resíduo; encaixe direto só quando o ponto livre
+    // PULA de verdade (parede/carro entrou no caminho — v59).
+    const cam = this.host.camera.position;
+    if (!this.camPrevClear) {
+      cam.copy(clear);
+      this.camPrevClear = clear.clone();
+    } else {
+      const jump = this.camScratchB.copy(clear).sub(this.camPrevClear);
+      if (jump.length() > 3.2) {
+        cam.copy(clear);
+      } else {
+        cam.add(jump);
+        cam.lerp(clear, 1 - Math.exp(-14 * dt));
+      }
+      this.camPrevClear.copy(clear);
+    }
+    this.host.camera.lookAt(anchor);
   }
 
-  /** v36: atropelar dá dano por velocidade, com cooldown por alvo. */
+  /** v58: batida joga a pessoa longe e p/ cima — dano e voo crescem
+   *  com a velocidade/massa; vale bot, jogador e convidado online. */
   private applyVehicleRunOver(
     v: VehicleState, driverTeam: 'ally' | 'enemy', byPlayer: boolean,
     driverName: string, attacker?: Bot,
   ): void {
     if ((v.def.kind === 'helicopter' || v.def.kind === 'fighter') && !canExitHelicopter(v, this.colliders())) return;
-    const speed = Math.hypot(v.speed, v.strafeSpeed ?? 0);
-    const dmg = vehicleRunOverDamage(speed, v.def.kind);
-    if (dmg <= 0) return;
+    const speed = Math.hypot(v.vx, v.vz);
+    const imp = vehicleRunOverImpulse(speed, v.def.kind);
+    // v59: devagar/aliado não atravessa a pessoa: empurra p/ fora
+    // do carro e freia, sem dano (antes sobrepunha e passava).
+    const dirX = speed > 0.01 ? v.vx / speed : Math.sin(v.yaw);
+    const dirZ = speed > 0.01 ? v.vz / speed : Math.cos(v.yaw);
+    let hitAny = false;
     for (const bot of this.bots) {
-      if (!bot.alive || bot.team === driverTeam || bot.state !== 'ground') continue;
+      if (!bot.alive || bot.state !== 'ground') continue;
+      if (bot.team === driverTeam || imp.damage <= 0) {
+        if (!bot.human?.driving && vehicleHitsPoint(v, bot.pos, 0.1)) {
+          const dx = bot.pos.x - v.x; const dz = bot.pos.z - v.z;
+          const d = Math.max(0.2, Math.hypot(dx, dz));
+          bot.pos.x += (dx / d) * 0.55;
+          bot.pos.z += (dz / d) * 0.55;
+          v.speed *= 0.82; v.vx *= 0.82; v.vz *= 0.82;
+        }
+        continue;
+      }
       if (attacker && bot === attacker) continue;
+      if (bot.human?.driving) continue; // sentado em veículo não é atropelado
       if ((this.runOverCd.get(bot) ?? 0) > this.time) continue;
       if (!vehicleHitsPoint(v, bot.pos)) continue;
       this.runOverCd.set(bot, this.time + 1.1);
-      const dirX = Math.sin(v.yaw) * Math.sign(v.speed || 1);
-      const dirZ = Math.cos(v.yaw) * Math.sign(v.speed || 1);
-      bot.pos.x += dirX * 1.4; bot.pos.z += dirZ * 1.4;
-      bot.velX = dirX * Math.min(9, speed * 0.55);
-      bot.velZ = dirZ * Math.min(9, speed * 0.55);
-      this.damageBot(bot, dmg, byPlayer, false, `${driverName} (atropelamento)`, attacker);
-      v.speed *= 0.82;
-      if (byPlayer) this.toast(`🚗 Atropelou ${bot.name}: ${dmg} de dano`);
-    }
-    // convidado inimigo atropela o anfitrião
-    if (driverTeam === 'enemy' && this.hp > 0 && this.phase === 'ground'
-      && vehicleHitsPoint(v, this.playerPos)) {
-      const key = attacker as Bot;
-      if (!key || (this.runOverCd.get(key) ?? 0) <= this.time) {
-        if (key) this.runOverCd.set(key, this.time + 1.1);
-        this.damagePlayer(dmg, `${driverName} (atropelamento)`,
-          new THREE.Vector3(v.x, v.y, v.z), attacker);
-        v.speed *= 0.82;
+      bot.pos.x += dirX * 1.2; bot.pos.z += dirZ * 1.2;
+      bot.velX = dirX * imp.horizontal;
+      bot.velZ = dirZ * imp.horizontal;
+      bot.vy = imp.vertical;
+      bot.knockUntil = this.time + 0.9;
+      if (bot.human) {
+        bot.human.velX = bot.velX; bot.human.velZ = bot.velZ;
+        bot.human.vy = imp.vertical;
+        bot.human.grounded = false;
+        bot.human.stance = 'stand';
       }
+      this.damageBot(bot, imp.damage, byPlayer, false, `${driverName} (atropelamento)`, attacker);
+      hitAny = true;
+      if (byPlayer) this.toast(`🚗 Atropelou ${bot.name}: ${imp.damage} de dano`);
+    }
+    // convidado inimigo atropela o anfitrião: dano + voo igual
+    if (driverTeam === 'enemy' && this.hp > 0 && this.phase === 'ground'
+      && !this.driving && this.runOverPlayerCd <= this.time
+      && vehicleHitsPoint(v, this.playerPos)) {
+      this.runOverPlayerCd = this.time + 1.1;
+      this.playerPos.x += dirX * 1.2;
+      this.playerPos.z += dirZ * 1.2;
+      this.playerVel.x = dirX * imp.horizontal;
+      this.playerVel.z = dirZ * imp.horizontal;
+      this.vy = imp.vertical;
+      this.grounded = false;
+      this.stance = 'stand';
+      this.cancelAutoSprint();
+      this.damagePlayer(imp.damage, `${driverName} (atropelamento)`,
+        new THREE.Vector3(v.x, v.y, v.z), attacker);
+      hitAny = true;
+    }
+    if (hitAny) {
+      v.speed *= imp.vehicleSlow;
+      v.vx *= imp.vehicleSlow;
+      v.vz *= imp.vehicleSlow;
+      if (v.strafeSpeed) v.strafeSpeed *= imp.vehicleSlow;
     }
   }
 
@@ -3534,9 +3759,15 @@ export class Match {
       const heliIn = this.heliCameraInputs(v, this.yaw, this.moveX, this.moveY);
       stepHelicopter(v, heliIn.forward, turn, Math.max(0, this.heliVert),
         Math.max(0, -this.heliVert), this.sprint, dt, this.colliders(), heliIn.strafe);
-      this.host.sfx('heli-rotor-level', String(Math.round(v.rotorSpeed * 100)));
+      // v61: nível do rotor só quando muda (antes: chamada de áudio
+      // todo frame a 120 Hz, churn à toa no caminho quente do voo)
+      const rotorLevel = Math.round(v.rotorSpeed * 20);
+      if (rotorLevel !== this.lastRotorLevelSent) {
+        this.lastRotorLevelSent = rotorLevel;
+        this.host.sfx('heli-rotor-level', String(rotorLevel * 5));
+      }
     } else {
-      stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders());
+      stepGroundVehicle(v, this.moveY, this.moveX, false, this.sprint, dt, this.colliders(), this.iceWalls.map((w) => w.aabb));
     }
     const visuals = this.host.vehicleVisuals?.();
     visuals?.updateVisual(v);
@@ -3554,9 +3785,12 @@ export class Match {
     }
     if (v.lastCollisionDamage > 0) this.host.sfx('tone', 'crash');
     this.applyVehicleRunOver(v, 'ally', true, this.nickname);
-    // jogador sentado no veículo
+    // jogador sentado no veículo (posição de jogo = centro)
     this.playerPos.set(v.x, v.y + 0.55, v.z);
     this.facing = v.yaw;
+    // v59: visual no assento do modelo, cabeça abaixo do teto
+    const sw = vehicleSeatWorld(v, 0);
+    const seatWorld = new THREE.Vector3(sw.x, sw.y, sw.z);
     if (v.def.kind !== 'helicopter' && v.def.kind !== 'fighter') {
       // câmera/mira acompanham a direção do veículo terrestre
       // (no voo quem manda é o arrasto/joystick do piloto — v51)
@@ -3567,17 +3801,44 @@ export class Match {
       this.pitch = lerp(this.pitch, 0.34, dt * 3);
     }
     const hero = this.host.hero;
-    hero.group.rotation.x = 0.1;
-    hero.group.position.set(0, -0.32, 0);
+    hero.group.rotation.x = 0.06;
+    hero.group.position.set(0, 0, 0);
     hero.group.scale.set(1, 1, 1);
-    hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
-    this.playerGroup.position.copy(this.playerPos);
+    hero.update(t, 0, 0, false, {
+      seated: true, seatedDriver: true,
+      seatedLean: vehicleSeatFit(v.def.kind).lean, speedMps: 0,
+    });
+    this.playerGroup.position.copy(seatWorld);
     this.playerGroup.rotation.y = this.facing;
     this.playerWeapon.visible = false;
+    this.boardAllyBots(v, t);
+    this.poseSeatedBots(v, t);
     this.followCamera(v.def.kind === 'fighter' ? 21 : v.def.kind === 'helicopter' ? 15.5
       : v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5,
     v.def.kind === 'fighter' ? 6.4 : v.def.kind === 'helicopter' ? 5.2 : 3.8, dt,
     v.def.kind === 'fighter' || v.def.kind === 'helicopter');
+  }
+
+  private updatePassenger(dt: number, t: number): void {
+    const v = this.passengerVehicle;
+    if (!v) return;
+    if (v.destroyed || v.sunkInWater) { this.exitVehicle(); return; }
+    this.host.vehicleVisuals?.()?.updateVisual(v);
+    this.playerPos.set(v.x, v.y + 0.55, v.z);
+    this.facing = v.yaw;
+    const w = vehicleSeatWorld(v, this.passengerSeat);
+    const hero = this.host.hero;
+    hero.group.rotation.x = 0.06;
+    hero.group.position.set(0, 0, 0);
+    hero.group.scale.set(1, 1, 1);
+    hero.update(t, 0, 0, false, {
+      seated: true, seatedLean: vehicleSeatFit(v.def.kind).lean, speedMps: 0,
+    });
+    this.playerGroup.position.set(w.x, w.y, w.z);
+    this.playerGroup.rotation.y = this.facing;
+    this.playerWeapon.visible = false;
+    this.poseSeatedBots(v, t);
+    this.followCamera(v.def.kind === 'boat' ? 11.5 : v.def.kind === 'moto' ? 8 : 9.5, 3.8, dt);
   }
 
   private updateZipline(dt: number, t: number): void {
@@ -3749,6 +4010,7 @@ export class Match {
 
     // Parte 3: dirigindo / tirolesa / voo do lançador têm movimento próprio
     if (this.driving) { this.updateDriving(dt, t); return; }
+    if (this.passengerVehicle) { this.updatePassenger(dt, t); return; }
     if (this.ziplineRide) { this.updateZipline(dt, t); return; }
     if (this.launchVel) { this.updateLaunched(dt, t); return; }
     if (this.launcherAimPad) {
@@ -3912,18 +4174,28 @@ export class Match {
     const hero = this.host.hero;
     const proneK = this.stanceBlend.prone;
     const crouchK = this.stanceBlend.crouch;
-    const swimTilt = this.swimming ? (this.underwater ? 0.55 + this.pitch * 0.5 : 0.82) : 0;
+    // v59: corpo na água alinhado com a superfície: antes a origem
+    // (pés a -1,25) + inclinação 0,82 deixava a cabeça submersa
+    // nadando na superfície e o corpo torto. Agora o visual sobe
+    // p/ a linha d'água, inclina ~65° na superfície e acompanha o
+    // pitch mergulhando, com transição suave entre os dois.
+    this.swimBlend = damp(this.swimBlend, this.swimming ? 1 : 0, 6, dt);
+    this.underBlend = damp(this.underBlend, this.swimming && this.underwater ? 1 : 0, 5, dt);
+    const swimK = this.swimBlend;
+    const underK = this.underBlend;
+    const swimTilt = (1.12 * (1 - underK)
+      + Math.max(0.35, Math.min(1.3, 0.95 + this.pitch * 0.55)) * underK) * swimK;
     hero.group.rotation.x = damp(hero.group.rotation.x,
-      this.swimming ? swimTilt : proneK * 1.38, 8, dt);
+      swimK > 0.02 ? swimTilt : proneK * 1.32, 8, dt);
     hero.group.position.y = damp(hero.group.position.y,
-      !this.swimming ? proneK * 0.32 : 0, 9, dt);
+      swimK > 0.02 ? swimK * (0.82 - underK * 0.3) : proneK * 0.18, 9, dt);
     hero.group.position.z = damp(hero.group.position.z,
-      !this.swimming ? -proneK * 0.55 : 0, 9, dt);
+      swimK > 0.02 ? -0.42 * swimK : -proneK * 0.72, 9, dt);
     hero.group.scale.set(1, 1, 1); // sem deformar para agachar
     const reloadProgress = this.reloadLeft > 0
       ? 1 - this.reloadLeft / Math.max(0.1, WEAPONS[this.slots[this.activeSlot]?.id ?? 'mini-uzi'].reloadTime)
       : -1;
-    hero.update(t, this.swimming ? Math.max(0.35, moving) : moving,
+    hero.update(t, moving,
       !this.swimming && (this.scoped || this.firing || this.punchLeft > 0)
         ? 1 : this.slots[this.activeSlot] ? 0.48 : 0,
       this.swimming, {
@@ -3950,8 +4222,10 @@ export class Match {
 
     // Câmera: altura mistura pela postura, balanço leve ao correr e
     // mergulho de pouso, sem tirar a sensibilidade das configurações.
-    const camDist = this.scoped ? 2.55 : 5.9;
-    const headH = 1.7 - crouchK * 0.45 - proneK * 0.95;
+    const camDist = this.scoped ? 2.55 : this.swimming ? 6.4 : 5.9;
+    const headH = this.swimming
+      ? 0.62 - underK * 0.25
+      : 1.7 - crouchK * 0.45 - proneK * 0.95;
     const bob = Math.sin(this.cameraBobPhase * 2) * 0.035 * moving
       * (this.scoped ? 0.25 : 1)
       - landingAbsorb(this.time - this.landedAt, this.landImpact) * 0.09;
@@ -3961,8 +4235,8 @@ export class Match {
       this.playerPos.y + headH + bob + Math.sin(this.pitch) * camDist,
       this.playerPos.z + Math.cos(this.yaw) * Math.cos(this.pitch) * camDist,
     ).add(shoulder);
-    const floorY = this.underwater
-      ? getTerrainHeight(camPos.x, camPos.z) + 0.4
+    const floorY = this.swimming
+      ? getTerrainHeight(camPos.x, camPos.z) + 0.35
       : Math.max(getTerrainHeight(camPos.x, camPos.z), 0) + 0.45;
     camPos.y = Math.max(camPos.y, floorY);
     const clearCam = this.clearCameraPos(this.playerPos.clone().add(new THREE.Vector3(0, headH, 0)), camPos);
@@ -4005,7 +4279,7 @@ export class Match {
         }
         if (bot.state === 'chute' && bot.chuteRig) {
           bot.chuteOpen = chuteOpenStep(bot.chuteOpen ?? 0, dt);
-          const far = bot.pos.distanceTo(this.playerPos) > 190;
+          const far = bot.pos.distanceTo(this.playerPos) > (this.host.botLodDistance?.() ?? 190);
           bot.chute.visible = !far; // LOD: longe some o detalhe
           if (!far) bot.chuteRig.update(t + bot.pos.x * 0.01, bot.chuteOpen, 0);
         }
@@ -4070,8 +4344,11 @@ export class Match {
       // LOD p/ 50 jogadores: bot longe atualiza 1 a cada 3 frames (dt compensado)
       // e some do render; perto do jogador, IA cheia todo frame.
       const farDist = Math.hypot(bot.pos.x - this.playerPos.x, bot.pos.z - this.playerPos.z);
-      const lodDist = { minimo: 95, baixo: 120, medio: 160, alto: 190, ultra: 240, auto: 180 }[ // v53: minimo faltava
-        this.host.getSettings().quality] ?? 190;
+      // v61: antes 'auto' era sempre 180m, ignorando o degrau real —
+      // fraco no Mínimo desenhava/pensava bot longe igual ao Alto.
+      const lodDist = this.host.botLodDistance?.()
+        ?? { minimo: 95, baixo: 120, medio: 160, alto: 190, ultra: 240, auto: 180 }[
+          this.host.getSettings().quality] ?? 190;
       if (this.gameMode === 'br' && farDist > lodDist && !bot.combatPlayer
         && !(bot.human && bot.human.connected)) {
         bot.group.visible = false;
@@ -4211,7 +4488,9 @@ export class Match {
       }
     }
     const botVel = { x: bot.velX ?? 0, z: bot.velZ ?? 0 };
-    stepPlanarVelocity(botVel, wishX, wishZ, dt);
+    const knocked = (bot.knockUntil ?? 0) > this.time;
+    stepPlanarVelocity(botVel, knocked ? 0 : wishX, knocked ? 0 : wishZ, dt,
+      'stand', !knocked);
     bot.velX = botVel.x; bot.velZ = botVel.z;
     bot.animSpeed = Math.hypot(botVel.x, botVel.z);
     moving = Math.min(1, bot.animSpeed / 7.5);
@@ -4225,8 +4504,20 @@ export class Match {
     const support = botSwimming
       ? -1.25
       : Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
-    bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, Math.min(1, dt * 14));
-    if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+    if (bot.vy !== 0 || bot.pos.y > support + 0.03) {
+      // v58: voando do atropelamento — gravidade até pousar
+      bot.vy -= 24 * dt;
+      bot.pos.y += bot.vy * dt;
+      if (bot.pos.y <= support) {
+        bot.pos.y = support;
+        bot.landImpact = Math.max(0, -bot.vy);
+        bot.vy = 0;
+        bot.knockUntil = 0;
+      }
+    } else {
+      bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, Math.min(1, dt * 14));
+      if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+    }
 
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
@@ -6034,8 +6325,14 @@ export class Match {
 
   private syncActorVisual(bot: Bot, moving: number, t: number, armsForward = false): void {
     const support = Math.max(this.host.supportHeight(bot.pos.x, bot.pos.y, bot.pos.z), 0.15);
-    bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, 0.4);
-    if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+    if (bot.vy !== 0 || bot.pos.y > support + 0.03) {
+      bot.vy -= 24 * (1 / 60);
+      bot.pos.y += bot.vy * (1 / 60);
+      if (bot.pos.y <= support) { bot.pos.y = support; bot.vy = 0; bot.knockUntil = 0; }
+    } else {
+      bot.pos.y = support > bot.pos.y ? support : lerp(bot.pos.y, support, 0.4);
+      if (Math.abs(bot.pos.y - support) < 0.05) bot.pos.y = support;
+    }
     bot.group.position.copy(bot.pos);
     bot.group.rotation.y = bot.yaw;
     if (!bot.downed) bot.group.rotation.x = bot.zombie === 'corredor' ? 0.1 : 0;
@@ -7023,7 +7320,14 @@ export class Match {
   /** Parte 14: convidado entra no veículo (anfitrião valida e simula). */
   private enterHumanVehicle(bot: Bot, v: VehicleState): void {
     const human = bot.human!;
-    if (v.destroyed || v.sunkInWater || v.occupied) return;
+    if (v.destroyed || v.sunkInWater) return;
+    if (v.occupied) {
+      const seat = this.freeSeat(v);
+      if (seat < 0) return;
+      human.passengerVehicle = v; human.passengerSeat = seat;
+      this.netEventTo(human, { type: 'toast', text: `🪑 Passageiro no lugar ${seat + 1} · Sair p/ descer` });
+      return;
+    }
     human.driving = v;
     v.occupied = true;
     v.seatIndex = 0;
@@ -7043,8 +7347,18 @@ export class Match {
   /** Parte 14: convidado sai do veículo em ponto seguro ao lado. */
   private exitHumanVehicle(bot: Bot): void {
     const human = bot.human!;
+    if (human.passengerVehicle) {
+      const pv = human.passengerVehicle;
+      human.passengerVehicle = null;
+      const exit = findSafeVehicleExitPoint(pv, this.colliders());
+      bot.pos.set(exit.x, Math.max(this.host.supportHeight(exit.x, exit.y + 1, exit.z), 0.15), exit.z);
+      bot.group.position.copy(bot.pos);
+      bot.weaponMesh.visible = true;
+      return;
+    }
     const v = human.driving;
     if (!v) return;
+    this.releaseSeatedBots(v);
     v.occupied = false;
     human.driving = null;
     bot.group.rotation.x = 0;
@@ -7134,11 +7448,11 @@ export class Match {
   /** Parte 14: convidado dirige veículo/lancha no BR; CS/zumbis não têm veículos. */
   private humanInteract(bot: Bot): void {
     const human = bot.human!;
-    if (human.driving) { this.exitHumanVehicle(bot); return; }
+    if (human.driving || human.passengerVehicle) { this.exitHumanVehicle(bot); return; }
     if (human.launcherAimPadId) { this.launchHumanLauncher(bot); return; }
     if (human.launchVel) return;
     const nearVeh = findNearbyVehicle(bot.pos.x, bot.pos.y, bot.pos.z, 4.4,
-      this.vehicles.filter((v) => !v.occupied));
+      this.vehicles.filter((v) => this.vehicleEnterable(v)));
     if (nearVeh) { this.enterHumanVehicle(bot, nearVeh.vehicle); return; }
     const pad = findNearbyLaunchPad(bot.pos.x, bot.pos.y, bot.pos.z, 4.6);
     if (pad) { this.mountHumanLauncher(bot, pad.pad); return; }
@@ -7377,6 +7691,22 @@ export class Match {
       return;
     }
 
+    // v59: convidado passageiro sentado no lugar dele
+    if (human.passengerVehicle) {
+      const pv = human.passengerVehicle;
+      if (pv.destroyed || pv.sunkInWater) { this.exitHumanVehicle(bot); return; }
+      const w = vehicleSeatWorld(pv, human.passengerSeat ?? 1);
+      bot.pos.set(w.x, w.y + 1.02, w.z);
+      bot.yaw = pv.yaw;
+      bot.group.position.set(w.x, w.y, w.z);
+      bot.group.rotation.set(0.06, pv.yaw, 0);
+      bot.weaponMesh.visible = false;
+      this.poseBot(bot, t, 0, 0, false, {
+        seated: true, seatedLean: vehicleSeatFit(pv.def.kind).lean, speedMps: 0,
+      });
+      human.prevFiring = input.firing;
+      return;
+    }
     // Parte 14: dirigindo — anfitrião simula o veículo com a entrada do convidado
     if (human.driving) {
       const v = human.driving;
@@ -7396,7 +7726,7 @@ export class Match {
         stepHelicopter(v, heliIn.forward, turn, Math.max(0, input.heliVert ?? 0),
           Math.max(0, -(input.heliVert ?? 0)), input.sprint, dt, this.colliders(), heliIn.strafe);
       } else {
-        stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders());
+        stepGroundVehicle(v, input.moveY, input.moveX, false, input.sprint, dt, this.colliders(), this.iceWalls.map((w) => w.aabb));
       }
       this.host.vehicleVisuals?.()?.updateVisual(v);
       if (v.destroyed) {
@@ -7413,12 +7743,19 @@ export class Match {
       this.applyVehicleRunOver(v, bot.team, false, bot.name, bot);
       bot.pos.set(v.x, v.y + 0.55, v.z);
       bot.yaw = v.yaw;
-      bot.group.position.copy(bot.pos);
+      const seatW = vehicleSeatWorld(v, 0);
+      bot.group.position.set(seatW.x, seatW.y, seatW.z);
+      bot.weaponMesh.visible = false;
+      this.boardAllyBots(v, t);
+      this.poseSeatedBots(v, t);
       bot.group.rotation.y = bot.yaw;
       bot.group.rotation.x = 0.1;
       bot.group.scale.set(1, 0.9, 1);
       bot.group.scale.set(1, 1, 1);
-      this.poseBot(bot, t, 0, 0, false, { seated: true, speedMps: 0 });
+      this.poseBot(bot, t, 0, 0, false, {
+        seated: true, seatedDriver: true,
+        seatedLean: vehicleSeatFit(v.def.kind).lean, speedMps: 0,
+      });
       human.prevFiring = input.firing;
       return;
     }
@@ -7430,6 +7767,9 @@ export class Match {
       else {
         bot.pos.set(pad.x, pad.y + 1.18, pad.z);
         bot.yaw = input.yaw + Math.PI;
+        this.host.launchPadVisuals?.()?.setPadAim(pad.id,
+          -Math.sin(input.yaw), -Math.cos(input.yaw),
+          Math.max(20, Math.min(62, 42 - input.pitch * 38)));
         human.stance = 'stand';
         human.scoped = false;
         human.grounded = true;
@@ -8076,16 +8416,15 @@ export class Match {
       wallRechargeLeft: human.wallItems >= WALL_MAX_CARRIED
         ? 0 : Math.max(0, Math.ceil(WALL_RECHARGE_SECONDS - human.wallRechargeT)),
       prompt: this.gameMode === 'br' && bot.state === 'ground' ? this.humanPrompt(bot) : null,
-      driving: human.driving ? {
-        name: human.driving.def.name, kind: human.driving.def.kind,
-        speedKmh: Math.round(Math.hypot(human.driving.speed,
-          human.driving.strafeSpeed ?? 0) * 3.6),
-        hp: Math.max(0, Math.round(human.driving.hp)), maxHp: human.driving.maxHp,
-        altitude: Math.max(0, Math.round(human.driving.y
-          - Math.max(getTerrainHeight(human.driving.x, human.driving.z), 0))),
-        rotor: Math.round(human.driving.rotorSpeed * 100),
-        airborne: (human.driving.def.kind === 'helicopter' || human.driving.def.kind === 'fighter')
-          && !canExitHelicopter(human.driving, this.colliders()),
+      driving: (human.driving ?? human.passengerVehicle) ? {
+        name: (human.driving ?? human.passengerVehicle)!.def.name,
+        kind: (human.driving ?? human.passengerVehicle)!.def.kind,
+        seat: human.driving ? 0 : (human.passengerSeat ?? 1),
+        passenger: !human.driving,
+        speedKmh: Math.round(Math.abs((human.driving ?? human.passengerVehicle)!.speed) * 3.6),
+        hp: Math.max(0, Math.round((human.driving ?? human.passengerVehicle)!.hp)),
+        maxHp: (human.driving ?? human.passengerVehicle)!.maxHp,
+        altitude: 0, rotor: 0, airborne: false,
       } : null,
       state: bot.state,
     };
@@ -8746,25 +9085,45 @@ export class Match {
     if (mirrorDriving) {
       // Parte 14: convidado dirigindo — sem previsão a pé; câmera atrás do veículo
       const mirrorKind = (this.mirrorState?.self as Record<string, unknown> | undefined)
-        ?.driving as { kind?: string } | undefined;
+        ?.driving as { kind?: string; seat?: number } | undefined;
       // v51: no caça do convidado o joystick p/ lado gira a câmera
       // junto (mesma correção do piloto local, sem curva que para).
       if (mirrorKind?.kind === 'fighter') this.yaw -= this.moveX * 0.62 * dt;
-      hero.group.rotation.x = 0.1;
-      hero.group.position.y = -0.32;
+      hero.group.rotation.x = 0.06;
+      hero.group.position.set(0, 0, 0);
       hero.group.scale.set(1, 1, 1);
-      hero.update(t, 0, 0, false, { seated: true, speedMps: 0 });
-      this.facing = this.yaw + Math.PI;
-      this.playerGroup.position.copy(this.playerPos);
+      hero.update(t, 0, 0, false, {
+        seated: true, seatedDriver: (mirrorKind?.seat ?? 0) === 0,
+        seatedLean: vehicleSeatFit((mirrorKind?.kind ?? 'pickup') as VehicleState['def']['kind']).lean,
+        speedMps: 0,
+      });
+      // v59: corpo no assento e virado p/ frente do veículo (antes
+      // girava dentro do carro com a câmera e sentava no centro)
+      const guestKind = (mirrorKind?.kind ?? 'pickup') as VehicleState['def']['kind'];
+      const guestSeat = vehicleSeats(guestKind)[Math.min(mirrorKind?.seat ?? 0, vehicleSeatCount(guestKind) - 1)];
+      const guestYaw = this.facing;
+      const gCos = Math.cos(guestYaw); const gSin = Math.sin(guestYaw);
+      this.playerGroup.position.set(
+        this.playerPos.x + guestSeat.x * gCos + guestSeat.z * gSin,
+        this.playerPos.y + guestSeat.y - 0.55 - vehicleSeatFit(guestKind).originDrop,
+        this.playerPos.z - guestSeat.x * gSin + guestSeat.z * gCos,
+      );
       this.playerGroup.rotation.y = this.facing;
       this.playerWeapon.visible = false;
       const camDistV = mirrorKind?.kind === 'fighter' ? 21
-        : mirrorKind?.kind === 'helicopter' ? 15.5 : 9.5;
+        : mirrorKind?.kind === 'helicopter' ? 15.5
+        : mirrorKind?.kind === 'boat' ? 11.5 : mirrorKind?.kind === 'moto' ? 8 : 9.5;
       const camPosV = new THREE.Vector3(
         this.playerPos.x + Math.sin(this.yaw) * camDistV,
         this.playerPos.y + (camDistV > 10 ? 5.6 : 3.8),
         this.playerPos.z + Math.cos(this.yaw) * camDistV);
-      this.host.camera.position.lerp(camPosV, Math.min(1, dt * 8));
+      const clearV = this.clearCameraPos(
+        this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camPosV);
+      if (this.host.camera.position.distanceTo(clearV) > 3.2) {
+        this.host.camera.position.copy(clearV);
+      } else {
+        this.host.camera.position.lerp(clearV, Math.min(1, dt * 10));
+      }
       this.host.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.6, this.playerPos.z);
       return;
     }
@@ -8861,10 +9220,10 @@ export class Match {
     this.facingTurnRate = damp(this.facingTurnRate,
       dt > 0 ? angleDelta(this.facing, prevFacing) / dt : 0, 10, dt);
     this.cameraBobPhase += dt * (4.2 + speedMps * 0.72) * Math.min(1, moving * 1.7);
-    hero.group.position.y = damp(hero.group.position.y, this.stanceBlend.prone * 0.32, 9, dt);
-    hero.group.position.z = damp(hero.group.position.z, -this.stanceBlend.prone * 0.55, 9, dt);
+    hero.group.position.y = damp(hero.group.position.y, this.stanceBlend.prone * 0.18, 9, dt);
+    hero.group.position.z = damp(hero.group.position.z, -this.stanceBlend.prone * 0.72, 9, dt);
     hero.group.rotation.x = damp(
-      hero.group.rotation.x, this.stanceBlend.prone * 1.38, 8, dt);
+      hero.group.rotation.x, this.stanceBlend.prone * 1.32, 8, dt);
     hero.group.scale.set(1, 1, 1);
     hero.update(t, moving,
       this.scoped || this.firing || this.punchLeft > 0 ? 1 : 0.48, false, {

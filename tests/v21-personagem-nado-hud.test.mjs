@@ -92,7 +92,7 @@ test('nado: flutua na superfície, mergulha, sobe, oxigênio e fundo', () => {
   for (let i = 0; i < 120; i++) {
     const st = swimStep(y, vy, ox, -6, -1, 1 / 60);
     y = st.y; vy = st.vy; ox = st.oxygen;
-    assert.equal(st.underwater, y + 1.62 < 0);
+    assert.equal(st.underwater, y + 1.35 < 0);
   }
   assert.ok(y < SWIM_SURFACE_Y - 2.5, `mergulhou até ${y}`);
   assert.ok(ox < OXYGEN_MAX - 4, `oxigênio caiu p/ ${ox}`);

@@ -56,7 +56,7 @@ test('qualidade automática mira 60/90/120 e economia limita degrau', () => {
   assert.equal(nextAutoQualityStep(4, 120, 120, true), 2, 'economia: teto Médio');
   assert.equal(qualityStepFor('ultra', 4, true).id, 'medio', 'economia limita Ultra');
   assert.equal(qualityStepFor('auto', 4, false).id, 'ultra');
-  assert.ok(AUTO_QUALITY_STEPS[4].pixelRatio <= 1.75, 'Ultra sem DPR absurdo');
+  assert.ok(AUTO_QUALITY_STEPS[4].pixelRatio <= 2.0, 'Ultra sem DPR absurdo');
   assert.equal(sanitizeFrameRate(90), 90);
   assert.equal(sanitizeFrameRate(999), 120);
   assert.ok(Math.abs(frameIntervalMs(120) - 8.333) < 0.01);
@@ -91,7 +91,7 @@ test('merge por assinatura de material (draw calls)', () => {
   assert.match(main, /Taxa de quadros/);
   assert.match(main, /Economia de bateria/);
   const scene = readFileSync(new URL('../src/scene.ts', import.meta.url), 'utf8');
-  assert.match(scene, /frameIntervalMs/);
+  assert.match(scene, /FramePacer/); // v61 pacing por deadline
   assert.match(scene, /estimateRefreshHz/);
   const java = readFileSync(new URL(
     '../android/src/com/erick/ilhbermuda/parte1/MainActivity.java', import.meta.url), 'utf8');

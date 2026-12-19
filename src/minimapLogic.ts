@@ -98,6 +98,9 @@ export interface RouteSegment {
   from?: string; to?: string;
   x1: number; z1: number; x2: number; z2: number;
   isBridge?: boolean;
+  /** v55: linha de centro curva real da rua. */
+  points?: RoutePoint[];
+  curveLength?: number;
 }
 export interface MarkerRoute {
   /** Polilinha do jogador até o marcador (inclui as duas pontas). */
@@ -110,16 +113,29 @@ export interface MarkerRoute {
   mostlyRoad: boolean;
 }
 
+function segPolyline(s: RouteSegment): RoutePoint[] {
+  return s.points && s.points.length >= 2
+    ? s.points : [{ x: s.x1, z: s.z1 }, { x: s.x2, z: s.z2 }];
+}
 function segProjection(
   p: RoutePoint, s: RouteSegment,
-): { point: RoutePoint; t: number; dist: number } {
-  const dx = s.x2 - s.x1; const dz = s.z2 - s.z1;
-  const lenSq = dx * dx + dz * dz;
-  const t = lenSq > 0
-    ? Math.max(0, Math.min(1, ((p.x - s.x1) * dx + (p.z - s.z1) * dz) / lenSq))
-    : 0;
-  const point = { x: s.x1 + dx * t, z: s.z1 + dz * t };
-  return { point, t, dist: Math.hypot(p.x - point.x, p.z - point.z) };
+): { point: RoutePoint; arc: number; dist: number } {
+  const pts = segPolyline(s);
+  let best = { point: pts[0], arc: 0, dist: Infinity };
+  let arc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]; const b = pts[i];
+    const dx = b.x - a.x; const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    const t = len > 0
+      ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len)))
+      : 0;
+    const point = { x: a.x + dx * t, z: a.z + dz * t };
+    const dist = Math.hypot(p.x - point.x, p.z - point.z);
+    if (dist < best.dist) best = { point, arc: arc + len * t, dist };
+    arc += len;
+  }
+  return best;
 }
 
 /** Custo de andar fora do asfalto: campo é mais lento e água é quase proibida. */
@@ -162,27 +178,46 @@ export function planMarkerRoute(
     adj[a].push({ to: b, cost, road });
     adj[b].push({ to: a, cost, road });
   };
+  // v55: grafo sobre a CURVA amostrada (~12 m), não corda nó->nó.
+  // A linha amarela acompanha o asfalto que o jogador vê no mundo.
+  interface SegGraph { seg: RouteSegment; idxs: number[]; arcs: number[]; length: number }
+  const segGraphs: SegGraph[] = [];
   for (const seg of segments) {
     const a = seg.from ? indexById.get(seg.from) : undefined;
     const b = seg.to ? indexById.get(seg.to) : undefined;
     if (a === undefined || b === undefined) continue;
-    // asfalto/ponte é o caminho rápido: custo menor que a distância crua
-    link(a, b, Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1) * 0.92, true);
+    const pts = segPolyline(seg);
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    }
+    const length = cum[cum.length - 1] || 1;
+    const idxs = [a]; const arcs = [0];
+    let nextArc = 12;
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (cum[i] < nextArc) continue;
+      idxs.push(g.push({ ...pts[i], road: true }) - 1);
+      arcs.push(cum[i]);
+      nextArc = cum[i] + 12;
+    }
+    idxs.push(b); arcs.push(length);
+    for (let i = 1; i < idxs.length; i++) {
+      link(idxs[i - 1], idxs[i], (arcs[i] - arcs[i - 1]) * 0.92, true);
+    }
+    segGraphs.push({ seg, idxs, arcs, length });
   }
-  // Entradas/saídas do asfalto: projeções nas ruas mais perto das pontas.
   const attach = (fromIdx: number, p: RoutePoint): void => {
-    const near = segments
-      .map((seg) => ({ seg, ...segProjection(p, seg) }))
-      .sort((a, b) => a.dist - b.dist)
+    const near = segGraphs
+      .map((sg) => ({ sg, ...segProjection(p, sg.seg) }))
+      .sort((x, y) => x.dist - y.dist)
       .slice(0, 9);
-    for (const { seg, point, t, dist } of near) {
+    for (const { sg, point, arc, dist } of near) {
       const projIdx = g.push({ ...point, road: true }) - 1;
       link(fromIdx, projIdx, offRoadCost(p, point, heightAt) + (dist < 3 ? 0 : 4), dist < 3);
-      const a = seg.from ? indexById.get(seg.from) : undefined;
-      const b = seg.to ? indexById.get(seg.to) : undefined;
-      const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
-      if (a !== undefined) link(projIdx, a, len * t * 0.92, true);
-      if (b !== undefined) link(projIdx, b, len * (1 - t) * 0.92, true);
+      let j = 1;
+      while (j < sg.arcs.length - 1 && sg.arcs[j] < arc) j++;
+      link(projIdx, sg.idxs[j - 1], Math.abs(arc - sg.arcs[j - 1]) * 0.92, true);
+      link(projIdx, sg.idxs[j], Math.abs(sg.arcs[j] - arc) * 0.92, true);
     }
   };
   attach(startIdx, start);

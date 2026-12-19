@@ -274,7 +274,7 @@ test('interface v34: BR online só Bermuda (sem seleção de mapa) e qualidade a
   assert.match(main, /Automático/);
   assert.doesNotMatch(main, /Battle Royale online fica para a próxima parte/);
   const scene = readFileSync(new URL('../src/scene.ts', import.meta.url), 'utf8');
-  assert.match(scene, /nextAutoQualityStep/);
+  assert.match(scene, /AutoQualityController/); // v61 sem catraca
   const online = readFileSync(new URL('../src/online.ts', import.meta.url), 'utf8');
   assert.match(online, /mode !== 'cs'/);
 });

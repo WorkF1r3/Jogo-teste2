@@ -113,11 +113,11 @@ test('estradas niveladas: superfície suave e minimapa destaca a ponte', async (
 
 test('identidade v45: versionCode 50, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.match(manifest, /versionCode="67"/);
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
+  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
 });
 
 test('v45 pisos: nenhuma casa com porta enterrada e apoio do terreo firme', async () => {
@@ -131,11 +131,11 @@ test('v45 pisos: nenhuma casa com porta enterrada e apoio do terreo firme', asyn
     const doorX = s.x + (s.depth / 2 + 2.6) * sin;
     const doorZ = s.z + (s.depth / 2 + 2.6) * cos;
     assert.ok(Math.abs(getTerrainHeight(doorX, doorZ) - s.baseY) <= 0.5, `${s.id} porta enterrada/flutuante`);
-    const ground = sampleSupportHeight(s.x, s.baseY + 0.28, s.z, bp.colliders);
-    assert.ok(ground.y >= s.baseY + 0.2, `${s.id} terreo sem apoio`);
+    const ground = sampleSupportHeight(s.x, s.baseY + 0.02, s.z, bp.colliders);
+    assert.ok(Math.abs(ground.y - (s.baseY + 0.02)) <= 0.2, `${s.id} terreo rente ao chao`);
     // pe afundado no piso recupera para o topo da laje
     const sunk = sampleSupportHeight(s.x, s.baseY - 0.5, s.z, bp.colliders);
-    assert.ok(sunk.y >= s.baseY + 0.2, `${s.id} nao recupera piso afundado`);
+    assert.ok(sunk.y >= s.baseY + 0.02, `${s.id} nao recupera piso afundado`);
   }
 });
 
@@ -143,7 +143,7 @@ test('v45 pisos: escada sobe ate o 1o andar sem afundar e snap-up no movimento',
   const { generateWorldBlueprint, sampleSupportHeight } = await import('../src/map/worldData.ts');
   const bp = generateWorldBlueprint();
   const s = bp.structures.find((h) => h.id === 'poch-01');
-  let y = s.baseY + 0.28;
+  let y = s.baseY + 0.02;
   for (let lz = 2.0; lz >= -2.7; lz -= 0.15) {
     const sup = sampleSupportHeight(s.x + 4.65, y, s.z + lz, bp.colliders).y;
     if (sup > y) y = sup;

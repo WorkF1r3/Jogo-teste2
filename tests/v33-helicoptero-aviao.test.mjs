@@ -170,11 +170,11 @@ test('avião reformado: fuselagem afilada, asa enflechada, sem bloco/esfera', ()
 test('identidade v34 instala por cima da v33 preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="59"/);
-  assert.match(manifest, /android:versionName="54.0-mapa-organizado-barragem"/);
+  assert.match(manifest, /android:versionCode="67"/);
+  assert.match(manifest, /android:versionName="62.0-voo-suave-sobreposicao"/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
-  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
+  assert.match(read('src/main.ts'), /v62\.0 · Voo Suave, Sem Piscar/);
+  assert.match(read('package.json'), /62.0.0-voo-suave-sobreposicao/);
   const vc = Number(manifest.match(/android:versionCode="(\d+)"/)[1]);
   assert.ok(vc > 38, `versionCode ${vc} instala por cima da v33 (38)`);
 });

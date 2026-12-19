@@ -31,7 +31,7 @@ function makeMatch() {
     onSnapshot: () => {}, onEvent: () => {}, onEnd: () => {}, sfx: () => {},
   }, { nickname: 'ErickTeste', mode: 'solo', seed: 42 });
   match.phase = 'ground';
-  match.playerPos.set(0, Math.max(getTerrainHeight(0, 0), 0.15), 0);
+  match.playerPos.set(48, Math.max(getTerrainHeight(48, 20), 0.15), 20); // rua plana Duas Serras
   match.yaw = 0; match.pitch = 0.1;
   match.slots = [{ id: 'rifle', ammo: 30, reserve: 90, attachments: [] }, null];
   match.activeSlot = 0;
@@ -120,8 +120,8 @@ test('tiro sai na direção imediata do dedo, sem esperar a câmera', () => {
   bot.helmetLevel = 0; bot.vestLevel = 0;
   // câmera atrás do ombro direito, como no jogo; inimigo no centro
   // da tela a 18m: x = ombro (0,78), peito na altura da mira
-  bot.pos.set(0.78, match.playerPos.y, -18);
-  camera.position.set(0.78, match.playerPos.y + 1.7, 5.9);
+  bot.pos.set(48.78, match.playerPos.y, 2);
+  camera.position.set(48.78, match.playerPos.y + 1.7, 25.9);
   match.pitch = Math.asin((1.7 - 1.18) / 23.9); // mira no peito
   match.yaw = 0;
   const hp0 = bot.hp;
@@ -142,19 +142,19 @@ test('código: câmera sem perseguição, coalescidos e fireDrag ligados', () =>
 
 test('identidade v42: versionCode 49, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="59"/);
-  assert.match(manifest, /android:versionName="54.0-mapa-organizado-barragem"/);
+  assert.match(manifest, /android:versionCode="67"/);
+  assert.match(manifest, /android:versionName="62.0-voo-suave-sobreposicao"/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /54.0.0-mapa-organizado-barragem/);
-  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
+  assert.match(read('package.json'), /62.0.0-voo-suave-sobreposicao/);
+  assert.match(read('src/main.ts'), /v62\.0 · Voo Suave, Sem Piscar/);
 });
 
 function placeEnemy(match, camera) {
   const bot = match.bots.find((x) => x.team === 'enemy');
   bot.alive = true; bot.state = 'ground'; bot.hp = 100000; bot.shield = 0;
-  bot.pos.set(0.78, match.playerPos.y, -18);
-  camera.position.set(0.78, match.playerPos.y + 1.7, 5.9);
+  bot.pos.set(48.78, match.playerPos.y, 2);
+  camera.position.set(48.78, match.playerPos.y + 1.7, 25.9);
   return bot;
 }
 
@@ -165,7 +165,7 @@ test('magnetismo gruda no peito atirando, igual a 60Hz e 120Hz', () => {
     match.yaw = 0.05; // mira ao lado do peito
     match.pitch = Math.asin((1.7 - 1.18) / 23.9) + 0.03;
     match.setFiring(true);
-    for (let i = 0; i < hz / 2; i++) { bot.pos.set(0.78, match.playerPos.y, -18); match.update(1 / hz, match.time); }
+    for (let i = 0; i < hz / 2; i++) { bot.pos.set(48.78, match.playerPos.y, 2); match.update(1 / hz, match.time); }
     match.setFiring(false);
     return { yaw: match.yaw, pitch: match.pitch };
   };

@@ -338,10 +338,10 @@ export function swimStep(
   const floorY = terrainY + 0.35;
   if (nextY < floorY) nextY = floorY;
   if (nextY > SWIM_SURFACE_Y && vert >= 0) nextY = Math.min(nextY, SWIM_SURFACE_Y + 0.02);
-  const underwater = nextY + 1.62 < 0; // cabeça abaixo da superfície
+  const underwater = nextY + 1.35 < 0; // v59: cabeça visual (corpo inclinado) abaixo da superfície
   const nextOxygen = underwater
     ? Math.max(0, oxygen - (100 / 28) * step) // ~28s de fôlego
-    : Math.min(OXYGEN_MAX, oxygen + 45 * step);
+    : Math.min(OXYGEN_MAX, oxygen + 38 * step); // recupera respirando, sem encher instantâneo
   return {
     y: nextY, vy: nextVy, underwater,
     oxygen: nextOxygen, drowning: underwater && nextOxygen <= 0,

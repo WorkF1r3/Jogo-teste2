@@ -41,7 +41,7 @@ test('regiões com relevo próprio: serra alta, planície plana, costa baixa', (
 
 test('asfalto organizado: avenidas ligam tudo, sem diagonal aleatória', () => {
   configureTerrainSeed(777); // seed não inventa estrada nova
-  assert.equal(ROAD_SEGMENTS.length, 64);
+  assert.equal(ROAD_SEGMENTS.length, 65);
   const ids = new Set(ROAD_NODES.map((n) => n.id));
   for (const seg of ROAD_SEGMENTS) {
     assert.ok(ids.has(seg.from) && ids.has(seg.to), `${seg.from}-${seg.to}`);
@@ -169,8 +169,8 @@ test('gráfico: motor atual melhorado (IBL, sombra estável, anisotropia)', () =
 test('identidade v54 instala por cima preservando progresso', () => {
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.ok(Number(manifest.match(/android:versionCode="(\d+)"/)[1]) >= 59, 'vc59 ou maior');
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('package.json'), /"version": "54\.0\.0/);
+  assert.match(read('package.json'), /"version": "62\.0\.0/);
 });

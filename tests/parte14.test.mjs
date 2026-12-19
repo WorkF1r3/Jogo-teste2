@@ -100,7 +100,7 @@ test('BR online: convidado entra, dirige, host simula e convidado sai', () => {
   assert.equal(veh.occupied, true);
   // anfitrião não consegue roubar o veículo ocupado
   host.playerPos.set(veh.x + 1, veh.y + 0.2, veh.z);
-  assert.equal(host.contextAction(), null, 'sem ação em veículo ocupado');
+  assert.match(host.contextAction()?.label ?? '', /passageiro/, 'v59: entra de passageiro, não rouba o volante');
   // acelera: host simula, veículo anda e convidado vai junto
   const x0 = veh.x; const z0 = veh.z;
   host.applyRemoteInput(G1.id, input({ seq: 11, moveY: 1, sprint: true }));

@@ -328,10 +328,10 @@ test('v46 seletor no formato do print: partida, editor e toque p/ trocar', () =>
 
 test('identidade v46: versionCode 51, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.match(manifest, /versionCode="67"/);
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
-  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
+  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
+  assert.match(read('src/main.ts'), /v62\.0 · Voo Suave, Sem Piscar/);
 });

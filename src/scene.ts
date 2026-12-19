@@ -11,7 +11,7 @@ import { buildAllStructures } from './map/builders/structuresBuilder';
 import { buildEnvironmentProps } from './map/builders/propsBuilder';
 import { buildBermudaBridge } from './map/builders/bridgeBuilder';
 import { buildZiplines } from './map/builders/ziplinesBuilder';
-import { buildLaunchPads } from './map/builders/launchpadsBuilder';
+import { buildLaunchPads, type LaunchPadVisuals } from './map/builders/launchpadsBuilder';
 import { buildAmusementPark, type ParkVisuals } from './map/builders/parkBuilder';
 import { buildDamAndBeach, type DamVisuals } from './map/builders/damBuilder';
 import { buildMilitaryAirport, type AirportVisuals } from './map/builders/airportBuilder';
@@ -19,7 +19,7 @@ import { buildVehicles, type VehiclesVisuals } from './map/builders/vehiclesBuil
 import { buildWorldColliders, generateWorldBlueprint, resolveWorldCollisions, sampleSupportHeight, DEFAULT_SPAWN, type WorldColliders } from './map/worldData';
 import type { BrMapId } from './modesLogic';
 import { getTerrainHeight } from './map/terrain';
-import { detectDeviceProfile, estimateRefreshHz, frameIntervalMs, maxStepForProfile, nextAutoQualityStep, nextResolutionScale, qualityStepFor, readDeviceSignals, startStepForProfile, type DeviceProfile } from './perfLogic';
+import { AutoQualityController, FramePacer, detectDeviceProfile, effectiveFrameRateTarget, estimateRefreshHz, maxStepForProfile, qualityStepFor, readDeviceSignals, startStepForProfile, type DeviceProfile } from './perfLogic';
 
 export type SceneMode = 'off' | 'lobby' | 'map' | 'match';
 
@@ -69,6 +69,7 @@ export class GameScene {
   private mapGroup: THREE.Group | null = null;
   colliders: WorldColliders | null = null;
   vehicleVisuals: VehiclesVisuals | null = null;
+  launchPadVisuals: LaunchPadVisuals | null = null;
   private paintedVehicles = new Map<string, Array<{ mesh: THREE.Mesh; original: THREE.Material }>>();
   private matchController: MatchController | null = null;
   private terrainVisuals: ReturnType<typeof buildTerrainAndOcean> | null = null;
@@ -81,9 +82,11 @@ export class GameScene {
   private mapHemi: THREE.HemisphereLight | null = null;
   private night = false;
   fps = 0;
-  readonly deviceProfile: DeviceProfile = detectDeviceProfile(readDeviceSignals());
-  private autoStep = startStepForProfile(this.deviceProfile);
-  private resolutionScale = 1; // v40: resolução dinâmica fina
+  readonly deviceProfile: DeviceProfile;
+  // v61: controlador sem catraca (sobe de volta com folga sustentada)
+  private auto: AutoQualityController;
+  private pacer = new FramePacer();
+  private workMsEma = 0; // tempo de CPU por frame (update+submit) suavizado
   private ambientFrame = 0;
   private autoTimer = 0;
   private fpsAcc = 0;
@@ -91,17 +94,18 @@ export class GameScene {
   refreshHz = 0; // taxa real da tela/WebView detectada (60/90/120)
   private rafIntervals: number[] = [];
   private lastRafAt = 0;
-  private lastRenderAt = 0;
   private vehicleCullTimer = 0;
 
-  constructor(canvas: HTMLCanvasElement, settings: Settings, jacket: number) {
+  constructor(canvas: HTMLCanvasElement, settings: Settings, jacket: number, profile?: DeviceProfile) {
+    this.deviceProfile = profile ?? detectDeviceProfile(readDeviceSignals());
+    this.auto = new AutoQualityController(startStepForProfile(this.deviceProfile));
     this.settings = settings;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.deviceProfile !== 'fraco', powerPreference: 'high-performance' });
     // Cores vivas estilo battle royale mobile 2019, sem custar FPS
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.camera = new THREE.PerspectiveCamera(58, 1, 0.1, 2400);
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.3, 1600) // v59: near maior = menos z-fighting longe;
     // v54: ambiente IBL gerado do céu/chão da ilha (sem arquivo, sem trocar
     // de motor): metal/vidro/água ganham reflexo coerente com a cena.
     // Trocar Three.js por outro motor exigiria reescrever render de todos
@@ -140,7 +144,7 @@ export class GameScene {
     const h = window.innerHeight;
     const q = this.currentQuality();
     // resolução absoluta por degrau: DPR alto não multiplica à toa (era causa de FPS baixo)
-    this.renderer.setPixelRatio(Math.min(q.pixelRatio * this.resolutionScale, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(q.pixelRatio * this.auto.resolutionScale, window.devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
@@ -151,20 +155,21 @@ export class GameScene {
 
   /** Degrau efetivo já com teto do perfil do aparelho. */
   currentQuality() {
-    return qualityStepFor(this.settings.quality, this.autoStep, this.settings.batterySaver, maxStepForProfile(this.deviceProfile));
+    return qualityStepFor(this.settings.quality, this.auto.step, this.settings.batterySaver, maxStepForProfile(this.deviceProfile));
   }
 
   applySettings(s: Settings): void {
     this.settings = s;
-    const q = qualityStepFor(s.quality, this.autoStep, s.batterySaver, maxStepForProfile(this.deviceProfile));
+    const q = qualityStepFor(s.quality, this.auto.step, s.batterySaver, maxStepForProfile(this.deviceProfile));
     this.renderer.shadowMap.enabled = q.shadows;
     this.renderer.shadowMap.type = this.deviceProfile === 'fraco' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    this.renderer.toneMappingExposure = q.id === 'ultra' ? 1.16 : q.id === 'alto' ? 1.14 : q.id === 'medio' ? 1.12 : 1.08;
-    this.mapScene.environmentIntensity = this.night ? 0.12 : q.id === 'minimo' || q.id === 'baixo' ? 0.25 : 0.5;
+    this.renderer.toneMappingExposure = q.id === 'ultra' ? 1.21 : q.id === 'alto' ? 1.15 : q.id === 'medio' ? 1.12 : 1.08;
+    // v55: IBL mais presente no alto/ultra (reflexo céu/chão), fraco leve.
+    this.mapScene.environmentIntensity = this.night ? 0.12 : q.id === 'ultra' ? 0.92 : q.id === 'alto' ? 0.62 : q.id === 'medio' ? 0.45 : 0.25;
     this.lobbyScene.environmentIntensity = 0.35;
     if (this.sun) {
       this.sun.castShadow = q.shadows;
-      const shadowExtent = q.id === 'ultra' ? 110 : 85;
+      const shadowExtent = q.id === 'ultra' ? 135 : 85;
       const sc = this.sun.shadow.camera;
       if (sc.right !== shadowExtent) {
         sc.left = -shadowExtent; sc.right = shadowExtent;
@@ -184,7 +189,7 @@ export class GameScene {
       this.mapScene.fog.far = q.fogFar;
       this.mapScene.fog.near = Math.round(q.fogFar * 0.22);
     }
-    this.camera.far = Math.max(900, q.fogFar + 500);
+    this.camera.far = Math.max(800, q.fogFar + 250); // v59: far justo melhora precisão de profundidade
     this.camera.updateProjectionMatrix();
     this.resize();
   }
@@ -318,9 +323,9 @@ export class GameScene {
     group.add(makeSkyDome(0x2b6cb0, 0xd9ecf7));
     if (this.mapHemi) scene.remove(this.mapHemi);
     if (this.sun) { scene.remove(this.sun); scene.remove(this.sun.target); }
-    this.mapHemi = new THREE.HemisphereLight(0xcfe8ff, 0x3d5a34, 1.08);
+    this.mapHemi = new THREE.HemisphereLight(0xd6ecff, 0x46663c, 1.16);
     scene.add(this.mapHemi);
-    const sun = new THREE.DirectionalLight(0xfff3da, 2.65);
+    const sun = new THREE.DirectionalLight(0xfff1d6, 2.85);
     sun.position.set(180, 260, 120);
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -70;
@@ -328,9 +333,10 @@ export class GameScene {
     sun.shadow.camera.top = 70;
     sun.shadow.camera.bottom = -70;
     sun.shadow.camera.far = 700;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.6;
-    sun.shadow.radius = 2;
+    // v55: normalBias menor — sombra cola no pé/piso sem acne (0,6 descolava).
+    sun.shadow.bias = -0.00018;
+    sun.shadow.normalBias = 0.14;
+    sun.shadow.radius = 3;
     scene.add(sun);
     scene.add(sun.target);
     this.sun = sun;
@@ -354,7 +360,8 @@ export class GameScene {
     this.damVisuals = buildDamAndBeach();
     group.add(this.damVisuals.group);
     group.add(buildZiplines().group);
-    group.add(buildLaunchPads().group);
+    this.launchPadVisuals = buildLaunchPads();
+    group.add(this.launchPadVisuals.group);
     await step(90, 'Estacionando veículos...');
     this.vehicleVisuals = buildVehicles(textures);
     group.add(this.vehicleVisuals.root);
@@ -494,18 +501,27 @@ export class GameScene {
   }
 
   private frame(): void {
-    const now = performance.now();
+    const workStart = performance.now();
+    if (this.frameInner(workStart)) {
+      // v61: folga de tempo de frame p/ o automático poder subir de volta
+      const workMs = performance.now() - workStart;
+      this.workMsEma = this.workMsEma === 0 ? workMs : this.workMsEma * 0.9 + workMs * 0.1;
+    }
+  }
+
+  /** true se renderizou neste tick (pacing pode pular). */
+  private frameInner(now: number): boolean {
     if (this.lastRafAt > 0 && this.rafIntervals.length < 240) {
       this.rafIntervals.push(now - this.lastRafAt);
       if (this.rafIntervals.length === 120) this.refreshHz = estimateRefreshHz(this.rafIntervals);
     }
     this.lastRafAt = now;
-    // frame pacing: renderiza no máximo na meta escolhida (60/90/120)
-    const target = this.settings.batterySaver
-      ? Math.min(this.settings.frameRate, 90)
-      : this.settings.frameRate;
-    if (now - this.lastRenderAt < frameIntervalMs(target) - 1.5) return;
-    this.lastRenderAt = now;
+    // v61: meta efetiva única (saver + tela real) e pacing por deadline:
+    // meta 90 em tela 120Hz agora rende ~90 FPS, não 60; tela 60Hz com
+    // meta 120 não faz mais o automático despencar p/ o Mínimo.
+    const target = effectiveFrameRateTarget(
+      this.settings.frameRate, this.settings.batterySaver, this.refreshHz);
+    if (!this.pacer.shouldRender(now, target)) return false;
     const rawDt = this.clock.getDelta();
     const dt = Math.min(0.05, rawDt);
     const t = this.clock.elapsedTime;
@@ -519,26 +535,17 @@ export class GameScene {
         this.autoTimer += 0.5;
         if (this.autoTimer >= 0.75) {
           this.autoTimer = 0;
-          const next = nextAutoQualityStep(
-            this.autoStep, this.fps, this.settings.frameRate, this.settings.batterySaver,
+          const decision = this.auto.update(
+            this.fps, target, this.settings.batterySaver,
             maxStepForProfile(this.deviceProfile),
+            this.workMsEma > 0 ? this.workMsEma : undefined,
           );
-          if (next !== this.autoStep) {
-            this.autoStep = next;
-            this.resolutionScale = 1;
-            this.applySettings(this.settings);
-          } else {
-            // resolução dinâmica fina antes de mexer no degrau
-            const scale = nextResolutionScale(this.resolutionScale, this.fps, this.settings.frameRate);
-            if (scale !== this.resolutionScale) {
-              this.resolutionScale = scale;
-              this.resize();
-            }
-          }
+          if (decision.stepChanged) this.applySettings(this.settings);
+          else if (decision.scaleChanged) this.resize();
         }
       }
     }
-    if (this.mode === 'off') return;
+    if (this.mode === 'off') return false;
 
     if (this.mode === 'lobby') {
       this.lobbyYaw += dt * 0.25 + this.lobbyDrag;
@@ -549,7 +556,7 @@ export class GameScene {
       this.camera.position.set(sway, 1.88, 4.65);
       this.camera.lookAt(0, 1.2, 0.55);
       this.renderer.render(this.lobbyScene, this.camera);
-      return;
+      return true;
     }
 
     if (this.mode === 'match') {
@@ -572,9 +579,10 @@ export class GameScene {
       this.parkVisuals?.update(t, this.camera.position);
       this.airportVisuals?.update(t, this.camera.position);
       this.damVisuals?.update(t, this.camera.position);
+      this.launchPadVisuals?.updatePads(t);
       this.updateSun(this.camera.position.x, this.camera.position.y, this.camera.position.z);
       this.renderer.render(this.mapScene, this.camera);
-      return;
+      return true;
     }
 
     // --- exploração do mapa (terceira pessoa) ---
@@ -641,6 +649,8 @@ export class GameScene {
     this.parkVisuals?.update(t, this.camera.position);
       this.airportVisuals?.update(t, this.camera.position);
       this.damVisuals?.update(t, this.camera.position);
+      this.launchPadVisuals?.updatePads(t);
     this.renderer.render(this.mapScene, this.camera);
+    return true;
   }
 }

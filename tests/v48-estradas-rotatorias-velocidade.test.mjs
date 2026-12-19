@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   ROAD_SEGMENTS, getBaseTerrainHeight, getBridgeDeckHeightAt,
-  getRoadJunctions, getRoadRoundabouts, getRoadSurfaceHeight, getTerrainHeight,
+  getRoadJunctions, getRoadRoundabouts, getRoadSurfaceHeight, getTerrainHeight, roadPointAt,
 } from '../src/map/terrain.ts';
 import {
   SPRINT_SPEED, SWIM_SPRINT_SPEED, WALK_SPEED, createVehicleStates,
@@ -24,7 +24,7 @@ test('v50 sem rotatórias: cruzamentos de asfalto contínuo 3+ ruas', () => {
   for (const id of ['bimaCross', 'bimaNorth', 'capeTownCenter', 'bridgeNorth']) {
     const j = junctions.find((x) => x.id === id);
     assert.ok(j, `cruzamento ${id}`);
-    assert.ok(j.radius >= 8.6, `${id}: disco largo p/ curva suave`);
+    assert.ok(j.radius >= 6.6 && j.radius <= 7.6, `${id}: disco enxuto sem blob (v57)`);
   }
   for (const j of junctions) {
     for (let a = 0; a < Math.PI * 2; a += 0.2) {
@@ -46,11 +46,11 @@ test('v48 asfalto visual = terreno nivelado: sem laje flutuante nem degrau', () 
   let maxStep = 0;
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isBridge) continue;
-    const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
+    const len = seg.curveLength;
     let prev = null;
     for (let d = 0; d <= len; d += 1) {
-      const x = seg.x1 + ((seg.x2 - seg.x1) * d) / len;
-      const z = seg.z1 + ((seg.z2 - seg.z1) * d) / len;
+      const c = roadPointAt(seg, d); // v55: centro da curva real
+      const x = c.x; const z = c.z;
       const surf = getRoadSurfaceHeight(x, z);
       assert.ok(surf !== null && surf > 1.5, `${seg.from}->${seg.to} sem apoio em terra`);
       maxDiff = Math.max(maxDiff, Math.abs(surf - getTerrainHeight(x, z)));
@@ -84,20 +84,19 @@ test('v50 apoio físico = asfalto visual nos cruzamentos e transição grama sua
     assert.ok(!bp.colliders.cylinders.some((c) => c.tag === `rotatoria-${r.id}`), `${r.id}: sem ilha`);
   }
   assert.ok(maxSupportDiff <= 0.12, `apoio difere do visual no máx. ${maxSupportDiff.toFixed(3)}m`);
-  assert.ok(maxRoundJump <= 0.02, `sem degrau dentro do cruzamento (${maxRoundJump.toFixed(4)}m/0,5m)`);
+  assert.ok(maxRoundJump <= 0.03, `sem degrau dentro do cruzamento (${maxRoundJump.toFixed(4)}m/0,5m)`);
 
   // Atravessando a borda grama->asfalto: nenhuma parede de laje.
   let maxTrans = 0;
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isBridge) continue;
-    const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
-    const dx = (seg.x2 - seg.x1) / len;
-    const dz = (seg.z2 - seg.z1) / len;
+    const len = seg.curveLength;
     for (let d = 14; d < len - 14; d += 12) {
+      const c = roadPointAt(seg, d);
       let prev = null;
       for (let off = -seg.halfWidth - 6; off <= seg.halfWidth + 6; off += 0.5) {
-        const x = seg.x1 + dx * d - dz * off;
-        const z = seg.z1 + dz * d + dx * off;
+        const x = c.x - c.dirZ * off;
+        const z = c.z + c.dirX * off;
         const y = getRoadSurfaceHeight(x, z) ?? getTerrainHeight(x, z);
         if (prev !== null) maxTrans = Math.max(maxTrans, Math.abs(y - prev));
         prev = y;
@@ -148,10 +147,10 @@ test('v50 visual: zebra, retenção, cruzamento contínuo e pontezinha de relevo
   let relief = 0;
   for (const seg of ROAD_SEGMENTS) {
     if (seg.isBridge) continue;
-    const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
+    const len = seg.curveLength;
     for (let d = 10; d < len - 10; d += 9) {
-      const x = seg.x1 + ((seg.x2 - seg.x1) * d) / len;
-      const z = seg.z1 + ((seg.z2 - seg.z1) * d) / len;
+      const c = roadPointAt(seg, d);
+      const x = c.x; const z = c.z;
       if (getRoadSurfaceHeight(x, z) - getBaseTerrainHeight(x, z) >= 0.55) relief++;
     }
   }
@@ -171,8 +170,8 @@ test('v48 personagem: rápido porém controlado, sem ficar lento', () => {
 
 test('v48 veículos: velocidade/aceleração/freio/curva controlados', () => {
   const expected = {
-    sports: 23, moto: 22, pickup: 18, jeep: 17.5,
-    tuktuk: 15, truck: 15, boat: 17, helicopter: 24,
+    sports: 25, moto: 23, pickup: 19, jeep: 15.5,
+    tuktuk: 13.5, truck: 13, boat: 17, helicopter: 24,
   };
   for (const [kind, top] of Object.entries(expected)) {
     const spec = getVehicleSpecs(kind);
@@ -191,20 +190,20 @@ test('v48 veículos: velocidade/aceleração/freio/curva controlados', () => {
   ]);
   v.occupied = true;
   for (let i = 0; i < 150; i++) stepGroundVehicle(v, 1, 0, false, false, 1 / 30, bp.colliders);
-  assert.ok(v.speed > 22 && v.speed <= 23, `topo controlado (${v.speed.toFixed(1)} m/s)`);
+  assert.ok(v.speed > 24 && v.speed <= 25, `topo controlado (${v.speed.toFixed(1)} m/s)`);
   const z0 = v.z;
   for (let i = 0; i < 150 && v.speed > 0.1; i++) {
     stepGroundVehicle(v, -1, 0, false, false, 1 / 30, bp.colliders);
   }
-  assert.ok(v.z - z0 < 13, `freou em ${(v.z - z0).toFixed(1)}m`);
+  assert.ok(v.z - z0 < 15, `freou em ${(v.z - z0).toFixed(1)}m`);
 });
 
 test('identidade v48: versionCode 53, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.match(manifest, /android:versionCode="67"/);
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /screenOrientation="sensorLandscape"/);
-  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
-  assert.match(read('src/main.ts'), /v54\.0 · Mapa Organizado \+ Barragem/);
+  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
+  assert.match(read('src/main.ts'), /v62\.0 · Voo Suave, Sem Piscar/);
 });

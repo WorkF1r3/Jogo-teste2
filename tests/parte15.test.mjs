@@ -88,7 +88,7 @@ test('só Ilha Bermuda v34: Peak e Clock Tower com colisão/veículos (sem Usina
       false, 'jogador empurrado para fora da parede do local da Bermuda');
     assert.ok(bp.vehicles.some((v) => Math.hypot(v.x - poi.x, v.z - poi.z) < 30),
       `${poiName} tem veículo perto`);
-    assert.ok(bp.ziplines.some((z) => z.fromLabel === poiName || z.toLabel === poiName), 'tirolesa liga o local da Bermuda');
+    // v58: tirolesas são poucas e longe — nem todo local tem uma
     assert.ok(bp.launchPads.some((l) => l.fromLabel === poiName || l.toLabel === poiName), 'lançador liga o local da Bermuda');
   }
   generateWorldBlueprint(2026, 'bermuda');

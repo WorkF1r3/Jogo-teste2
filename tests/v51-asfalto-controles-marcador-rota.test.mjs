@@ -148,7 +148,7 @@ test('v51 cruzamento: formato das bocas, sem disco/anel de rotatória', () => {
   for (const token of [
     'CruzamentoAsfaltoContinuo', 'mouthLen', 'cornerR',
     'Linha de borda branca só nos cantos',
-    'fromJunction.radius + 3.0', 'radius + 6.6',
+    'SEM trim nas pontas', 'radius + 6.6',
   ]) assert.ok(builder.includes(token), token);
   assert.doesNotMatch(builder, /paintYellowMat/, 'sem anel amarelo de rotatória');
   assert.doesNotMatch(builder, /arco amarelo/, 'sem arco de rotatória');
@@ -178,9 +178,9 @@ test('v51 cruzamento: formato das bocas, sem disco/anel de rotatória', () => {
 
 test('v51 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /android:versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.match(manifest, /android:versionCode="67"/);
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
-  assert.match(read('package.json'), /54\.0\.0-mapa-organizado-barragem/);
+  assert.match(read('package.json'), /62\.0\.0-voo-suave-sobreposicao/);
 });

@@ -34,7 +34,7 @@ test('Ilha Bermuda: blueprint completo com locais, estruturas, veículos, tirole
   assert.ok(!bp.pois.some((p) => p.name === 'Shopping Cristal'), 'local da Terra Nova não existe');
   assert.ok(bp.structures.length >= 44, `estruturas: ${bp.structures.length}`);
   assert.ok(bp.vehicles.length >= 12, `veículos: ${bp.vehicles.length}`);
-  assert.ok(bp.ziplines.length >= 6);
+  assert.ok(bp.ziplines.length === 5);
   assert.ok(bp.launchPads.length >= 6);
   const b = brMapById('terra').bounds;
   assert.deepEqual(b, brMapById('bermuda').bounds, 'terra resolve para os limites da Bermuda');

@@ -168,11 +168,11 @@ test('v53 correções de tela/partida presentes no código', () => {
 
 test('v53 identidade: vc58, mesmo package, landscape', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.ok(manifest.includes('android:versionCode="59"'));
+  assert.ok(manifest.includes('android:versionCode="67"'));
   assert.ok(manifest.includes('package="com.erick.ilhbermuda.parte1"'));
   assert.ok(manifest.includes('sensorLandscape'));
   const pkg = JSON.parse(read('package.json'));
-  assert.ok(pkg.version.startsWith('54.0.0'), pkg.version);
+  assert.ok(pkg.version.startsWith('62.0.0'), pkg.version);
 });
 
 test('auditoria online: reconexão, snapshot, loja, zumbi, vazamentos', async () => {
@@ -188,5 +188,5 @@ test('auditoria online: reconexão, snapshot, loja, zumbi, vazamentos', async ()
   assert.match(match, /prunedRecentShots/, 'recentShots podado');
   assert.match(match, /drawKey/, 'name sprite só redesenha quando muda');
   assert.match(match, /ZOMBIES\[bot\.zombie\]\.scale/, 'chefão/tanque com escala');
-  assert.match(match, /tr\.mesh\.geometry\.dispose\(\)/, 'tracer libera GPU');
+  assert.match(match, /tracerPool/, 'v61: tracer reutilizado em pool, sem criar/descartar por tiro');
 });

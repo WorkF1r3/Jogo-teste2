@@ -13,6 +13,7 @@ export type { HudLayout, HudButtonId, HudButtonLayout } from './hudLayout.ts';
 import {
   zombieDifficultyById, type ZombieDifficulty, type ZombieResult,
 } from './zombieLogic.ts';
+import { suggestedFrameRate, type DeviceProfile } from './perfLogic.ts';
 export { ZOMBIE_DIFFICULTIES, ZOMBIE_SHOP, zombieDifficultyById, zombieRewards } from './zombieLogic.ts';
 export type { ZombieDifficulty, ZombieResult } from './zombieLogic.ts';
 import {
@@ -706,9 +707,12 @@ export const DEFAULT_SETTINGS: Settings = {
   batterySaver: false,
 };
 
-export function loadSettings(): Settings {
+export function loadSettings(profile?: DeviceProfile): Settings {
   const s = readJson<Settings>(SETTINGS_KEY);
-  if (!s) return { ...DEFAULT_SETTINGS };
+  // v61: instalação nova nasce com a meta do aparelho (fraco 30, médio 60,
+  // forte 120) — antes todo mundo nascia mirando 120 e o fraco despencava
+  // de degrau tentando alcançar uma meta impossível p/ ele.
+  if (!s) return { ...DEFAULT_SETTINGS, frameRate: suggestedFrameRate(profile ?? 'forte') };
   const legacy = s.frameRate === undefined; // config antiga (antes da meta de FPS)
   return {
     // quem estava preso no Alto fixo (20 FPS no Ace 2 Pro) migra p/ Automático
@@ -743,7 +747,7 @@ export function loadSettings(): Settings {
     hudLayout: sanitizeHudLayout(
       (s.hudPreset === 2 ? s.hudLayouts?.[2] : s.hudLayouts?.[1]) ?? s.hudLayout),
     showFps: legacy ? true : Boolean(s.showFps),
-    frameRate: s.frameRate === 30 || s.frameRate === 60 || s.frameRate === 90 || s.frameRate === 120 ? s.frameRate : 120,
+    frameRate: s.frameRate === 30 || s.frameRate === 60 || s.frameRate === 90 || s.frameRate === 120 ? s.frameRate : suggestedFrameRate(profile ?? 'forte'),
     batterySaver: Boolean(s.batterySaver),
   };
 }

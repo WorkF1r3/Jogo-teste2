@@ -50,7 +50,7 @@ test('degraus cortam fog, partícula, densidade e animação ambiente no fraco',
   const [minimo, baixo, medio, alto, ultra] = AUTO_QUALITY_STEPS;
   assert.ok(minimo.fogFar < baixo.fogFar && baixo.fogFar < medio.fogFar
     && medio.fogFar < alto.fogFar && alto.fogFar <= ultra.fogFar);
-  assert.ok(minimo.particleScale <= 0.3 && ultra.particleScale === 1);
+  assert.ok(minimo.particleScale <= 0.3 && ultra.particleScale >= 1);
   assert.ok(minimo.ambientAnimEvery >= 4 && ultra.ambientAnimEvery === 1);
   assert.ok(minimo.density < 0.25 && minimo.lodDistance < 110);
   assert.equal(minimo.shadows, false);
@@ -70,7 +70,7 @@ test('cena usa perfil, resolução dinâmica, fog e LOD por degrau', () => {
   const scene = read('src/scene.ts');
   assert.match(scene, /detectDeviceProfile\(readDeviceSignals\(\)\)/);
   assert.match(scene, /startStepForProfile\(this\.deviceProfile\)/);
-  assert.match(scene, /nextResolutionScale/);
+  assert.match(scene, /AutoQualityController/); // v61 resolução no controlador
   assert.match(scene, /fogFar/);
   assert.match(scene, /ambientAnimEvery/);
   assert.match(scene, /antialias: this\.deviceProfile !== 'fraco'/);
@@ -83,8 +83,8 @@ test('cena usa perfil, resolução dinâmica, fog e LOD por degrau', () => {
 
 test('identidade v40: versionCode 46, landscape, mesmo package', () => {
   const manifest = read('android/AndroidManifest.xml');
-  assert.match(manifest, /versionCode="59"/);
-  assert.match(manifest, /54\.0-mapa-organizado-barragem/);
+  assert.match(manifest, /versionCode="67"/);
+  assert.match(manifest, /62\.0-voo-suave-sobreposicao/);
   assert.match(manifest, /com\.erick\.ilhbermuda\.parte1/);
   assert.match(manifest, /sensorLandscape|landscape/);
 });
