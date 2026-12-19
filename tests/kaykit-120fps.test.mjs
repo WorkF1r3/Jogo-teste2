@@ -43,7 +43,8 @@ test('herói humanoide procedural adulto (KayKit chibi saiu do visual)', () => {
   assert.doesNotMatch(hero, /createKayKitFigure\(/);
   assert.match(hero, /playAction/);
   const match = readFileSync(new URL('../src/match.ts', import.meta.url), 'utf8');
-  for (const action of ['punch', 'shoot', 'reload', 'jump', 'death', 'cheer', 'throw']) {
+  // v63: shoot virou kick contínuo (sem playAction reiniciando)
+  for (const action of ['punch', 'reload', 'jump', 'death', 'cheer', 'throw']) {
     assert.match(match, new RegExp(`playAction\\('${action}'\\)`), `animação ${action}`);
   }
 });

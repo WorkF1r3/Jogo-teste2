@@ -10,9 +10,9 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 
 test('v56 identidade vc61 instala por cima', () => {
   const m = read('android/AndroidManifest.xml');
-  assert.match(m, /android:versionCode="67"/);
-  assert.match(m, /62\.0-voo-suave-sobreposicao/);
-  assert.ok(read('src/main.ts').includes('v62.0 · Voo Suave, Sem Piscar'));
+  assert.match(m, /android:versionCode="68"/);
+  assert.match(m, /63\.0-personagem-movimento-combate/);
+  assert.ok(read('src/main.ts').includes('v63.0 · Personagem, Movimento e Combate'));
 });
 
 test('v56 nenhuma rua atravessa casa ou prédio', () => {

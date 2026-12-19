@@ -20,14 +20,14 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 function weaponBox(group) {
   const box = new THREE.Box3();
   group.traverse((o) => {
-    if (o.isMesh && o.name !== 'muzzle-flash') box.expandByObject(o);
+    if (o.isMesh && !o.name.startsWith('flash-') && o.name !== 'muzzle-flash') box.expandByObject(o);
   });
   return box;
 }
 function meshStats(group) {
   let meshes = 0; let tris = 0;
   group.traverse((o) => {
-    if (o.isMesh && o.name !== 'muzzle-flash') {
+    if (o.isMesh && !o.name.startsWith('flash-') && o.name !== 'muzzle-flash') {
       meshes += 1;
       const idx = o.geometry.index;
       tris += (idx ? idx.count : o.geometry.attributes.position.count) / 3;
@@ -138,7 +138,7 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(match, /WEAPON_MODEL_SPECS\[slot\.id\]\.grip/);
   assert.match(match, /punho da arma encaixado na mão direita/);
   assert.match(match, /buildWeaponMesh\(WEAPONS\[slot\.id\][^)]*slot\.attachments/);
-  assert.match(match, /reloadK \* 0\.38/);
+  assert.match(match, /rw\.tilt \* 0\.34/); // v63 recarga por fases
   assert.match(weapons, /mergeGeometries/);
   assert.match(weapons, /modelXm8/);
   assert.match(weapons, /modelMp5/);
@@ -146,10 +146,10 @@ test('pegada realista no código: punho na mão direita, recuo e recarga', () =>
   assert.match(weapons, /modelMiniUzi/, 'modelo próprio da Mini Uzi inicial');
   const manifest = read('android/AndroidManifest.xml');
   assert.match(manifest, /package="com\.erick\.ilhbermuda\.parte1"/);
-  assert.match(manifest, /android:versionCode="67"/);
-  assert.match(manifest, /62.0-voo-suave-sobreposicao/);
+  assert.match(manifest, /android:versionCode="68"/);
+  assert.match(manifest, /63.0-personagem-movimento-combate/);
   assert.match(manifest, /sensorLandscape/);
-  assert.match(read('src/main.ts'), /v62\.0 · Voo Suave, Sem Piscar/);
+  assert.match(read('src/main.ts'), /v63\.0 · Personagem, Movimento e Combate/);
 });
 
 test('perfil igual ao repo jogo-teste: topo, menu lateral, palco e cartão', () => {

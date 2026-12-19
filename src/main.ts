@@ -55,7 +55,7 @@ import {
   type Profile, type Settings,
 } from './store';
 
-const VERSION = 'v62.0 · Voo Suave, Sem Piscar';
+const VERSION = 'v63.0 · Personagem, Movimento e Combate';
 const app = document.getElementById('app') as HTMLDivElement;
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
