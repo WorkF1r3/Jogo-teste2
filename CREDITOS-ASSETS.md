@@ -37,7 +37,49 @@ Todo o restante (código, mapas, nomes, arte procedural) é original do projeto.
   código neste projeto a partir da silhueta pública de armas reais.
   Nenhum asset de jogo (Garena/Free Fire ou outro) foi copiado.
 
-## Fundos exatos do jogo-teste (v27)
-- Artes de carregamento, login e lobby (arena com portal) vindas do
-  repositório do próprio Erick (WorkF1r3/jogo-teste), comprimidas para
-  public/art/. Inspecionadas: sem nome/logo Garena/Free Fire embutido.
+## Fundos de loading/login (v79, arte original)
+- Artes originais criadas para o Ilha Bermuda em 2026-12-19
+  (`public/art/loading-original.jpg` e `login-original.jpg`):
+  soldado(s) de armadura futurista original (pérola/grafite, luz
+  ciano/violeta) na base aérea da ilha ao entardecer. Sem texto,
+  sem logo, sem personagem/arte de outro jogo.
+- Os fundos antigos vindos do repo jogo-teste (loading/login/lobby)
+  foram REMOVIDOS do projeto na v79 a pedido do Erick (arte própria,
+  nada de arte usada/suspeita). O lobby não usa imagem de fundo:
+  é cenário 3D original em `src/scene.ts`.
+
+## Base atlética v68
+- Mesmos modelos CC0 Grab3D acima, remodelados pelo projeto em
+  `scripts/v68-sculpt-base-models.py` (proporção atlética, textura
+  repintada para cueca/top+short íntimo, pés descalços). Nenhum
+  asset novo de terceiros e nenhum asset Garena/Free Fire.
+
+## Armadura futurista v69
+- Mesmos modelos CC0 Grab3D acima, remodelados de novo a partir da
+  fonte original em `scripts/v69-sculpt-realistic-models.py`
+  (proporção atlética adulta da referência do Erick sem copiar a
+  pessoa, deformação suave por skin weights, base em vertex colors sob armadura futurista original do projeto
+  em `src/characters.ts`, conceito da referência do Erick sem copiar
+  Halo). A v68 foi
+  descartada por visual ruim. Nenhum asset novo de terceiros e
+  nenhum asset Garena/Free Fire.
+
+## Armadura refeita v70
+- Mesmos modelos CC0 Grab3D acima; armadura original do projeto
+  refeita em `src/characters.ts` (cascas curvas e placas chanfradas
+  por osso, capacete fechado com viseira, conceito da referência do
+  Erick sem copiar Halo). Nenhum asset novo de terceiros e nenhum
+  asset Garena/Free Fire.
+
+## Lobby profissional v79
+- Cenário 3D original do projeto (céu/mar/serras/hangares/torre/
+  palmeiras/palco em `src/scene.ts`) e texturas PBR procedurais
+  geradas por código (concreto com junta/desgaste, metal escovado,
+  corrugado com ferrugem). Nenhum asset novo de terceiros.
+- Fontes gratuitas avaliadas a pedido do Erick: Poly Haven
+  (polyhaven.com, texturas/HDRI/modelos CC0, licença conferida na
+  página do asset "Concrete Floor 01" em 2026-12-19) e ambientCG
+  (CC0). Não entraram nesta build: textura fotográfica pesaria o
+  APK e destoaria da armadura estilizada; se um dia entrar, é CC0
+  e será registrada aqui com autor e link.
+- Nenhum asset Garena/Free Fire; referência é só de feel/layout.
