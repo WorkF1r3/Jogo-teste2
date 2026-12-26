@@ -6,6 +6,42 @@ por cima preservando progresso; landscape; otimizado p/ celular; testes
 automatizados a cada parte; assets grátis só com licença livre verificada e
 registrada aqui — sem certeza, procedural/original.
 
+## Feito na v68 (base atlética descalça, SEM GitHub)
+- Aurora/Atlas CC0 remodelados: proporção adulta atlética, rosto
+  detalhado/piscando, pés descalços; Atlas cueca branca, Aurora
+  top + short íntimo apropriado. Roupa/guarda-roupa depois.
+- Mochila visual removida, capacidade invisível mantida.
+- Gel limite 7 → 8/9/10/11 → 12 a cada 3 min; coleta depois.
+- APK v68, versionCode 73, instala por cima; zip local, sem GitHub.
+- Mapa/parque congelados; não testado no Ace 2 Pro.
+
+## Feito na v66 (deitado rastejando, SEM GitHub)
+- Pose deitada refeita dentro do esqueleto (sem girar o grupo):
+  corpo horizontal, contato peito/quadril/joelho/cotovelo medido
+  na malha real, marcha cruzada joelho×cotovelo, arma à frente,
+  frente/trás/lado, transição agachar↔deitar sem enterrar.
+- Auditoria de poses: sentar sem estalo, passada sem afundar,
+  joelho de marcha menor, nado parado sem remar.
+- Versão visível no lobby (selo v66.0), sem cache velho.
+- APK v66, versionCode 71, instala por cima; zip local, sem GitHub.
+
+## Feito na v65 (passada por distância, SEM GitHub)
+- Fase da passada pela distância/ciclo, amplitude pela velocidade;
+  agachar sem afundar pé; virada com peso; pouso rápido; mão de
+  apoio pelo foregrip real; nado sem sobrescrever; bot agacha.
+- APK v65, versionCode 70, instala por cima; zip local, sem GitHub.
+
+## Feito na v64 (movimento natural + rosto, SEM GitHub)
+- Suavização de pose por quaternion, velocidade exponencial com
+  inércia, corrida com voo/joelho/braço, cabeça estabilizada,
+  olhar idle orgânico, arma com mola de bob.
+- Expressões faciais leves: piscar, foco, boca da corrida, careta,
+  sorriso idle; bots só de perto.
+- Modelos CC0 pesquisados (Quaternius low-poly / MakeHuman rig novo):
+  não trocados p/ não regredir visual/guarda-roupa aprovados.
+- APK v64, versionCode 69, instala por cima; zip local atualizado,
+  GitHub NÃO atualizado (só quando o Erick mandar).
+
 ## Feito na v63 (personagem, movimento e combate)
 - Passada refeita: pé acompanha o corpo (antes patinava >2×), curvas
   de apoio/balanço, virar parado, arrancar/parar com inclinação,

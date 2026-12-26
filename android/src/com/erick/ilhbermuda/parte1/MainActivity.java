@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
     private void requestHighRefreshRate() {
         try {
             WindowManager.LayoutParams attrs = getWindow().getAttributes();
-            attrs.preferredRefreshRate = 120f;
+            attrs.preferredRefreshRate = 240f;
             Display display = getWindowManager().getDefaultDisplay();
             if (display != null) {
                 Display.Mode current = display.getMode();
