@@ -1,7 +1,7 @@
 {
   "name": "ilha-bermuda-android",
   "private": true,
-  "version": "63.0.0-personagem-movimento-combate",
+  "version": "81.0.0-personagem-da-arte",
   "type": "module",
   "scripts": {
     "dev": "vite",
